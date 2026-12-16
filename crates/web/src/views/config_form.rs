@@ -575,44 +575,80 @@ fn control(
         FieldKind::Keyed(keys) => {
             let value = Signal::derive(move || draft.get().unwrap_or_else(|| current.clone()));
             let default = field.default_text().unwrap_or_default();
-            // The key and number shown: the draft's, else the default's.
-            let parts = move || {
-                let text = value.get();
-                let text = if text.trim().is_empty() {
-                    default.to_owned()
-                } else {
-                    text
-                };
-                let (key, number) = text.split_once('=').unwrap_or((text.as_str(), ""));
+            let split = |text: &str| {
+                let (key, number) = text.split_once('=').unwrap_or((text, ""));
                 (key.trim().to_owned(), number.trim().to_owned())
             };
+            let (default_key, default_number) = split(default);
+            // The key and number shown: the value's; an unset field shows
+            // the default's key, its number only as the placeholder.
+            let parts = {
+                let default_key = default_key.clone();
+                move || {
+                    let text = value.get();
+                    if text.trim().is_empty() {
+                        (default_key.clone(), String::new())
+                    } else {
+                        split(&text)
+                    }
+                }
+            };
+            // `key=number`, or unset when that is the default's key with no
+            // number typed.
+            let text_of = {
+                let default_key = default_key.clone();
+                move |key: &str, number: &str| {
+                    if number.is_empty() && key == default_key {
+                        String::new()
+                    } else {
+                        format!("{key}={number}")
+                    }
+                }
+            };
+            let placeholder = {
+                let parts = parts.clone();
+                move || {
+                    if parts().0 == default_key {
+                        default_number.clone()
+                    } else {
+                        String::new()
+                    }
+                }
+            };
             let for_key = for_change.clone();
+            let (key_parts, key_text) = (parts.clone(), text_of.clone());
+            // The number, then what it counts: "70 | % of input budget".
             view! {
-                <div class="flex gap-1.5">
-                    <select
-                        class=format!("{FIELD} w-auto shrink-0")
-                        aria-label=format!("{} as", field.label)
-                        on:change=move |event| {
-                            let (_, number) = parts();
-                            set_draft(workspace, &for_key, format!("{}={number}", event_target_value(&event)));
-                        }
-                    >
-                        {keys.iter().map(|&key| {
-                            view! { <option value=key prop:selected=move || parts().0 == key>{key}</option> }
-                        }).collect_view()}
-                    </select>
+                <div class="grid grid-cols-[5rem_minmax(0,1fr)] gap-1.5">
                     <input
                         type="text"
-                        class=format!("{FIELD} min-w-0")
+                        class=FIELD
                         aria-label=field.label
                         autocomplete="off"
                         inputmode="numeric"
-                        prop:value=move || parts().1
+                        placeholder=placeholder
+                        prop:value={
+                            let parts = parts.clone();
+                            move || parts().1
+                        }
                         on:input=move |event| {
                             let (key, _) = parts();
-                            set_draft(workspace, &for_change, format!("{key}={}", event_target_value(&event).trim()));
+                            set_draft(workspace, &for_change, text_of(&key, event_target_value(&event).trim()));
                         }
                     />
+                    <select
+                        class=FIELD.replace("font-mono", "font-sans")
+                        aria-label=format!("{}: what the number counts", field.label)
+                        on:change=move |event| {
+                            let (_, number) = key_parts();
+                            set_draft(workspace, &for_key, key_text(&event_target_value(&event), &number));
+                        }
+                    >
+                        {keys.iter().map(|&(key, label)| {
+                            let key_parts = key_parts.clone();
+                            view! { <option value=key prop:selected=move || key_parts().0 == key>{label}</option> }
+                        }).collect_view()}
+                    </select>
                 </div>
             }
             .into_any()

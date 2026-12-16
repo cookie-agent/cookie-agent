@@ -37,8 +37,9 @@ pub enum FieldKind {
     /// its text is the value as JSON.
     Models,
     /// A table of one whole number under one of these keys, such as
-    /// `{ percent = 70 }`; its text is `key=number`.
-    Keyed(&'static [&'static str]),
+    /// `{ percent = 70 }`; its text is `key=number`. Each key comes with
+    /// the words a form shows after the number.
+    Keyed(&'static [(&'static str, &'static str)]),
     /// `[speech] backends`: a list of tables, edited row by row; its text is
     /// the value as JSON, and an empty list removes the key.
     Backends,
@@ -164,8 +165,9 @@ impl ConfigField {
             FieldKind::Keyed(keys) => {
                 let (key, number) = text.split_once('=').unwrap_or((text, ""));
                 let key = key.trim();
-                if !keys.contains(&key) {
-                    return Err(format!("must be one of {}", keys.join(", ")));
+                if !keys.iter().any(|(each, _)| *each == key) {
+                    let names = keys.iter().map(|(key, _)| *key).collect::<Vec<_>>();
+                    return Err(format!("must be one of {}", names.join(", ")));
                 }
                 let number = number
                     .trim()
@@ -505,8 +507,8 @@ pub const SECTIONS: &[ConfigSection] = &[
             field(
                 &["context_compaction", "trigger"],
                 "Compact at",
-                "A percent of the model's input budget (1 to 99), or a number of tokens left free at its end.",
-                FieldKind::Keyed(&["percent", "buffer_tokens"]),
+                "When the context fills this share of the model's input budget (1 to 99), or has only this many tokens left.",
+                FieldKind::Keyed(&[("percent", "% full"), ("buffer_tokens", "tokens left")]),
                 FieldDefault::Value("percent=70"),
             ),
             integer(
@@ -1444,10 +1446,14 @@ impl ConfigForm {
 }
 
 /// The key and number of a [`FieldKind::Keyed`] value.
-fn keyed_from_value<'value>(keys: &[&str], value: &'value Value) -> Option<(&'value str, i64)> {
+fn keyed_from_value<'value>(
+    keys: &[(&str, &str)],
+    value: &'value Value,
+) -> Option<(&'value str, i64)> {
     let table = value.as_object().filter(|table| table.len() == 1)?;
     let (key, number) = table.iter().next()?;
-    keys.contains(&key.as_str())
+    keys.iter()
+        .any(|(each, _)| each == key)
         .then_some((key.as_str(), number.as_i64()?))
 }
 

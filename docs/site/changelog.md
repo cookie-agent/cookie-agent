@@ -11,6 +11,9 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Web settings: "Compact at" shows its number beside a choice of `% full`
+  or `tokens left`; the number box no longer shrinks to nothing
+  ([Web client](clients/web.md)).
 - A message sent to a subagent whose delegation still waits for a free slot
   no longer starts it without its task: the message waits, the subagent
   reads it with its task, and `send_message` says it has not started yet
