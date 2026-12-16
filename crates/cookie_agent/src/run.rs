@@ -82,7 +82,7 @@ impl std::str::FromStr for AllowedTool {
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         PermissionAction::new(value).map(Self::Action).map_err(|_| {
-            "expected a permission action, such as read, write, bash, delegate, or mcp".into()
+            "expected a permission action, such as read, write, bash, subagent, or mcp".into()
         })
     }
 }
