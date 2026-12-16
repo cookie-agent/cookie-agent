@@ -26,8 +26,6 @@ pub const ASSET_CHANGED_METHOD: &str = "asset.changed";
 pub const ASSET_MAX_BYTES: u64 = 25 * 1024 * 1024;
 /// The most characters a figure's caption has.
 pub const ASSET_CAPTION_MAX_CHARS: usize = 300;
-/// The most assets one `show_asset` call shows.
-pub const ASSET_SHOW_MAX: usize = 12;
 /// The most bytes one `asset.read` returns.
 pub const ASSET_CHUNK_BYTES: u64 = 1024 * 1024;
 /// The longest side of an `asset.thumbnail` picture, in pixels.
