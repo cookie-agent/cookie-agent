@@ -1,6 +1,6 @@
 //! The `forwards` tools (`docs/site/specs/forwards.md` section 7): an agent
 //! makes, lists, and deletes forwards, under the `forward` permission
-//! action, whose resource is what the call does (`create`, `read`, or
+//! action, whose resource is what the call does (`write`, `read`, or
 //! `delete`); a listener on an address that is not loopback is also
 //! checked as `public`.
 
@@ -175,11 +175,12 @@ fn permission_name(tool: &str) -> Result<Option<&'static str>, ToolError> {
     }
 }
 
-/// The resource a call is checked as: the tool's verb, as an asset call's
-/// is, with listing and showing a forward checked as `read`.
+/// The resource a call is checked as: what it does, in the asset tools'
+/// words (`write`, `delete`), with listing and showing a forward checked as
+/// `read`.
 fn resource(tool: &str) -> &'static str {
     match tool {
-        CREATE => "create",
+        CREATE => "write",
         DELETE => "delete",
         _ => "read",
     }
@@ -309,7 +310,7 @@ impl ToolProvider for ForwardTools {
                     }
                 };
                 // A listener others reach is asked about whatever the rules
-                // allow `create`.
+                // allow `write`.
                 if let Some(from) = &from
                     && !crate::forwards::is_loopback(&from.bind)
                 {
@@ -590,7 +591,7 @@ fn forward_line(page_url: Option<&str>, forward: &Forward) -> String {
 mod tests {
     use cookie_agent_protocol::{Forward, ForwardKind, ForwardStamp, ForwardStatus, ForwardTarget};
 
-    use super::{created_text, forward_line, http_url};
+    use super::{CREATE, DELETE, LIST, created_text, forward_line, http_url, resource};
 
     fn forward(title: &str, status: ForwardStatus, reason: Option<&str>) -> Forward {
         Forward {
@@ -620,6 +621,14 @@ mod tests {
             bytes_out: 0,
             recent: Vec::new(),
         }
+    }
+
+    #[test]
+    fn calls_are_checked_with_the_asset_tools_operation_words() {
+        // One rule (`"write": ask`, `"delete": deny`) covers both families.
+        assert_eq!(resource(CREATE), "write");
+        assert_eq!(resource(DELETE), "delete");
+        assert_eq!(resource(LIST), "read");
     }
 
     #[test]

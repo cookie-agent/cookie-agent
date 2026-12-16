@@ -1328,7 +1328,7 @@ pub fn webhook_default_rules(mode: AgentMode, delegated: bool) -> Vec<Permission
 /// and deleting a forward ask the user in a root run, listing is allowed,
 /// and a `delegated` run, at any depth, is denied them; an internal agent
 /// gets nothing. A listener others reach (`public …`) asks whatever allows
-/// `create`, since no default allows it.
+/// `write`, since no default allows it.
 pub fn forward_default_rules(mode: AgentMode, delegated: bool) -> Vec<PermissionRule> {
     if mode == AgentMode::Internal {
         return Vec::new();

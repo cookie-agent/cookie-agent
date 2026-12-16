@@ -117,6 +117,9 @@ If you ran a 0.4.0 nightly:
 - `share_link` takes a web forward as `forward` instead of in `asset`, and
   its `share` permission resource is what is shared, `asset` or `forward`:
   a rule for `share` on `asset` no longer covers forward links.
+- `forward_create` is checked as `forward` on `write`, the asset tools'
+  word, instead of `create`: rename a `forward` rule on `create` to `write`
+  ([Permissions](concepts/permissions.md)).
 - A skill's `allowed-tools` grants `Subagent(...)`; `Delegate(...)` grants
   nothing.
 - Tool renames agents may have learned: `delegate_subagent`'s `agent_type`

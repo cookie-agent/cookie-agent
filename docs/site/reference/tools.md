@@ -3946,9 +3946,9 @@ The forward tools manage the daemon's forwards
 daemon's address under `/p/<handle>/`, or a TCP or UDP port of one machine
 on another, every byte relayed by the daemon. They are the `forwards` group
 of the `global` runtime, deferred by default, and are checked under
-`forward`, with the tool's verb as the resource (`create` or `delete`), as
-the asset tools are; listing forwards and showing one with
-`<attach forward=…/>` are `read`. A forward an agent makes belongs to its
+`forward`, with what the call does as the resource, in the asset tools'
+words: `write` to make a forward, `delete` to remove one; listing forwards
+and showing one with `<attach forward=…/>` are `read`. A forward an agent makes belongs to its
 session's tree and goes with it, and lasts 24 hours unless
 `expires_in_hours` says otherwise. `forward_list` shows no forwards, and
 says why, when the rules neither allow nor ask for `read`. A handle that
@@ -3968,7 +3968,7 @@ Description sent to the model:
 Forward a port, so the user or another machine reaches it. `kind` `http` serves a web app of a machine (`to`, such as a dev server on `127.0.0.1:5173`) at the daemon's own address under `/p/<handle>/`, WebSockets included, for the user to open where they open cookie; it runs on the cookie page's origin and can read its storage, so forward only apps you trust. `tcp` or `udp` listens on one machine (`from`, `127.0.0.1` and a free port unless you name them) and connects each connection, or UDP peer, to `to` reached from another, every byte relayed by the daemon, slowly for bulk copies. `machine` names a machine as the machines block does; omitted, it is the first machine there that takes file transfers, normally the one marked default. A forward lasts `expires_in_hours` (0 or less never ends) and is deleted when this conversation is. Pages load from `/p/<handle>/`, not the root: start a dev server with that base path (Vite `--base`, Jupyter `--ServerApp.base_url`, TensorBoard `--path_prefix`), which the result names. Show an http forward to the user with `<attach forward="fw_3f9a1c2e" path="/"/>`.
 ```
 
-Only when the session has the `global` runtime attached and no `"*": deny` for `forward` hides them. A root run of any agent but an internal one is asked about them; a delegated run is denied them. Their resource is the tool's verb, `create` or `delete`, as the asset tools' is; listing and showing a forward is `read`. A listener on an address that is not loopback is also checked as `public <machine>:<bind>`, which no default allows.
+Only when the session has the `global` runtime attached and no `"*": deny` for `forward` hides them. A root run of any agent but an internal one is asked about them; a delegated run is denied them. Their resource is what the call does, in the asset tools' words: `write` to make a forward, `delete` to remove one, and `read` to list or show one. A listener on an address that is not loopback is also checked as `public <machine>:<bind>`, which no default allows.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -4117,7 +4117,7 @@ Description sent to the model:
 Delete a forward by its handle: its listener closes, its connections end, and its share links stop working.
 ```
 
-Only when the session has the `global` runtime attached and no `"*": deny` for `forward` hides them. A root run of any agent but an internal one is asked about them; a delegated run is denied them. Their resource is the tool's verb, `create` or `delete`, as the asset tools' is; listing and showing a forward is `read`. A listener on an address that is not loopback is also checked as `public <machine>:<bind>`, which no default allows.
+Only when the session has the `global` runtime attached and no `"*": deny` for `forward` hides them. A root run of any agent but an internal one is asked about them; a delegated run is denied them. Their resource is what the call does, in the asset tools' words: `write` to make a forward, `delete` to remove one, and `read` to list or show one. A listener on an address that is not loopback is also checked as `public <machine>:<bind>`, which no default allows.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|

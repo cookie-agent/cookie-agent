@@ -167,8 +167,9 @@ fn availability(name: &str) -> Option<&'static str> {
         "forward_create" | "forward_delete" => {
             "Only when the session has the `global` runtime attached and no `\"*\": deny` for \
              `forward` hides them. A root run of any agent but an internal one is asked about \
-             them; a delegated run is denied them. Their resource is the tool's verb, `create` \
-             or `delete`, as the asset tools' is; listing and showing a forward is `read`. A \
+             them; a delegated run is denied them. Their resource is what the call does, in the \
+             asset tools' words: `write` to make a forward, `delete` to remove one, and `read` \
+             to list or show one. A \
              listener on an address that is not loopback is also checked as \
              `public <machine>:<bind>`, which no default allows."
         }
