@@ -59,8 +59,9 @@ const SELECT_PREFIX: &str = "select:";
 struct ToolSearchArgs {
     /// "select:<name>,<name>" loads those tools by exact name; any other text is keywords, such as "browser click", and loads the best matches. "+word" requires the word in a tool's name, as in "+slack send".
     query: String,
-    /// At most how many keyword matches to load; 5 when absent, and every match when 0 or less. A select: query loads every name it lists.
+    /// At most how many keyword matches to load; every match when 0 or less. A `select:` query loads every name it lists. Defaults to 5.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = DEFAULT_SEARCH_LIMIT))]
     limit: Option<i64>,
 }
 

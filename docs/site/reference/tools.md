@@ -692,8 +692,8 @@ Errors distinguish `invalid_url`, `redirect_error`, `timeout`,
 
 ## Background calls
 
-A tool that declares `background` support (`bash`, `delegate_subagent`, and
-a runtime's own tools that declare it) can run in the background, as the [background tool calls
+A tool that declares `background` support (`bash`, `delegate_subagent`,
+`transfer`, and a runtime's own tools that declare it) can run in the background, as the [background tool calls
 spec](../specs/background-tools.md) describes:
 
 - **The host owns the argument.** It adds `background` (a boolean, defaulting
@@ -1106,7 +1106,7 @@ Only when a tool is deferred: when an MCP or plugin tool, or a tool of a deferre
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `limit` | `integer` | no | At most how many keyword matches to load; 5 when absent, and every match when 0 or less. A select: query loads every name it lists. |
+| `limit` | `integer` | no | At most how many keyword matches to load; every match when 0 or less. A `select:` query loads every name it lists. Defaults to 5. Default: `5`. |
 | `query` | `string` | yes | "select:<name>,<name>" loads those tools by exact name; any other text is keywords, such as "browser click", and loads the best matches. "+word" requires the word in a tool's name, as in "+slack send". |
 
 ??? note "Parameters JSON Schema"
@@ -1116,7 +1116,8 @@ Only when a tool is deferred: when an MCP or plugin tool, or a tool of a deferre
       "additionalProperties": false,
       "properties": {
         "limit": {
-          "description": "At most how many keyword matches to load; 5 when absent, and every match when 0 or less. A select: query loads every name it lists.",
+          "default": 5,
+          "description": "At most how many keyword matches to load; every match when 0 or less. A `select:` query loads every name it lists. Defaults to 5.",
           "format": "int64",
           "type": "integer"
         },
@@ -1557,11 +1558,11 @@ Only when the agent can delegate to at least one subagent at this depth. The `ag
           "additionalProperties": false,
           "properties": {
             "capability": {
-              "description": "`<runtime_id>/<capability_id>`, from `list_runtimes`, e.g. `labpc/coding`",
+              "description": "`<runtime_id>/<capability_id>`, from `list_runtimes`, e.g. `labpc/coding`.",
               "type": "string"
             },
             "workspace": {
-              "description": "Directory on that runtime's machine; required when the capability takes a workspace",
+              "description": "Directory on that runtime's machine; required when the capability takes a workspace.",
               "type": "string"
             }
           },
@@ -2360,8 +2361,8 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `capability` | `string` | yes | `<runtime_id>/<capability_id>`, from `list_runtimes`, e.g. `labpc/coding` |
-| `workspace` | `string` | no | Directory on that runtime's machine; required when the capability takes a workspace |
+| `capability` | `string` | yes | `<runtime_id>/<capability_id>`, from `list_runtimes`, e.g. `labpc/coding`. |
+| `workspace` | `string` | no | Directory on that runtime's machine; required when the capability takes a workspace. |
 
 ??? note "Parameters JSON Schema"
 
@@ -2370,11 +2371,11 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
       "additionalProperties": false,
       "properties": {
         "capability": {
-          "description": "`<runtime_id>/<capability_id>`, from `list_runtimes`, e.g. `labpc/coding`",
+          "description": "`<runtime_id>/<capability_id>`, from `list_runtimes`, e.g. `labpc/coding`.",
           "type": "string"
         },
         "workspace": {
-          "description": "Directory on that runtime's machine; required when the capability takes a workspace",
+          "description": "Directory on that runtime's machine; required when the capability takes a workspace.",
           "type": "string"
         }
       },
@@ -2457,9 +2458,9 @@ Only when the session has the `global` runtime and a machine whose runtime takes
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `from` | `object \| object` | yes | Where the bytes come from: `{"machine", "path"}` for a file or folder on a machine, or `{"artifact"}` (a file label's digest, a longer prefix, or the full digest) with an optional `stream` |
-| `overwrite` | `boolean` | no | Replace an existing file, or merge into an existing folder. Defaults to false: an existing destination is an error Default: `false`. |
-| `to` | `object` | yes | Where they go: `{"machine", "path"}`, the path the copy will have |
+| `from` | `object \| object` | yes | Where the bytes come from: `{"machine", "path"}` for a file or folder on a machine, or `{"artifact"}` (a file label's digest, a longer prefix, or the full digest) with an optional `stream`. |
+| `overwrite` | `boolean` | no | Replace an existing file, or merge into an existing folder; when false, an existing destination is an error. Default: `false`. |
+| `to` | `object` | yes | Where they go: `{"machine", "path"}`, the path the copy will have. |
 
 ??? note "Parameters JSON Schema"
 
@@ -2470,11 +2471,11 @@ Only when the session has the `global` runtime and a machine whose runtime takes
           "additionalProperties": false,
           "properties": {
             "artifact": {
-              "description": "Its digest, or the first 8 or more hex digits of it",
+              "description": "Its digest, or the first 8 or more hex digits of it.",
               "type": "string"
             },
             "stream": {
-              "description": "One stream of retained tool output, such as `stdout`",
+              "description": "One stream of retained tool output, such as `stdout`.",
               "type": "string"
             }
           },
@@ -2487,11 +2488,11 @@ Only when the session has the `global` runtime and a machine whose runtime takes
           "additionalProperties": false,
           "properties": {
             "machine": {
-              "description": "A machine of this session",
+              "description": "A machine of this session.",
               "type": "string"
             },
             "path": {
-              "description": "Relative to the machine's working directory, absolute, or under `~`",
+              "description": "Relative to the machine's working directory, absolute, or under `~`.",
               "type": "string"
             }
           },
@@ -2516,16 +2517,16 @@ Only when the session has the `global` runtime and a machine whose runtime takes
       "properties": {
         "from": {
           "$ref": "#/$defs/Source",
-          "description": "Where the bytes come from: `{\"machine\", \"path\"}` for a file or folder on a machine, or `{\"artifact\"}` (a file label's digest, a longer prefix, or the full digest) with an optional `stream`"
+          "description": "Where the bytes come from: `{\"machine\", \"path\"}` for a file or folder on a machine, or `{\"artifact\"}` (a file label's digest, a longer prefix, or the full digest) with an optional `stream`."
         },
         "overwrite": {
           "default": false,
-          "description": "Replace an existing file, or merge into an existing folder. Defaults to false: an existing destination is an error",
+          "description": "Replace an existing file, or merge into an existing folder; when false, an existing destination is an error.",
           "type": "boolean"
         },
         "to": {
           "$ref": "#/$defs/MachinePath",
-          "description": "Where they go: `{\"machine\", \"path\"}`, the path the copy will have"
+          "description": "Where they go: `{\"machine\", \"path\"}`, the path the copy will have."
         }
       },
       "required": [
@@ -2601,11 +2602,11 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
           "additionalProperties": false,
           "properties": {
             "capability": {
-              "description": "`<runtime_id>/<capability_id>`, from `list_runtimes`, e.g. `labpc/coding`",
+              "description": "`<runtime_id>/<capability_id>`, from `list_runtimes`, e.g. `labpc/coding`.",
               "type": "string"
             },
             "workspace": {
-              "description": "Directory on that runtime's machine; required when the capability takes a workspace",
+              "description": "Directory on that runtime's machine; required when the capability takes a workspace.",
               "type": "string"
             }
           },
@@ -2878,11 +2879,11 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
           "additionalProperties": false,
           "properties": {
             "capability": {
-              "description": "`<runtime_id>/<capability_id>`, from `list_runtimes`, e.g. `labpc/coding`",
+              "description": "`<runtime_id>/<capability_id>`, from `list_runtimes`, e.g. `labpc/coding`.",
               "type": "string"
             },
             "workspace": {
-              "description": "Directory on that runtime's machine; required when the capability takes a workspace",
+              "description": "Directory on that runtime's machine; required when the capability takes a workspace.",
               "type": "string"
             }
           },
@@ -3217,11 +3218,11 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
           "additionalProperties": false,
           "properties": {
             "capability": {
-              "description": "`<runtime_id>/<capability_id>`, from `list_runtimes`, e.g. `labpc/coding`",
+              "description": "`<runtime_id>/<capability_id>`, from `list_runtimes`, e.g. `labpc/coding`.",
               "type": "string"
             },
             "workspace": {
-              "description": "Directory on that runtime's machine; required when the capability takes a workspace",
+              "description": "Directory on that runtime's machine; required when the capability takes a workspace.",
               "type": "string"
             }
           },
@@ -3582,11 +3583,11 @@ Only when the session has the `global` runtime attached and no `"*": deny` for `
           "additionalProperties": false,
           "properties": {
             "capability": {
-              "description": "`<runtime_id>/<capability_id>`, from `list_runtimes`, e.g. `labpc/coding`",
+              "description": "`<runtime_id>/<capability_id>`, from `list_runtimes`, e.g. `labpc/coding`.",
               "type": "string"
             },
             "workspace": {
-              "description": "Directory on that runtime's machine; required when the capability takes a workspace",
+              "description": "Directory on that runtime's machine; required when the capability takes a workspace.",
               "type": "string"
             }
           },

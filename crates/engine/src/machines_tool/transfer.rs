@@ -38,12 +38,12 @@ const DESCRIPTION: &str = "Copy a file or folder to a machine of this session: f
 struct TransferArgs {
     /// Where the bytes come from: `{"machine", "path"}` for a file or folder
     /// on a machine, or `{"artifact"}` (a file label's digest, a longer
-    /// prefix, or the full digest) with an optional `stream`
+    /// prefix, or the full digest) with an optional `stream`.
     from: Source,
-    /// Where they go: `{"machine", "path"}`, the path the copy will have
+    /// Where they go: `{"machine", "path"}`, the path the copy will have.
     to: MachinePath,
-    /// Replace an existing file, or merge into an existing folder. Defaults
-    /// to false: an existing destination is an error
+    /// Replace an existing file, or merge into an existing folder; when
+    /// false, an existing destination is an error.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[schemars(extend("default" = false))]
     overwrite: bool,
@@ -60,9 +60,9 @@ enum Source {
 #[derive(Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct MachinePath {
-    /// A machine of this session
+    /// A machine of this session.
     machine: String,
-    /// Relative to the machine's working directory, absolute, or under `~`
+    /// Relative to the machine's working directory, absolute, or under `~`.
     path: String,
 }
 
@@ -70,9 +70,9 @@ struct MachinePath {
 #[derive(Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct ArtifactSource {
-    /// Its digest, or the first 8 or more hex digits of it
+    /// Its digest, or the first 8 or more hex digits of it.
     artifact: String,
-    /// One stream of retained tool output, such as `stdout`
+    /// One stream of retained tool output, such as `stdout`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stream: Option<String>,
 }

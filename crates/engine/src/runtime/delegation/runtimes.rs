@@ -37,10 +37,10 @@ pub(crate) fn has_global(attachments: &[RuntimeAttachment]) -> bool {
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CapabilityArg {
-    /// `<runtime_id>/<capability_id>`, from `list_runtimes`, e.g. `labpc/coding`
+    /// `<runtime_id>/<capability_id>`, from `list_runtimes`, e.g. `labpc/coding`.
     pub(crate) capability: String,
     /// Directory on that runtime's machine; required when the capability
-    /// takes a workspace
+    /// takes a workspace.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) workspace: Option<String>,
 }
