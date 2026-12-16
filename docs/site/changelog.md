@@ -114,6 +114,18 @@ If you ran a 0.4.0 nightly:
   `COOKIE_DAEMON_TOKEN` user variable with
   `[Environment]::SetEnvironmentVariable('COOKIE_DAEMON_TOKEN', $null, 'User')`
   ([Running as a service](runtimes/service.md)).
+- `share_link` takes a web forward as `forward` instead of in `asset`, and
+  its `share` permission resource is what is shared, `asset` or `forward`:
+  a rule for `share` on `asset` no longer covers forward links.
+- A skill's `allowed-tools` grants `Subagent(...)`; `Delegate(...)` grants
+  nothing.
+- Tool renames agents may have learned: `delegate_subagent`'s `agent_type`
+  is `agent`, `list_agents` takes `for: "subagent"`, and `stop_background`
+  stops a subagent with `subagent` instead of `job`.
+- Refused approvals fail with `permission_denied` and MCP timeouts with
+  `timeout`, no longer `execution_failed`.
+- `<scheduled_job>` and `<webhook_event>` messages name their job and
+  webhook with `cron=`/`webhook=` and `title=`, no longer `id=` and `name=`.
 
 ### New
 
@@ -297,6 +309,10 @@ If you ran a 0.4.0 nightly:
   ([`cookie daemon status`](clients/cli.md#cookie-daemon-status)).
 - Clients show everything the engine adds to the model's input, such as
   `AGENTS.md` and compaction summaries, in the model's exact words.
+- A compaction shows as a divider that says what the model continues from
+  (the provider's native window or the summary) and opens the summary as a
+  card; while it runs, it shows each job, the time, and **Cancel**
+  ([Compaction](sessions/compaction.md)).
 
 #### Providers and models
 
@@ -368,6 +384,14 @@ If you ran a 0.4.0 nightly:
   daemon starts ([History formats](sessions/index.md#history-formats)).
 - The documentation is reorganized; links to 0.3 pages under `guide/` no
   longer resolve.
+- Refusals and errors tell the model what happened and what to do next: a
+  denied call names the action, resource, and rule; an expired or cancelled
+  approval no longer reads as the user's refusal; Claude Code and Codex get
+  the same plain text as cookie's own agents
+  ([Tool call failures](reference/tools.md#tool-call-failures)).
+- An agent that takes over a session after a switch reads the earlier work
+  as a session summary, the same text for cookie's agents and ACP agents,
+  instead of being told the context ran out.
 
 ### Removed
 
