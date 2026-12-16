@@ -125,7 +125,7 @@ use approval::flow::{
     ApprovalEvaluationTransition, ApprovalRuntimeState, ApprovalTerminal, ApprovalToolInput,
     ModelApprovalInput, PreparedApprovalInvalidation, ReviewOutcome,
 };
-pub(crate) use approval::flow::{ApprovalOutcome, PendingApproval, ReviewerDenial};
+pub(crate) use approval::flow::{ApprovalOutcome, PendingApproval, Refusal};
 #[cfg(test)]
 pub(crate) use artifacts::ArtifactStore;
 #[cfg(test)]
@@ -352,8 +352,10 @@ pub enum EngineError {
     Goal(String),
     #[error("producer operation rejected: {0}")]
     Producer(String),
-    #[error("messaging: {0}")]
-    Messaging(String),
+    /// A refused `send_message`: its stable `send_message:<code>`, then a
+    /// sentence saying what was wrong and what to do instead.
+    #[error("{code}: {detail}")]
+    Messaging { code: &'static str, detail: String },
     /// A runtime could not be attached, detached, or started.
     #[error("runtime error: {0}")]
     Runtime(String),

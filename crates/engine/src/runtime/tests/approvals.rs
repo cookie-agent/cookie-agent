@@ -1404,7 +1404,8 @@ async fn auto_approve_n_rejects_classifier_escalation_with_feedback_without_prom
         &event.payload,
         EventPayload::ToolCallTerminated { termination }
             if termination.error.as_ref().is_some_and(|error| {
-                error.message.as_str().contains("rejected by auto-approve(N) mode")
+                error.code.as_str() == "permission_denied"
+                    && error.message.as_str().contains("auto_approve_n")
             })
     )));
     assert!(
@@ -1420,7 +1421,7 @@ async fn auto_approve_n_rejects_classifier_escalation_with_feedback_without_prom
     let requests = with_watchdog("captured fixture completion", captured)
         .await
         .expect("approval server task");
-    assert!(requests[2].contains("rejected by auto-approve(N) mode"));
+    assert!(requests[2].contains("auto_approve_n"));
     fixture.engine.shutdown().await;
 }
 
@@ -2421,9 +2422,10 @@ async fn finalized_approval_during_internal_evaluation_yields_clean_denial() {
         message.contains("tool_denied"),
         "tool result must reuse the denial envelope: {message}"
     );
+    assert_eq!(error.code.as_str(), "permission_denied");
     assert!(
-        message.contains("the session was interrupted while this operation awaited approval"),
-        "denial feedback must name the finalized reason: {message}"
+        !message.contains("user refused"),
+        "an interruption is not the user's refusal: {message}"
     );
     assert!(
         !message.contains("is not pending for session"),
@@ -2739,15 +2741,18 @@ async fn a_reviewer_denial_names_the_reviewer() {
     let EventPayload::ToolCallTerminated { termination } = &termination.payload else {
         unreachable!("matched termination");
     };
-    let message = termination.error.as_ref().expect("denial").message.as_str();
-    assert_eq!(
-        serde_json::from_str::<serde_json::Value>(message).expect("denial JSON"),
-        serde_json::json!({
-            "kind": "tool_denied",
-            "source": "approval_reviewer",
-            "reason": "the approval reviewer denied this call",
-            "feedback": null,
-        })
+    let error = termination.error.as_ref().expect("denial");
+    assert_eq!(error.code.as_str(), "permission_denied");
+    let denied =
+        serde_json::from_str::<serde_json::Value>(error.message.as_str()).expect("denial JSON");
+    assert_eq!(denied["kind"], "tool_denied");
+    assert_eq!(denied["source"], "approval_reviewer");
+    assert!(
+        !denied["reason"]
+            .as_str()
+            .expect("reason")
+            .contains("user refused"),
+        "{denied}"
     );
     assert!(!executed.is_set());
     captured.abort();

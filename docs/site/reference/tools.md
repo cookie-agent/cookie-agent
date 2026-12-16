@@ -106,12 +106,13 @@ A failed tool call terminates with a failure code and a message for the model:
 | Code | Meaning |
 |---|---|
 | `execution_failed` | The tool ran, or tried to, and failed. |
-| `operation_changed` | What the call was prepared and approved against changed before it ran, such as an MCP tool list or a restarted runtime. |
+| `operation_changed` | What the call was prepared and approved against changed before it ran, or while it waited for approval, such as an MCP tool list or a restarted runtime. Calling it again prepares it afresh. |
 | `prepared_capability_lost` | The prepared call was lost, for example in a daemon restart between preparation and execution. |
-| `permission_denied` | A permission rule denied the call. |
+| `permission_denied` | The call was not permitted: a permission rule denies it, the user or the approval reviewer refused it, the permission mode refused it, or its approval request expired, was cancelled, or was cut short unanswered. The message says which, names the action and resource a rule denies, and says what would let the call through. |
 | `runtime_unavailable` | The runtime or MCP server that owns the tool is reconnecting or dropped during the call. The call is not retried for the model; the tool stays published while its owner reconnects. |
 | `unsupported_platform` | The tool cannot run on this platform. |
-| `invalid_url`, `redirect_error`, `timeout`, `transport_error`, `unsupported_content_type` | `web_fetch` failures (see [Webfetch](#web_fetch)). |
+| `timeout` | An MCP server did not answer within its `timeout_ms`; the message names the server and the tool. Also a `web_fetch` failure. |
+| `invalid_url`, `redirect_error`, `transport_error`, `unsupported_content_type` | `web_fetch` failures (see [`web_fetch`](#web_fetch)). |
 
 ## Cancelling a run
 
@@ -1841,15 +1842,18 @@ there is no messaging-specific permission error.
 
 A successful result means **durably accepted**: the message is persisted in
 the recipient's event log and survives a daemon restart. It does not mean the
-recipient has seen or consumed the message. The result carries `message_id`,
-its `mode` (always `steer`), and `recipient_state` (`running`, `queued`, or
-`waking_finished`). A message joins a running recipient's next safe
+recipient has seen or consumed the message. The result says in words what the
+recipient does with it (reads it at its next step, or starts or wakes for a
+new turn), and its metadata carries `message_id` and `recipient_state`
+(`running`, `queued`, or `waking_finished`). A message joins a running recipient's next safe
 model-request boundary. Idle and finished recipients are woken through the
 producer reconcile path, resuming the session with the message as input, so a
 finished subagent takes follow-up work this way.
 There is no inbox tool.
 
-Failures are explicit tool errors with stable codes:
+Failures are explicit tool errors with stable codes. Each code is followed by
+`: ` and a sentence saying what was wrong and what to do instead, such as the
+limit a message went over:
 
 | Code | Meaning |
 |---|---|
@@ -1858,6 +1862,8 @@ Failures are explicit tool errors with stable codes:
 | `send_message:invalid_body` | Empty body or body over `max_body_bytes` |
 | `send_message:unknown_session` | Well-formed recipient UUID that names no session |
 | `send_message:self_send` | Sender targeted its own session |
+| `send_message:recipient_held` | The recipient is held, and the sender is not its parent |
+| `send_message:recipient_archived` | The recipient is an archived root session; a message unarchives only a subagent |
 | `send_message:acp_subagent` | The recipient is an ACP agent's own subagent (Claude Code's Agent tool, say), which takes no prompts; the error says what to do instead: its parent agent uses its harness's own tools, anyone else messages that parent |
 | `send_message:inbox_full` | Recipient has `max_pending_per_session` pending agent messages; nothing was admitted |
 | `send_message:max_hops_exceeded` | The message chain exceeded `max_hops` |

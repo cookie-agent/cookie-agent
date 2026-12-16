@@ -1890,7 +1890,7 @@ impl Engine {
             hop,
             &self.inner.config.load().runtime.messaging,
         )
-        .map_err(|code| EngineError::Messaging(code.to_owned()))?;
+        .map_err(|refusal| refusal.error(&self.message_label(session)))?;
         // Mail to a held session resumes it when its parent sends it, and is
         // refused from any other agent (`docs/site/specs/held-sessions.md`).
         if let Some(reason) = self.held_reason(session) {
@@ -1899,12 +1899,14 @@ impl Engine {
                 SessionOrigin::Delegated { parent_session_id, .. } if parent_session_id == sender
             );
             if !from_parent {
-                return Err(EngineError::Messaging(format!(
-                    "{}: the session is held ({}); it takes mail once the user or its parent \
-                     resumes it",
+                return Err(super::api::messaging_error(
                     super::api::MESSAGE_RECIPIENT_HELD,
-                    held_text(&reason)
-                )));
+                    format!(
+                        "the session is held ({}), so nothing was sent; it takes mail once the \
+                         user or its parent resumes it",
+                        held_text(&reason)
+                    ),
+                ));
             }
             self.append_direct(
                 session,
@@ -2624,10 +2626,10 @@ pub(crate) fn agent_message_guard(
     owner: &ProducerOwner,
     hop: u32,
     messaging: &cookie_agent_config::MessagingConfig,
-) -> Result<(), &'static str> {
+) -> Result<(), GuardRefusal> {
     let max_hops = messaging.max_hops;
     if max_hops > 0 && i64::from(hop) > i64::from(max_hops) {
-        return Err(super::api::MESSAGE_MAX_HOPS_EXCEEDED);
+        return Err(GuardRefusal::MaxHops { max: max_hops });
     }
     let limit = messaging.max_pending_per_session;
     let pending_agent = projection
@@ -2638,7 +2640,7 @@ pub(crate) fn agent_message_guard(
         })
         .count();
     if pending_agent >= limit {
-        return Err(super::api::MESSAGE_INBOX_FULL);
+        return Err(GuardRefusal::InboxFull { limit });
     }
     // The pair window counts this sender's unacknowledged mail only: a
     // busy third party must not be able to starve one conversation.
@@ -2650,10 +2652,49 @@ pub(crate) fn agent_message_guard(
             .filter(|message| pending(message) && message.producer_owner == *owner)
             .count();
         if inflight >= usize::try_from(pair_limit).unwrap_or(usize::MAX) {
-            return Err(super::api::MESSAGE_INFLIGHT_FULL);
+            return Err(GuardRefusal::InflightFull { limit: inflight });
         }
     }
     Ok(())
+}
+
+/// Which acceptance guard refused an agent message, with the limit it hit.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum GuardRefusal {
+    MaxHops { max: i32 },
+    InboxFull { limit: usize },
+    InflightFull { limit: usize },
+}
+
+impl GuardRefusal {
+    pub(crate) const fn code(self) -> &'static str {
+        match self {
+            Self::MaxHops { .. } => super::api::MESSAGE_MAX_HOPS_EXCEEDED,
+            Self::InboxFull { .. } => super::api::MESSAGE_INBOX_FULL,
+            Self::InflightFull { .. } => super::api::MESSAGE_INFLIGHT_FULL,
+        }
+    }
+
+    /// The refusal of a message to `recipient`, named as the sender knows it.
+    fn error(self, recipient: &str) -> EngineError {
+        let detail = match self {
+            Self::MaxHops { max } => format!(
+                "this chain of agent messages has passed its limit of {max} hops \
+                 (`[messaging] max_hops`), so nothing was sent. Put what you wanted to say in \
+                 your final answer instead."
+            ),
+            Self::InboxFull { limit } => format!(
+                "`{recipient}` already holds {limit} unread agent messages, the most it takes, \
+                 so nothing was sent. Wait until it has read them, then send again."
+            ),
+            Self::InflightFull { limit } => format!(
+                "`{recipient}` has not read the last {limit} messages you sent it, the most \
+                 you may have waiting, so nothing was sent. Wait until it has read them, then \
+                 send again."
+            ),
+        };
+        super::api::messaging_error(self.code(), detail)
+    }
 }
 
 /// A producer operation an external sender requests.

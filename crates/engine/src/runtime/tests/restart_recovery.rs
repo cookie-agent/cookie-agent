@@ -482,9 +482,9 @@ async fn a_restart_hold_refuses_mail_and_keeps_reports_waiting() {
         0,
     );
     match refused {
-        Err(EngineError::Messaging(code)) => {
-            assert!(code.starts_with("send_message:recipient_held"), "{code}");
-            assert!(code.contains("daemon restart"), "{code}");
+        Err(EngineError::Messaging { code, detail }) => {
+            assert_eq!(code, crate::runtime::messaging::api::MESSAGE_RECIPIENT_HELD);
+            assert!(detail.contains("daemon restart"), "{detail}");
         }
         other => panic!("another agent's mail is refused: {other:?}"),
     }

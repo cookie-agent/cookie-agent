@@ -1260,8 +1260,9 @@ async fn webfetch_admission_visibility_and_fail_closed_permission_pipeline() {
                 "{}",
                 result.stdout
             );
+            // The denial names the action it denies.
             assert!(
-                result.stdout.contains("permission denied"),
+                result.stdout.contains("`web_fetch` for"),
                 "{}",
                 result.stdout
             );

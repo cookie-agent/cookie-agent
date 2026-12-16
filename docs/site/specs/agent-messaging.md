@@ -65,7 +65,7 @@ tool-emitted system input materializes as a user turn):
 <agent_message from="explore_1a2b3c4d">
 Message written by the sending agent
 
-[use `send_message(to="explore_1a2b3c4d", ...)` to reply]
+[reply with `send_message(to="explore_1a2b3c4d", content="...")`]
 </agent_message>
 ```
 
@@ -135,13 +135,13 @@ delivery survives a daemon restart. It does *not* mean the recipient has seen
 or consumed the message. The result carries:
 
 - `message_id` — the durable producer message ID,
-- `mode` — the effective delivery mode,
 - `recipient_state` — the recipient's state at send time (`running`,
   `queued`, `waking_finished`).
 
 Failures are explicit tool errors with stable codes in the `send_message:`
-namespace, one per case, so the sending model can react predictably (retry,
-give up, or report to its parent):
+namespace, one per case, each followed by a sentence that says what was wrong
+and what to do, so the sending model can react predictably (retry, give up,
+or report to its parent):
 
 - `send_message:disabled` — `[messaging] enabled = false`, even when
   permission rules allow the send,
@@ -156,6 +156,9 @@ give up, or report to its parent):
   addressable peer as `handle — description — status (session_id <uuid>)`
   (pre-handle peers print their UUID once),
 - `send_message:self_send` — sender targeted its own session,
+- `send_message:recipient_archived` — the recipient is an archived root
+  session, which a message does not unarchive (an archived subagent is
+  unarchived to take it),
 - `send_message:inbox_full` — recipient has `max_pending_per_session` pending
   agent messages (see Configuration),
 - `send_message:max_hops_exceeded` — the hop guard rejected the send (see

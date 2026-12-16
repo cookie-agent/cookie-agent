@@ -25,8 +25,9 @@ use super::producers::{ProducerAuthority, producer_description};
 use crate::runtime::{Engine, EngineError};
 
 /// Stable `send_message:<code>` error codes carried by
-/// [`EngineError::Messaging`]. The tool layer surfaces these strings verbatim
-/// so sending models can react predictably (retry, give up, or report).
+/// [`EngineError::Messaging`]. The tool layer shows each with a sentence that
+/// says what was wrong and what to do, so a sending model can react (wait,
+/// change the call, or give up) and a client can match the code.
 pub const MESSAGE_DISABLED: &str = "send_message:disabled";
 pub const MESSAGE_INVALID_BODY: &str = "send_message:invalid_body";
 pub const MESSAGE_INVALID_ARGUMENTS: &str = "send_message:invalid_arguments";
@@ -41,6 +42,9 @@ pub const MESSAGE_ENGINE_SHUTDOWN: &str = "send_message:engine_shutdown";
 pub const MESSAGE_RECIPIENT_HELD: &str = "send_message:recipient_held";
 /// The recipient is an ACP agent's own subagent, which takes no prompts.
 pub const MESSAGE_ACP_SUBAGENT: &str = "send_message:acp_subagent";
+/// The recipient is an archived root session, which a message does not
+/// unarchive.
+pub const MESSAGE_RECIPIENT_ARCHIVED: &str = "send_message:recipient_archived";
 
 /// Immutable arguments for one `send_message` tool invocation. The sender
 /// triple is engine-derived tool context, never model arguments.
@@ -86,15 +90,30 @@ pub struct AgentMessageHandle {
     pub recipient_state: AgentRecipientState,
 }
 
-fn messaging_error(code: &'static str) -> EngineError {
-    EngineError::Messaging(code.to_owned())
+pub(super) fn messaging_error(code: &'static str, detail: impl Into<String>) -> EngineError {
+    EngineError::Messaging {
+        code,
+        detail: detail.into(),
+    }
+}
+
+/// The refusal of an empty message.
+pub(crate) fn empty_body_error() -> EngineError {
+    messaging_error(
+        MESSAGE_INVALID_BODY,
+        "`content` is empty, so nothing was sent. Put the message in `content`.",
+    )
 }
 
 /// Maps a shutdown race (`ActorStopped` from actor, registration, or send
 /// requests) onto the stable tool-facing code; passes others through.
 fn map_shutdown(error: EngineError) -> EngineError {
     match error {
-        EngineError::ActorStopped => messaging_error(MESSAGE_ENGINE_SHUTDOWN),
+        EngineError::ActorStopped => messaging_error(
+            MESSAGE_ENGINE_SHUTDOWN,
+            "the daemon is shutting down, so nothing was sent, and no message can be sent \
+             until it is back.",
+        ),
         other => other,
     }
 }
@@ -104,9 +123,14 @@ fn map_shutdown(error: EngineError) -> EngineError {
 /// the tool boundary.
 fn map_unknown_session(error: EngineError) -> EngineError {
     match error {
-        EngineError::Session(crate::session::SessionError::Missing(_)) => {
-            messaging_error(MESSAGE_UNKNOWN_SESSION)
-        }
+        EngineError::Session(crate::session::SessionError::Missing(session)) => messaging_error(
+            MESSAGE_UNKNOWN_SESSION,
+            format!(
+                "no session has the ID {session}, so nothing was sent. Check the ID; an agent \
+                 in your session tree can also be named by its handle, such as \
+                 `explore_1a2b3c4d`."
+            ),
+        ),
         other => other,
     }
 }
@@ -143,7 +167,7 @@ pub(in crate::runtime) fn render_agent_message_envelope(
     let reply_hint = match reply {
         ReplyHint::None => String::new(),
         ReplyHint::SendMessage => {
-            format!("\n\n[use `send_message(to=\"{sender_label}\", ...)` to reply]")
+            format!("\n\n[reply with `send_message(to=\"{sender_label}\", content=\"...\")`]")
         }
         ReplyHint::FinalAnswer => format!(
             "\n\n[reply in your final answer: it reaches `{sender_label}` when this turn ends]"
@@ -345,7 +369,11 @@ impl Engine {
         recipient: SessionId,
     ) -> Result<(), EngineError> {
         if sender == recipient {
-            return Err(messaging_error(MESSAGE_SELF_SEND));
+            return Err(messaging_error(
+                MESSAGE_SELF_SEND,
+                "`to` names your own session, so nothing was sent. Name another agent; what \
+                 is for the user or your parent goes in your final answer.",
+            ));
         }
         self.messaging_projection(sender)?;
         // A message to an archived subagent unarchives it
@@ -354,20 +382,19 @@ impl Engine {
         if let Some(member) = self.archived_member(recipient) {
             return match member.summary.meta.origin {
                 cookie_agent_protocol::SessionOrigin::Delegated { .. } => Ok(()),
-                cookie_agent_protocol::SessionOrigin::Root => Err(EngineError::Messaging(format!(
-                    "session {recipient} is archived, and only a subagent is unarchived by a \
-                     message; the user can unarchive it from its Archived page"
-                ))),
+                cookie_agent_protocol::SessionOrigin::Root => Err(messaging_error(
+                    MESSAGE_RECIPIENT_ARCHIVED,
+                    format!(
+                        "session {recipient} is archived, and a message unarchives only a \
+                         subagent, so nothing was sent. The user can unarchive it from its \
+                         Archived page."
+                    ),
+                )),
             };
         }
         let projection = self.messaging_projection(recipient)?;
         if projection.log.is_acp_subagent() {
-            let name = |session: SessionId| {
-                self.messaging_projection(session)
-                    .ok()
-                    .and_then(|projection| projection.meta.short_id.clone())
-                    .unwrap_or_else(|| session.to_string())
-            };
+            let name = |session: SessionId| self.message_label(session);
             let agent = &projection.creation_agent.agent;
             let parent = self.parent_of(recipient);
             let instead = if parent == Some(sender) {
@@ -378,11 +405,14 @@ impl Engine {
                 String::new()
             };
             let recipient = name(recipient);
-            return Err(EngineError::Messaging(format!(
-                "{MESSAGE_ACP_SUBAGENT}: `{recipient}` is `{agent}`'s own subagent, started by \
-                 the agent's harness rather than by cookie, and cookie cannot prompt \
-                 it.{instead}"
-            )));
+            return Err(messaging_error(
+                MESSAGE_ACP_SUBAGENT,
+                format!(
+                    "`{recipient}` is `{agent}`'s own subagent, started by the agent's harness \
+                     rather than by cookie, and cookie cannot prompt it, so nothing was \
+                     sent.{instead}"
+                ),
+            ));
         }
         Ok(())
     }
@@ -447,10 +477,34 @@ impl Engine {
     ) -> Result<AgentMessageHandle, EngineError> {
         let messaging = &self.inner.config.load().runtime.messaging;
         if !messaging.enabled {
-            return Err(messaging_error(MESSAGE_DISABLED));
+            return Err(messaging_error(
+                MESSAGE_DISABLED,
+                "agent messages are turned off in this daemon's configuration \
+                 (`[messaging] enabled = false`), so nothing was sent, and no message can be \
+                 sent. Put what you wanted to say in your final answer.",
+            ));
         }
-        if invocation.body.trim().is_empty() || invocation.body.len() > messaging.max_body_bytes {
-            return Err(messaging_error(MESSAGE_INVALID_BODY));
+        if invocation.body.trim().is_empty() {
+            return Err(empty_body_error());
+        }
+        if invocation.body.len() > messaging.max_body_bytes {
+            let max = messaging.max_body_bytes;
+            return Err(messaging_error(
+                MESSAGE_INVALID_BODY,
+                if max == 0 {
+                    "this daemon's configuration takes no message body \
+                     (`[messaging] max_body_bytes = 0`), so nothing was sent, and no message \
+                     can be sent. Put what you wanted to say in your final answer."
+                        .to_owned()
+                } else {
+                    format!(
+                        "the message is {} bytes, over the {max}-byte limit \
+                         (`[messaging] max_body_bytes`), so nothing was sent. Shorten it, or \
+                         write the long part to a file and send its path.",
+                        invocation.body.len()
+                    )
+                },
+            ));
         }
         self.ensure_messageable(
             invocation.sender_session_id,
@@ -534,6 +588,14 @@ impl Engine {
         })
     }
 
+    /// How a refusal names `session`: its handle, or its ID.
+    pub(super) fn message_label(&self, session: SessionId) -> String {
+        self.messaging_projection(session)
+            .ok()
+            .and_then(|projection| projection.meta.short_id.clone())
+            .unwrap_or_else(|| session.to_string())
+    }
+
     /// Whether one of the two sessions is the other's direct parent.
     fn parent_and_child(&self, a: SessionId, b: SessionId) -> bool {
         self.parent_of(a) == Some(b) || self.parent_of(b) == Some(a)
@@ -564,10 +626,21 @@ mod tests {
             "Message written by the sending agent",
             ReplyHint::SendMessage,
         );
-        assert_eq!(
-            with_hint,
-            "<agent_message from=\"explore_1a2b3c4d\">\nMessage written by the sending agent\n\n[use `send_message(to=\"explore_1a2b3c4d\", ...)` to reply]\n</agent_message>"
+        assert!(
+            with_hint.starts_with(
+                "<agent_message from=\"explore_1a2b3c4d\">\nMessage written by the sending agent\n\n["
+            ),
+            "{with_hint}"
         );
+        // Every form of the hint shows the call in full, `content` included,
+        // for a model that has not loaded the tool's schema.
+        for reply in [ReplyHint::SendMessage, ReplyHint::SendMessageOrFinalAnswer] {
+            let hint = render_agent_message_envelope(sender, Some("explore_1a2b3c4d"), "x", reply);
+            assert!(
+                hint.contains("`send_message(to=\"explore_1a2b3c4d\", content=\"...\")`"),
+                "{hint}"
+            );
+        }
 
         let without_hint = render_agent_message_envelope(
             sender,

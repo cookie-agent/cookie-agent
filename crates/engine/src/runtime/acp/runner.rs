@@ -2723,7 +2723,10 @@ impl Turn<'_> {
                     serde_json::json!({"content": content, "isError": false})
                 }
                 Err(failure) => serde_json::json!({
-                    "content": [{"type": "text", "text": failure.message}],
+                    "content": [{
+                        "type": "text",
+                        "text": crate::model_history::tool_failure_text(&failure.message),
+                    }],
                     "isError": true,
                 }),
             };

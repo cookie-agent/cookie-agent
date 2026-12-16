@@ -415,8 +415,9 @@ exa_web_search_exa
   this session:" (or "...available again on the machine "labpc" in this
   session:").
 - **Refusals use the same words:** `` `bash` is no longer available on
-  labpc in this session; it is on: local, devbox. `` and
-  `` `exa_web_search_exa` is no longer available in this session. ``
+  labpc in this session; it is on: local, devbox. ``, and a tool no machine
+  serves is refused with one wording that names it, says a call again fails
+  the same way, and points to `tool_search` where the session has it.
 - **History:** `deferred_tools_announced` gains optional `unavailable` and
   `available_again` parts, each group with `machine` (absent: every
   machine) and `available_on`. Older events have neither.
@@ -729,7 +730,7 @@ lifecycle, `[mcp] idle_stop_after`), `concepts/permissions.md`, `concepts/machin
   rules are frozen into its snapshot when it starts. A session's choices
   apply from its next request, also during a run.
 - **The ACP bridge** refuses a call to a tool the session no longer
-  offers with "`<tool>` is no longer available in this session".
+  offers with the same refusal a model's call gets.
 - **Not yet:** MCP servers on demand (section 10) and `mcp/wanted`, the
   cache of a runtime's groups (section 4.4), and the clients (section 12).
 

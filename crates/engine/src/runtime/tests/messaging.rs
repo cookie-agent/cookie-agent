@@ -92,7 +92,9 @@ async fn ac1_running_and_queued_delivery_paths_are_producer_backed() {
         .engine
         .send_agent_message(invocation(sender.session_id, sender.session_id))
         .await;
-    assert!(matches!(result, Err(EngineError::Messaging(code)) if code == MESSAGE_SELF_SEND));
+    assert!(
+        matches!(result, Err(EngineError::Messaging { code, .. }) if code == MESSAGE_SELF_SEND)
+    );
     fixture.engine.shutdown().await;
 }
 
@@ -271,7 +273,7 @@ async fn agent_message_inflight_window_is_directed_and_idempotent() {
     let first = send("one").expect("first");
     let second = send("two").expect("second");
     assert!(
-        matches!(send("three"), Err(EngineError::Messaging(code)) if code == MESSAGE_INFLIGHT_FULL)
+        matches!(send("three"), Err(EngineError::Messaging { code, .. }) if code == MESSAGE_INFLIGHT_FULL)
     );
     assert_eq!(send("one").expect("idempotent retry"), first);
     let other = SessionId::new_v7();
@@ -357,7 +359,7 @@ async fn agent_message_hop_guard_rejects_above_limit_and_zero_disables_it() {
     };
     let accepted = send("one", 1).expect("boundary hop");
     assert!(
-        matches!(send("two", 2), Err(EngineError::Messaging(code)) if code == MESSAGE_MAX_HOPS_EXCEEDED)
+        matches!(send("two", 2), Err(EngineError::Messaging { code, .. }) if code == MESSAGE_MAX_HOPS_EXCEEDED)
     );
     assert_eq!(
         fixture
@@ -490,7 +492,7 @@ async fn agent_message_hop_is_inherited_by_the_send_path() {
     let mut blocked = invocation(sender.session_id, recipient);
     blocked.sender_run_id = observed_run;
     assert!(
-        matches!(fixture.engine.send_agent_message(blocked).await, Err(EngineError::Messaging(code)) if code == MESSAGE_MAX_HOPS_EXCEEDED)
+        matches!(fixture.engine.send_agent_message(blocked).await, Err(EngineError::Messaging { code, .. }) if code == MESSAGE_MAX_HOPS_EXCEEDED)
     );
     // Mail to the direct child carries the inherited depth without adding a
     // hop, so the guard never refuses it.
@@ -634,10 +636,10 @@ async fn ac4_only_self_sends_and_unknown_sessions_are_refused() {
         .expect("sender");
     let recipient = fixture.engine.create_session(selection).expect("recipient");
     assert!(
-        matches!(fixture.engine.send_agent_message(invocation(sender.session_id, sender.session_id)).await, Err(EngineError::Messaging(code)) if code == MESSAGE_SELF_SEND)
+        matches!(fixture.engine.send_agent_message(invocation(sender.session_id, sender.session_id)).await, Err(EngineError::Messaging { code, .. }) if code == MESSAGE_SELF_SEND)
     );
     assert!(
-        matches!(fixture.engine.send_agent_message(invocation(sender.session_id, SessionId::new_v7())).await, Err(EngineError::Messaging(code)) if code == crate::MESSAGE_UNKNOWN_SESSION)
+        matches!(fixture.engine.send_agent_message(invocation(sender.session_id, SessionId::new_v7())).await, Err(EngineError::Messaging { code, .. }) if code == crate::MESSAGE_UNKNOWN_SESSION)
     );
     fixture
         .engine
@@ -671,7 +673,7 @@ async fn ac6_body_limits_are_enforced_before_acceptance() {
         .send_agent_message(request)
         .await
         .expect_err("empty body");
-    assert!(matches!(error, EngineError::Messaging(code) if code == MESSAGE_INVALID_BODY));
+    assert!(matches!(error, EngineError::Messaging { code, .. } if code == MESSAGE_INVALID_BODY));
     fixture.engine.shutdown().await;
 }
 

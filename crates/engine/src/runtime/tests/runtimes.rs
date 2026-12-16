@@ -1809,10 +1809,9 @@ async fn mcp_tools_are_offered_by_the_merged_rules_for_their_names() {
         )
     };
     let refused = prepare("my_chrome_browser_install").await;
-    assert_eq!(
-        refused.prepared.err().map(|failure| failure.message),
-        Some("tool `my_chrome_browser_install` is not enabled for this session".into())
-    );
+    let refused = refused.prepared.err().expect("refused").message;
+    assert!(refused.contains("`my_chrome_browser_install`"), "{refused}");
+    assert!(!refused.contains("tool_search"), "{refused}");
     let offered = prepare("my_chrome_click").await;
     assert_eq!(
         offered.prepared.err().map(|failure| failure.message),

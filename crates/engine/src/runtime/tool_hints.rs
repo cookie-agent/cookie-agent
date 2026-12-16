@@ -154,7 +154,7 @@ impl Engine {
         {
             return self.machine_down_message(session, tool, attachment);
         }
-        format!("`{tool}` is no longer available in this session")
+        super::tool_execution::tool_not_offered(tool, published.tools.contains_key(TOOL_SEARCH))
     }
 
     /// `tool` comes from `attachment`, which is down: what it is doing and

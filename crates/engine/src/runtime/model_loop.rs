@@ -1729,12 +1729,8 @@ impl Engine {
                     match outcome {
                         Ok(outcome) if outcome.approved => {}
                         Ok(outcome) => {
-                            approved_tasks.push(PendingTool::ImmediateFailure(ToolFailure {
-                                partial_output: None,
-                                code: ToolCallFailureCode::ExecutionFailed,
-                                message: outcome
-                                    .denial_message("model", "model approval refused by user"),
-                            }));
+                            approved_tasks
+                                .push(PendingTool::ImmediateFailure(outcome.denial("model")));
                             continue;
                         }
                         Err(error) => {

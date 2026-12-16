@@ -786,7 +786,11 @@ impl Engine {
                     && published.tools.contains_key(name)
                     && !published.departed.contains(name))
         }) else {
-            return failed(format!("`{name}` is no longer available in this session"));
+            return failed(super::super::tool_execution::tool_not_offered(
+                name,
+                self.bridge_published(binding)
+                    .is_ok_and(|published| published.mode != DeferralMode::Off),
+            ));
         };
         let arguments = params
             .get("arguments")

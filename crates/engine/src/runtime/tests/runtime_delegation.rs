@@ -580,7 +580,7 @@ async fn delegate_at_runtime_rules_check_each_runtime_a_call_names() {
     assert!(
         results
             .iter()
-            .any(|result| result.contains("permission denied")),
+            .any(|result| result.contains("subagent@labpc")),
         "{results:?}"
     );
     let children = fixture.engine.children(root).unwrap();

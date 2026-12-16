@@ -441,8 +441,8 @@ async fn the_parents_mail_resumes_a_held_subagent_and_a_siblings_is_refused() {
         }
     };
     match mail(sibling, "from-sibling").await {
-        Err(EngineError::Messaging(code)) => {
-            assert!(code.starts_with("send_message:recipient_held"), "{code}");
+        Err(EngineError::Messaging { code, .. }) => {
+            assert_eq!(code, crate::runtime::messaging::api::MESSAGE_RECIPIENT_HELD);
         }
         other => panic!("a sibling's mail is refused: {other:?}"),
     }

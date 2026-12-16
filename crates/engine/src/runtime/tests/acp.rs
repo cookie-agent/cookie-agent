@@ -1471,6 +1471,11 @@ async fn a_bridged_call_runs_unless_a_deny_rule_matches() {
     );
     let answer = final_text(&turn(engine, session, "deny-rule", &call).await);
     assert!(answer.ends_with("error: True"), "{answer}");
+    // The agent reads the denial as a model does: the rule and what it
+    // denies, never the recorded JSON.
+    assert!(!answer.contains("tool_denied"), "{answer}");
+    assert!(answer.contains("rm -rf build"), "{answer}");
+    assert!(answer.contains("`bash: rm *`"), "{answer}");
     assert!(requested_approvals(engine, session).is_empty());
 }
 

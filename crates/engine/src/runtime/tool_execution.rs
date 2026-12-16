@@ -20,7 +20,7 @@ use super::{
     ActiveRun, ApprovalToolInput, Engine, EngineError, Event, OutputCapture, PreparedToolCall,
     PublishedTool, PublishedToolSet, ToolCallFailureCode, ToolFailure, ToolInterceptionContext,
     ToolRoutes,
-    approval::projection::denied_tool_failure,
+    approval::projection::{denied_tool_failure, policy_denial_text},
     helpers::{safe_display, session_depth},
 };
 use crate::{
@@ -268,10 +268,7 @@ impl Engine {
         let prepared = prepared_call.prepared.as_ref().map_err(Clone::clone)?;
         match permission.effect {
             cookie_agent_protocol::PermissionEffect::Allow => Ok(()),
-            cookie_agent_protocol::PermissionEffect::Deny => Err(ToolError::PermissionDenied(
-                denied_tool_failure("policy", "permission denied", None),
-            )
-            .into()),
+            cookie_agent_protocol::PermissionEffect::Deny => Err(policy_denial(permission)),
             cookie_agent_protocol::PermissionEffect::Ask => {
                 let allow_tree_grant = prepared.operation().resources().iter().all(|resource| {
                     resource.binding_lifetime
@@ -326,11 +323,7 @@ impl Engine {
                 if outcome.approved {
                     Ok(())
                 } else {
-                    Err(ToolFailure {
-                        partial_output: None,
-                        code: ToolCallFailureCode::ExecutionFailed,
-                        message: outcome.denial_message("policy", "permission refused by user"),
-                    })
+                    Err(outcome.denial("policy"))
                 }
             }
         }
@@ -619,7 +612,10 @@ impl Engine {
                     prepared: Err(ToolFailure {
                         partial_output: None,
                         code: ToolCallFailureCode::ExecutionFailed,
-                        message: format!("tool `{}` was not published to the model", call.name),
+                        message: tool_not_offered(
+                            &call.name,
+                            current.is_some_and(|current| current.get(TOOL_SEARCH).is_some()),
+                        ),
                     }),
                     call,
                     permission_name: None,
@@ -673,7 +669,10 @@ impl Engine {
                 prepared: Err(ToolFailure {
                     partial_output: None,
                     code: ToolCallFailureCode::ExecutionFailed,
-                    message: format!("tool `{}` is unavailable", call.name),
+                    message: tool_not_offered(
+                        &call.name,
+                        current.is_some_and(|current| current.get(TOOL_SEARCH).is_some()),
+                    ),
                 }),
                 call,
                 permission_name: None,
@@ -756,7 +755,10 @@ impl Engine {
                 prepared: Err(ToolFailure {
                     partial_output: None,
                     code: ToolCallFailureCode::ExecutionFailed,
-                    message: format!("tool `{}` is not enabled for this session", call.name),
+                    message: tool_not_offered(
+                        &call.name,
+                        current.is_some_and(|current| current.get(TOOL_SEARCH).is_some()),
+                    ),
                 }),
                 call,
                 permission_name,
@@ -862,12 +864,7 @@ impl Engine {
     ) -> Result<ToolResult, ToolFailure> {
         let permission = self.decide_tool_permission(&active, &prepared)?;
         if permission.effect == cookie_agent_protocol::PermissionEffect::Deny {
-            return Err(ToolError::PermissionDenied(denied_tool_failure(
-                "policy",
-                "permission denied",
-                None,
-            ))
-            .into());
+            return Err(policy_denial(&permission));
         }
         self.execute_approved_tool(active, run, prepared, turn_context, retain_output, false)
             .await
@@ -2076,7 +2073,7 @@ pub(super) fn unwrap_tool_call(
         published.tools.keys().map(String::as_str),
     )?;
     if published.departed.contains(&name) {
-        return Err(format!("`{name}` is no longer available in this session"));
+        return Err(tool_not_offered(&name, true));
     }
     Ok((name, passed))
 }
@@ -2174,6 +2171,33 @@ impl Drop for DetachRegistration<'_> {
 /// tool attaching or leaving moves them between bare and prefixed names. A
 /// routed tool itself, which a call whose machine did not resolve keeps, is
 /// found by its name alone.
+/// The refusal of a call of `name`, a tool this session does not offer now:
+/// it was never offered, has left the session, or its rules turned it off.
+/// Calling it again fails the same way; `search` says `tool_search` is there
+/// to find another.
+pub(crate) fn tool_not_offered(name: &str, search: bool) -> String {
+    let instead = if search {
+        "find another tool for the task with `tool_search`"
+    } else {
+        "use one of the tools you have"
+    };
+    format!(
+        "This session does not offer the tool `{name}` now, so the call did not run, and \
+         calling it again will fail the same way. To go on, {instead}."
+    )
+}
+
+/// The failure of a call a permission rule denies, alike for a model's call
+/// and an ACP agent's over the bridge.
+fn policy_denial(permission: &PermissionDecision) -> ToolFailure {
+    ToolError::PermissionDenied(denied_tool_failure(
+        "policy",
+        policy_denial_text(&permission.evaluations),
+        None,
+    ))
+    .into()
+}
+
 fn current_tool<'a>(
     composition: &'a Composition,
     published: &PublishedTool,

@@ -1,5 +1,5 @@
 use crate::{
-    AgentMessageInvocation, Engine, MESSAGE_INVALID_ARGUMENTS, MESSAGE_INVALID_BODY, SubagentScope,
+    AgentMessageInvocation, AgentRecipientState, Engine, MESSAGE_INVALID_ARGUMENTS, SubagentScope,
 };
 use async_trait::async_trait;
 use cookie_agent_protocol::{
@@ -86,7 +86,9 @@ impl MessageToolProvider {
         let value: MessageArgs = serde_json::from_value(args.clone())
             .map_err(|_| invalid("`to` and `content` must be strings".into()))?;
         if value.content.trim().is_empty() {
-            return Err(ToolError::execution(MESSAGE_INVALID_BODY));
+            return Err(ToolError::execution(
+                crate::runtime::messaging::api::empty_body_error().to_string(),
+            ));
         }
         Ok(value)
     }
@@ -256,7 +258,7 @@ impl PreparedExecutor for MessageExecutor {
             })
             .await
             .map_err(|error| ToolError::execution(error.to_string()))?;
-        let mut metadata = serde_json::json!({"message_id": handle.message_id, "mode": handle.mode, "recipient_state": handle.recipient_state.as_str()});
+        let mut metadata = serde_json::json!({"message_id": handle.message_id, "recipient_state": handle.recipient_state.as_str()});
         if !unarchived.is_empty() {
             metadata["unarchived"] = serde_json::json!(
                 unarchived
@@ -270,26 +272,39 @@ impl PreparedExecutor for MessageExecutor {
             background: None,
             retained_output: None,
             title: safe_title("Message sent"),
-            output: match unarchived.len() {
-                0 => format!("Message accepted for {}.", handle.recipient_state.as_str()),
-                1 => format!(
-                    "{} was archived; it was unarchived to take the message. Message accepted for {}.",
-                    self.args.to,
-                    handle.recipient_state.as_str()
-                ),
-                count => format!(
-                    "{} was archived; it was unarchived to take the message, with the {} subagents below it. Message accepted for {}.",
-                    self.args.to,
-                    count - 1,
-                    handle.recipient_state.as_str()
-                ),
-            },
+            output: sent_text(&self.args.to, handle.recipient_state, unarchived.len()),
             metadata,
             attachments: Vec::new(),
             additional_messages: Vec::new(),
             loaded_tools: Vec::new(),
         }))
     }
+}
+
+/// What a sender reads for a message `to` took: that it was sent, what the
+/// recipient does with it, and any unarchiving it took (`unarchived`
+/// sessions, the recipient first).
+fn sent_text(to: &str, state: AgentRecipientState, unarchived: usize) -> String {
+    let mut text = match unarchived {
+        0 => String::new(),
+        1 => format!("`{to}` was archived; it was unarchived to take the message. "),
+        count => format!(
+            "`{to}` was archived; it was unarchived to take the message, with the {} subagents below it. ",
+            count - 1
+        ),
+    };
+    text.push_str(&match state {
+        AgentRecipientState::Running => {
+            format!("Sent to `{to}`; it is working and reads the message at its next step.")
+        }
+        AgentRecipientState::Queued => {
+            format!("Sent to `{to}`; it is not working now, and the message starts its next turn.")
+        }
+        AgentRecipientState::WakingFinished => {
+            format!("Sent to `{to}`; it had finished, and the message wakes it for a new turn.")
+        }
+    });
+    text
 }
 
 #[cfg(test)]
@@ -395,8 +410,36 @@ mod tests {
     #[test]
     fn blank_bodies_keep_their_own_stable_code() {
         for body in ["", "   ", "\n\t"] {
-            assert_eq!(rejection(&arguments(body)), crate::MESSAGE_INVALID_BODY);
+            let rejection = rejection(&arguments(body));
+            assert!(
+                rejection.starts_with(&format!("{}: ", crate::MESSAGE_INVALID_BODY)),
+                "{rejection}"
+            );
+            assert!(rejection.contains("`content`"), "{rejection}");
         }
+    }
+
+    /// The result says in words what the recipient does with the message,
+    /// a different thing for each state, and names it; no state's internal
+    /// name reaches the model.
+    #[test]
+    fn a_sent_message_says_what_the_recipient_does_with_it() {
+        let states = [
+            crate::AgentRecipientState::Running,
+            crate::AgentRecipientState::Queued,
+            crate::AgentRecipientState::WakingFinished,
+        ];
+        let texts = states.map(|state| super::sent_text("explore_1a2b3c4d", state, 0));
+        for text in &texts {
+            assert!(text.contains("`explore_1a2b3c4d`"), "{text}");
+            assert!(
+                !text.contains("waking_finished") && !text.contains("queued"),
+                "{text}"
+            );
+        }
+        assert!(texts[0] != texts[1] && texts[1] != texts[2] && texts[0] != texts[2]);
+        let unarchived = super::sent_text("explore_1a2b3c4d", states[0], 3);
+        assert!(unarchived.contains("2 subagents"), "{unarchived}");
     }
 
     #[test]

@@ -1708,10 +1708,7 @@ fn assemble_history_with_replay(
                     .as_ref()
                     .map_or("tool failed", |error| error.message.as_str());
                 let (content, metadata) = if let Some(denied) = denied_failure(message) {
-                    let visible_reason = denied.feedback.as_ref().map_or_else(
-                        || denied.reason.clone(),
-                        |feedback| format!("{}: {feedback}", denied.reason),
-                    );
+                    let visible_reason = denied.visible_text();
                     let mut metadata = BTreeMap::from([
                         (
                             "denial_source".into(),
@@ -2455,10 +2452,29 @@ struct DeniedToolFailure {
     feedback: Option<String>,
 }
 
+impl DeniedToolFailure {
+    /// What the model reads for the denial: its reason, then the feedback
+    /// that came with it, as older logs recorded it.
+    fn visible_text(&self) -> String {
+        self.feedback.as_ref().map_or_else(
+            || self.reason.clone(),
+            |feedback| format!("{}: {feedback}", self.reason),
+        )
+    }
+}
+
 fn denied_failure(message: &str) -> Option<DeniedToolFailure> {
     serde_json::from_str::<DeniedToolFailure>(message)
         .ok()
         .filter(|denied| denied.kind == "tool_denied")
+}
+
+/// The text a model reads for a failed call whose error is `message`: a
+/// denial's reason rather than its recorded JSON, any other failure as it
+/// is. An ACP agent reads a bridged call's failure through this too, so
+/// both read the same words.
+pub(crate) fn tool_failure_text(message: &str) -> String {
+    denied_failure(message).map_or_else(|| message.to_owned(), |denied| denied.visible_text())
 }
 
 /// The text the model sees for `result` as a tool result: its output, then

@@ -628,9 +628,10 @@ as **Approval agent**, with its reason, and lets the user revoke it.
 Otherwise the reviewer answers `{"decision":"allow"|"deny"|"ask","reason":"…"}`.
 The one-sentence reason is recorded on the evaluation as `rationale`, shown to
 you ("The reviewer asks: …" on an escalated call, and in the info row of a
-call resolved without you), and given to the agent on a denial as
-`{"kind":"tool_denied","source":"approval_reviewer","reason":…}`. A missing
-reason is allowed; any other member, or a reply that is not this JSON,
+call resolved without you), and given to the agent on a denial: it reads that
+the approval reviewer denied the call, the reviewer's reason, and that calling
+it again unchanged will be denied too (the call's log records the denial with
+`source` `approval_reviewer`). A missing reason is allowed; any other member, or a reply that is not this JSON,
 fails the review.
 
 A review that fails (an error, a timeout, an unparseable reply, or no

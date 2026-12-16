@@ -16,8 +16,8 @@ use super::reviewer_rule;
 use crate::events::state::{apply_approval_event, approval_event_id, pending_record};
 use crate::runtime::{
     ApprovalEvaluationTransition, ApprovalOutcome, ApprovalRespondFailure, ApprovalTerminal,
-    Engine, EngineError, Event, PendingApproval, PreparedApprovalInvalidation, ReviewOutcome,
-    ReviewerDenial,
+    Engine, EngineError, Event, PendingApproval, PreparedApprovalInvalidation, Refusal,
+    ReviewOutcome,
     approval::flow::{
         PendingReview, approval_constraints, approval_deadline_exhausted, approval_evaluations,
         approval_expiry,
@@ -101,22 +101,18 @@ impl Engine {
         }
         let cancel = || {
             self.approval_terminal_direct(session, run, approval_id, ApprovalTerminal::Cancelled)?;
-            Ok(ApprovalEvaluationTransition::Resolved(ApprovalOutcome {
-                approved: false,
-                feedback: Some("cancelled".into()),
-                reviewer_denial: None,
-            }))
+            Ok(ApprovalEvaluationTransition::Resolved(
+                ApprovalOutcome::refused(Refusal::Cancelled),
+            ))
         };
         if stale || cancellation.is_cancelled() {
             return cancel();
         }
         if approval_deadline_exhausted(approval_constraints(&request).expires_at) {
             self.approval_terminal_direct(session, run, approval_id, ApprovalTerminal::Expired)?;
-            return Ok(ApprovalEvaluationTransition::Resolved(ApprovalOutcome {
-                approved: false,
-                feedback: Some("approval expired unattended".into()),
-                reviewer_denial: None,
-            }));
+            return Ok(ApprovalEvaluationTransition::Resolved(
+                ApprovalOutcome::refused(Refusal::Expired),
+            ));
         }
 
         // The caller holds permission_overlay_mutation for a proposal and
@@ -246,12 +242,12 @@ impl Engine {
                     },
                 ),
             )?;
-            return Ok(ApprovalEvaluationTransition::Resolved(ApprovalOutcome {
-                approved,
-                feedback: None,
-                reviewer_denial: (!approved).then_some(ReviewerDenial {
+            return Ok(ApprovalEvaluationTransition::Resolved(if approved {
+                ApprovalOutcome::approved()
+            } else {
+                ApprovalOutcome::refused(Refusal::Reviewer {
                     reason: denial_reason,
-                }),
+                })
             }));
         }
 
@@ -294,11 +290,9 @@ impl Engine {
                     },
                 ),
             )?;
-            return Ok(ApprovalEvaluationTransition::Resolved(ApprovalOutcome {
-                approved: outcome == ApprovalFinalOutcome::Approved,
-                feedback: feedback.map(str::to_owned),
-                reviewer_denial: None,
-            }));
+            return Ok(ApprovalEvaluationTransition::Resolved(mode_outcome(
+                outcome,
+            )));
         }
 
         // The user's window starts now: the reviewer's time never comes
@@ -630,13 +624,15 @@ impl Engine {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .remove(&(params.session, params.approval_id))
         {
-            let _ = pending.sender.send(ApprovalOutcome {
-                approved,
-                feedback: params
-                    .feedback
-                    .as_ref()
-                    .map(|feedback| feedback.message.to_string()),
-                reviewer_denial: None,
+            let _ = pending.sender.send(if approved {
+                ApprovalOutcome::approved()
+            } else {
+                ApprovalOutcome::refused(Refusal::User {
+                    note: params
+                        .feedback
+                        .as_ref()
+                        .map(|feedback| feedback.message.to_string()),
+                })
             });
         }
         let (approval, _) = approval_with_run(
@@ -719,18 +715,12 @@ impl Engine {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .remove(&(params.session, params.approval_id))
         {
-            let _ = pending.sender.send(ApprovalOutcome {
-                approved: false,
-                feedback: Some(match invalidation {
-                    PreparedApprovalInvalidation::OperationChanged => {
-                        "prepared operation changed before approval response".into()
-                    }
-                    PreparedApprovalInvalidation::PreparedCapabilityLost => {
-                        "prepared capability was lost before approval response".into()
-                    }
-                }),
-                reviewer_denial: None,
-            });
+            let _ = pending
+                .sender
+                .send(ApprovalOutcome::refused(match invalidation {
+                    PreparedApprovalInvalidation::OperationChanged => Refusal::OperationChanged,
+                    PreparedApprovalInvalidation::PreparedCapabilityLost => Refusal::CapabilityLost,
+                }));
         }
         let current = approval_with_run(
             &self.inner.store.get(params.session)?.log,
@@ -864,11 +854,7 @@ impl Engine {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .remove(&(session, approval_id))
         {
-            let _ = pending.sender.send(ApprovalOutcome {
-                approved: outcome == ApprovalFinalOutcome::Approved,
-                feedback: feedback.map(str::to_owned),
-                reviewer_denial: None,
-            });
+            let _ = pending.sender.send(mode_outcome(outcome));
         }
         Ok(true)
     }
@@ -892,15 +878,20 @@ impl Engine {
     }
 }
 
-fn approval_terminal_outcome(terminal: ApprovalTerminal) -> ApprovalOutcome {
-    ApprovalOutcome {
-        approved: false,
-        feedback: Some(match terminal {
-            ApprovalTerminal::Cancelled => "cancelled".into(),
-            ApprovalTerminal::Expired => "approval expired unattended".into(),
-        }),
-        reviewer_denial: None,
+/// The outcome of a call the permission mode decided.
+fn mode_outcome(outcome: ApprovalFinalOutcome) -> ApprovalOutcome {
+    if outcome == ApprovalFinalOutcome::Approved {
+        ApprovalOutcome::approved()
+    } else {
+        ApprovalOutcome::refused(Refusal::PermissionMode)
     }
+}
+
+fn approval_terminal_outcome(terminal: ApprovalTerminal) -> ApprovalOutcome {
+    ApprovalOutcome::refused(match terminal {
+        ApprovalTerminal::Cancelled => Refusal::Cancelled,
+        ApprovalTerminal::Expired => Refusal::Expired,
+    })
 }
 
 fn approval_lost_outcome(record: &ApprovalRecord) -> ApprovalOutcome {
@@ -908,20 +899,11 @@ fn approval_lost_outcome(record: &ApprovalRecord) -> ApprovalOutcome {
         .final_decision
         .as_ref()
         .map(|decision| decision.reason_code);
-    let feedback: String = match reason_code {
-        Some(ApprovalReasonCode::RequestCancelled) => {
-            "the run was cancelled while this operation awaited approval".into()
-        }
-        Some(ApprovalReasonCode::ApprovalExpired) => {
-            "the approval expired while this operation was being evaluated".into()
-        }
-        _ => "the session was interrupted while this operation awaited approval".into(),
-    };
-    ApprovalOutcome {
-        approved: false,
-        feedback: Some(feedback),
-        reviewer_denial: None,
-    }
+    ApprovalOutcome::refused(match reason_code {
+        Some(ApprovalReasonCode::RequestCancelled) => Refusal::Cancelled,
+        Some(ApprovalReasonCode::ApprovalExpired) => Refusal::Expired,
+        _ => Refusal::Interrupted,
+    })
 }
 
 pub(in crate::runtime) fn approval_response_failure(
@@ -1010,6 +992,67 @@ pub(in crate::runtime) struct DeniedToolFailure {
     source: String,
     reason: String,
     feedback: Option<String>,
+}
+
+/// What the model reads for a call a permission rule denies: the action and
+/// resource denied, the rule that denies it, that calling again is denied
+/// too, and what would let it through (`AGENTS.md`, tool results, rule 19).
+pub(in crate::runtime) fn policy_denial_text(
+    evaluations: &[cookie_agent_protocol::ApprovalEvaluation],
+) -> String {
+    let Some(denied) = evaluations
+        .iter()
+        .find(|evaluation| evaluation.effect == cookie_agent_protocol::PermissionEffect::Deny)
+    else {
+        return "A permission rule denies this call, so it did not run, and calling it again \
+                will be denied too. Do the task another way, or ask the user to change their \
+                permission rules."
+            .to_owned();
+    };
+    let action = denied.trace.action.as_str();
+    let what = if denied.trace.normalized_resource
+        == crate::permissions::UNSCOPED_PERMISSION_RESOURCE_DISPLAY
+    {
+        format!("`{action}`")
+    } else {
+        format!("`{action}` for `{}`", denied.trace.normalized_resource)
+    };
+    let rules = denied
+        .trace
+        .candidates
+        .iter()
+        .filter(|rule| rule.effect == cookie_agent_protocol::PermissionEffect::Deny)
+        .map(|rule| {
+            let layer = match rule.source_layer.as_str() {
+                "session_overlay" => "this session's rules",
+                "agent_document" => "the agent's permissions",
+                "default" => "cookie's default rules",
+                other => other,
+            };
+            match &rule.runtime {
+                Some(runtime) => format!(
+                    "`{}@{runtime}: {}` in {layer}",
+                    rule.action.as_str(),
+                    rule.resource.as_str()
+                ),
+                None => format!(
+                    "`{}: {}` in {layer}",
+                    rule.action.as_str(),
+                    rule.resource.as_str()
+                ),
+            }
+        })
+        .collect::<Vec<_>>();
+    let by = if rules.is_empty() {
+        String::new()
+    } else {
+        format!(" (the deny rule {})", rules.join(", "))
+    };
+    format!(
+        "A permission rule denies {what}{by}, so this call did not run, and calling it again \
+         will be denied too. Do the task another way, or ask the user to allow it in their \
+         permission rules."
+    )
 }
 
 pub(in crate::runtime) fn denied_tool_failure(
@@ -1111,35 +1154,30 @@ mod tests {
         })
     }
 
-    fn feedback(record: &ApprovalRecord) -> String {
-        approval_lost_outcome(record)
-            .feedback
-            .expect("lost approvals always carry agent-readable feedback")
+    fn refusal(record: &ApprovalRecord) -> Refusal {
+        let outcome = approval_lost_outcome(record);
+        assert!(!outcome.approved);
+        outcome.refusal.expect("a lost approval is a refusal")
     }
 
     #[test]
     fn lost_approval_outcome_is_a_denial_keyed_on_reason_code() {
-        let outcome = approval_lost_outcome(&test_record(
-            ApprovalStatus::Cancelled,
-            system_final(ApprovalReasonCode::RequestCancelled),
-        ));
-        assert!(!outcome.approved);
-        assert_eq!(
-            feedback(&test_record(
+        assert!(matches!(
+            refusal(&test_record(
                 ApprovalStatus::Cancelled,
                 system_final(ApprovalReasonCode::RequestCancelled),
             )),
-            "the run was cancelled while this operation awaited approval"
-        );
-        assert_eq!(
-            feedback(&test_record(
+            Refusal::Cancelled
+        ));
+        assert!(matches!(
+            refusal(&test_record(
                 ApprovalStatus::Cancelled,
                 system_final(ApprovalReasonCode::PreparedCapabilityLost),
             )),
-            "the session was interrupted while this operation awaited approval"
-        );
-        assert_eq!(
-            feedback(&test_record(
+            Refusal::Interrupted
+        ));
+        assert!(matches!(
+            refusal(&test_record(
                 ApprovalStatus::Expired,
                 Some(ApprovalFinalDecision {
                     outcome: ApprovalFinalOutcome::Expired,
@@ -1149,28 +1187,105 @@ mod tests {
                     tree_grant_id: None,
                 }),
             )),
-            "the approval expired while this operation was being evaluated"
-        );
+            Refusal::Expired
+        ));
         // A cancellation event without its finalization must still produce a
         // denial instead of surfacing the raw invariant error.
-        assert_eq!(
-            feedback(&test_record(ApprovalStatus::Cancelled, None)),
-            "the session was interrupted while this operation awaited approval"
-        );
-        assert!(!outcome.approved);
+        assert!(matches!(
+            refusal(&test_record(ApprovalStatus::Cancelled, None)),
+            Refusal::Interrupted
+        ));
     }
 
     #[test]
-    fn terminal_outcomes_match_their_feedback_envelopes() {
+    fn terminal_outcomes_are_refusals_of_their_own_cause() {
         let cancelled = approval_terminal_outcome(ApprovalTerminal::Cancelled);
         assert!(!cancelled.approved);
-        assert_eq!(cancelled.feedback.as_deref(), Some("cancelled"));
+        assert!(matches!(cancelled.refusal, Some(Refusal::Cancelled)));
         let expired = approval_terminal_outcome(ApprovalTerminal::Expired);
         assert!(!expired.approved);
+        assert!(matches!(expired.refusal, Some(Refusal::Expired)));
+    }
+
+    /// Only the user's own refusal tells the model the user refused, and
+    /// every refusal carries a code that says the call was not permitted,
+    /// or what changed under it.
+    #[test]
+    fn each_refusal_reads_as_its_own_cause() {
+        let denial = |refusal: Refusal| {
+            let failure = ApprovalOutcome::refused(refusal).denial("policy");
+            let denied: serde_json::Value =
+                serde_json::from_str(&failure.message).expect("denial JSON");
+            (
+                failure.code.safe_code().as_str().to_owned(),
+                denied["source"].as_str().unwrap_or_default().to_owned(),
+                denied["reason"].as_str().unwrap_or_default().to_owned(),
+            )
+        };
+        let (code, source, user) = denial(Refusal::User {
+            note: Some("not on main".into()),
+        });
         assert_eq!(
-            expired.feedback.as_deref(),
-            Some("approval expired unattended")
+            (code.as_str(), source.as_str()),
+            ("permission_denied", "policy")
         );
+        assert!(user.contains("not on main"), "{user}");
+        let causes = [
+            Refusal::Cancelled,
+            Refusal::Expired,
+            Refusal::Interrupted,
+            Refusal::RulesChanged,
+            Refusal::PermissionMode,
+            Refusal::DoomLoop { repetitions: 4 },
+        ];
+        let mut texts = vec![user.clone()];
+        for cause in causes {
+            let (code, _, reason) = denial(cause);
+            assert_eq!(code, "permission_denied");
+            assert!(!reason.contains("user refused"), "{reason}");
+            assert!(!texts.contains(&reason), "{reason}");
+            texts.push(reason);
+        }
+        assert_eq!(denial(Refusal::OperationChanged).0, "operation_changed");
+        assert_eq!(
+            denial(Refusal::CapabilityLost).0,
+            "prepared_capability_lost"
+        );
+        let (code, source, reviewer) = denial(Refusal::Reviewer {
+            reason: Some("writes outside the workspace".into()),
+        });
+        assert_eq!(code, "permission_denied");
+        assert_eq!(
+            source,
+            crate::runtime::approval::flow::REVIEWER_DENIAL_SOURCE
+        );
+        assert!(
+            reviewer.contains("writes outside the workspace"),
+            "{reviewer}"
+        );
+    }
+
+    /// A policy denial names the action, the resource, and the rule.
+    #[test]
+    fn a_policy_denial_names_the_action_resource_and_rule() {
+        let record = test_record(ApprovalStatus::Pending, None);
+        let mut evaluations = approval_evaluations(&record.request);
+        let evaluation = evaluations
+            .first_mut()
+            .expect("the test request has an evaluation");
+        evaluation.effect = cookie_agent_protocol::PermissionEffect::Deny;
+        evaluation.trace.normalized_resource = "rm -rf build".into();
+        evaluation.trace.candidates = vec![cookie_agent_protocol::MatchedPermissionRule {
+            source_layer: cookie_agent_protocol::SafeCode::new("session_overlay").unwrap(),
+            action: cookie_agent_protocol::PermissionAction::BASH,
+            runtime: None,
+            resource: cookie_agent_protocol::WildcardPattern::new("rm *").unwrap(),
+            effect: cookie_agent_protocol::PermissionEffect::Deny,
+        }];
+        let text = policy_denial_text(&evaluations);
+        assert!(text.contains("`bash`"), "{text}");
+        assert!(text.contains("rm -rf build"), "{text}");
+        assert!(text.contains("`bash: rm *`"), "{text}");
     }
 
     #[test]

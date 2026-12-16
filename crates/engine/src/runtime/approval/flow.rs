@@ -27,38 +27,157 @@ use super::reviewer_rule;
 #[derive(Clone, Debug)]
 pub(crate) struct ApprovalOutcome {
     pub(crate) approved: bool,
-    pub(crate) feedback: Option<String>,
-    /// Set when the approval reviewer itself denied the call.
-    pub(crate) reviewer_denial: Option<ReviewerDenial>,
+    /// Why a refused call did not run; `None` when it was approved.
+    pub(crate) refusal: Option<Refusal>,
 }
 
-/// The approval reviewer's denial of a call: the agent is told the reviewer
-/// refused it, and why (approval reviewer spec section 7).
+/// Why a call that needed approval did not get it. Each cause reads
+/// differently to the model: only [`Refusal::User`] is the user's refusal.
 #[derive(Clone, Debug)]
-pub(crate) struct ReviewerDenial {
-    pub(crate) reason: Option<String>,
+pub(crate) enum Refusal {
+    /// The user refused it, with the note they wrote, if any.
+    User { note: Option<String> },
+    /// The approval reviewer denied it, with its rationale, if any
+    /// (approval reviewer spec section 7).
+    Reviewer { reason: Option<String> },
+    /// `auto_approve_n` refused what the reviewer left to the user.
+    PermissionMode,
+    /// A permission rule denies it: the model-facing text, which names the
+    /// action and resource.
+    Policy(String),
+    /// The same call asked for approval this many times in one run.
+    DoomLoop { repetitions: u32 },
+    /// The run, or the approval request, was cancelled before an answer.
+    Cancelled,
+    /// Nobody answered the approval request in time.
+    Expired,
+    /// What the call was prepared against changed before the answer.
+    OperationChanged,
+    /// What the call was prepared against was lost before the answer.
+    CapabilityLost,
+    /// The session was interrupted, as by a restart, while the call waited.
+    Interrupted,
+    /// The permission rules or mode changed while the call was reviewed.
+    RulesChanged,
 }
 
 impl ApprovalOutcome {
+    pub(crate) fn approved() -> Self {
+        Self {
+            approved: true,
+            refusal: None,
+        }
+    }
+
+    pub(crate) fn refused(refusal: Refusal) -> Self {
+        Self {
+            approved: false,
+            refusal: Some(refusal),
+        }
+    }
+
     /// The tool failure the agent receives for this refused outcome.
-    pub(crate) fn denial_message(self, source: &str, reason: &str) -> String {
-        match self.reviewer_denial {
-            Some(denial) => super::projection::denied_tool_failure(
-                REVIEWER_DENIAL_SOURCE,
-                denial
-                    .reason
-                    .unwrap_or_else(|| REVIEWER_DENIAL_REASON.to_owned()),
-                None,
-            ),
-            None => super::projection::denied_tool_failure(source, reason, self.feedback),
+    /// `source` names who asked for the approval: `policy` for a permission
+    /// rule's `ask`, `model` for a model-requested approval.
+    pub(crate) fn denial(self, source: &str) -> crate::runtime::ToolFailure {
+        let refusal = self.refusal.unwrap_or(Refusal::User { note: None });
+        let code = refusal.code();
+        let (source, reason) = match refusal {
+            Refusal::Reviewer { reason } => (REVIEWER_DENIAL_SOURCE, reviewer_denial_text(reason)),
+            refusal => (source, refusal.text()),
+        };
+        crate::runtime::ToolFailure {
+            partial_output: None,
+            code,
+            message: super::projection::denied_tool_failure(source, reason, None),
         }
     }
 }
 
+impl Refusal {
+    const fn code(&self) -> crate::runtime::ToolCallFailureCode {
+        use crate::runtime::ToolCallFailureCode;
+        match self {
+            Self::OperationChanged => ToolCallFailureCode::OperationChanged,
+            Self::CapabilityLost => ToolCallFailureCode::PreparedCapabilityLost,
+            Self::User { .. }
+            | Self::Reviewer { .. }
+            | Self::PermissionMode
+            | Self::Policy(_)
+            | Self::DoomLoop { .. }
+            | Self::Cancelled
+            | Self::Expired
+            | Self::Interrupted
+            | Self::RulesChanged => ToolCallFailureCode::PermissionDenied,
+        }
+    }
+
+    /// What the model reads: what happened, that the call did not run, and
+    /// what would let it through (`AGENTS.md`, tool results, rule 19).
+    fn text(self) -> String {
+        match self {
+            Self::User { note } => {
+                let mut text = "The user refused this call, so it did not run. Don't call it \
+                                again unless they ask you to; do the task another way, or ask \
+                                them in your reply."
+                    .to_owned();
+                if let Some(note) = note.filter(|note| !note.trim().is_empty()) {
+                    text.push_str(&format!(" Their note: {note}"));
+                }
+                text
+            }
+            Self::Reviewer { reason } => reviewer_denial_text(reason),
+            Self::PermissionMode => "This session's permission mode (`auto_approve_n`) refuses \
+                                     every call the approval reviewer would ask the user about, \
+                                     so this call did not run, and calling it again will be \
+                                     refused too. Do the task another way, or ask the user to \
+                                     change the permission mode."
+                .to_owned(),
+            Self::Policy(text) => text,
+            Self::DoomLoop { repetitions } => format!(
+                "This call did not run: it is the same call you already asked approval for \
+                 {repetitions} times in this turn, so it was refused without asking. Stop \
+                 repeating it; change your approach, or ask the user in your reply."
+            ),
+            Self::Cancelled => "The approval request for this call was cancelled before anyone \
+                                answered it, so the call did not run."
+                .to_owned(),
+            Self::Expired => "Nobody answered the approval request for this call in time, so it \
+                              did not run. Ask the user in your reply, or call it again later."
+                .to_owned(),
+            Self::OperationChanged => "What this call works on changed while it waited for \
+                                       approval, so it did not run. Call it again to have the \
+                                       current version approved."
+                .to_owned(),
+            Self::CapabilityLost => "What this call was prepared against went away while it \
+                                     waited for approval (its runtime disconnected or restarted, \
+                                     say), so it did not run. Call it again."
+                .to_owned(),
+            Self::Interrupted => "The session was interrupted while this call waited for \
+                                  approval, so it did not run. Call it again if you still need \
+                                  it."
+            .to_owned(),
+            Self::RulesChanged => "The permission rules changed while this call was under \
+                                   review, so it did not run. Call it again to have it checked \
+                                   under the current rules."
+                .to_owned(),
+        }
+    }
+}
+
+fn reviewer_denial_text(reason: Option<String>) -> String {
+    let mut text = "The approval reviewer denied this call, so it did not run, and calling it \
+                    again unchanged will be denied too. Do the task another way, or ask the \
+                    user in your reply."
+        .to_owned();
+    if let Some(reason) = reason.filter(|reason| !reason.trim().is_empty()) {
+        text.push_str(&format!(" The reviewer's reason: {reason}"));
+    }
+    text
+}
+
 /// The `source` of a tool denial the approval reviewer decided.
 pub(crate) const REVIEWER_DENIAL_SOURCE: &str = "approval_reviewer";
-/// Its `reason` when the reviewer gave none.
-pub(crate) const REVIEWER_DENIAL_REASON: &str = "the approval reviewer denied this call";
 
 pub(crate) struct PendingApproval {
     pub(crate) sender: oneshot::Sender<ApprovalOutcome>,
@@ -300,11 +419,7 @@ impl Engine {
                 ),
             )
             .await?;
-            return Ok(ApprovalOutcome {
-                approved: false,
-                feedback: None,
-                reviewer_denial: None,
-            });
+            return Ok(ApprovalOutcome::refused(Refusal::DoomLoop { repetitions }));
         }
 
         if approval_evaluations(&request)
@@ -346,11 +461,9 @@ impl Engine {
                 ),
             )
             .await?;
-            return Ok(ApprovalOutcome {
-                approved: false,
-                feedback: None,
-                reviewer_denial: None,
-            });
+            return Ok(ApprovalOutcome::refused(Refusal::Policy(
+                super::projection::policy_denial_text(&approval_evaluations(&request)),
+            )));
         }
 
         if allow_prior_grant
@@ -395,11 +508,7 @@ impl Engine {
                 ),
             )
             .await?;
-            return Ok(ApprovalOutcome {
-                approved: true,
-                feedback: None,
-                reviewer_denial: None,
-            });
+            return Ok(ApprovalOutcome::approved());
         }
 
         // An ACP agent's harness is its only gate that asks: what cookie's
@@ -447,11 +556,7 @@ impl Engine {
                 ),
             )
             .await?;
-            return Ok(ApprovalOutcome {
-                approved: true,
-                feedback: None,
-                reviewer_denial: None,
-            });
+            return Ok(ApprovalOutcome::approved());
         }
 
         let (review, mut pending_turn) = match permission_mode {
@@ -540,11 +645,9 @@ impl Engine {
                 if stale
                     && !cancellation.is_cancelled()
                     && let ApprovalEvaluationTransition::Resolved(outcome) = &mut result.0
+                    && !outcome.approved
                 {
-                    outcome.feedback = Some(
-                        "permissions changed during the review; retry under the current rules"
-                            .into(),
-                    );
+                    outcome.refusal = Some(Refusal::RulesChanged);
                 }
                 Ok(result)
             })
@@ -581,11 +684,7 @@ impl Engine {
                     engine.approval_terminal_direct(session, run, approval_id, ApprovalTerminal::Cancelled)
                 }).await?;
                 if finalized {
-                    Ok(ApprovalOutcome {
-                        approved: false,
-                        feedback: Some("cancelled".into()),
-                        reviewer_denial: None,
-                    })
+                    Ok(ApprovalOutcome::refused(Refusal::Cancelled))
                 } else {
                     receiver.await.map_err(|_| EngineError::ActorStopped)
                 }
@@ -595,11 +694,7 @@ impl Engine {
                     engine.approval_terminal_direct(session, run, approval_id, ApprovalTerminal::Expired)
                 }).await?;
                 if finalized {
-                    Ok(ApprovalOutcome {
-                        approved: false,
-                        feedback: Some("approval expired unattended".into()),
-                        reviewer_denial: None,
-                    })
+                    Ok(ApprovalOutcome::refused(Refusal::Expired))
                 } else {
                     receiver.await.map_err(|_| EngineError::ActorStopped)
                 }
