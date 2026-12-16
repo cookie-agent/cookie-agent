@@ -114,21 +114,38 @@ async fn running_subagent_result_is_empty_waits_and_stop_background_stops_its_tu
             .waiting_on
             .is_empty()
     );
-    let stopped = fixture
+    // The model names a subagent as `subagent`: as a `job`, it is refused
+    // with the call that stops it.
+    let error = fixture
         .engine
-        .stop_background(
+        .stop_background_call(
+            parent.session_id,
+            &handle,
+            cookie_agent_protocol::BackgroundActor::Model,
+        )
+        .await
+        .expect_err("a subagent is not a job");
+    assert!(
+        error
+            .to_string()
+            .contains(&format!("stop_background(subagent=\"{handle}\")")),
+        "{error}"
+    );
+    fixture
+        .engine
+        .stop_subagent_turn(
             parent.session_id,
             &handle,
             cookie_agent_protocol::BackgroundActor::Model,
         )
         .await
         .expect("stop the subagent's turn");
-    assert_eq!(stopped, crate::runtime::Stopped::Subagent);
     let waited = waiter
         .await
         .expect("result waiter task")
         .expect("waited result");
-    assert!(waited.output.starts_with("<status>cancelled</status>"));
+    // A stopped turn reports the word a stopped background call does.
+    assert!(waited.output.starts_with("<status>stopped</status>"));
     assert!(
         fixture
             .engine
@@ -641,7 +658,7 @@ async fn the_user_moves_a_foreground_delegation_to_the_background() {
                 "detach-delegate",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type": "worker",
+                    "agent": "worker",
                     "description": "Detached child",
                     "prompt": "slow child work"
                 }),

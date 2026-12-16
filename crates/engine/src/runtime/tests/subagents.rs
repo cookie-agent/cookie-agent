@@ -12,7 +12,7 @@ use super::support::*;
 #[tokio::test]
 async fn delegated_child_uses_description_title_without_title_agent() {
     let bodies = vec![
-        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"titled-delegate\",\"type\":\"function\",\"function\":{\"name\":\"delegate_subagent\",\"arguments\":\"{\\\"agent_type\\\":\\\"worker\\\",\\\"description\\\":\\\"Write report\\\",\\\"prompt\\\":\\\"write report\\\"}\"}}]},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n".to_owned(),
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"titled-delegate\",\"type\":\"function\",\"function\":{\"name\":\"delegate_subagent\",\"arguments\":\"{\\\"agent\\\":\\\"worker\\\",\\\"description\\\":\\\"Write report\\\",\\\"prompt\\\":\\\"write report\\\"}\"}}]},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n".to_owned(),
         "data: {\"choices\":[{\"delta\":{\"content\":\"Parent delegation title\"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n".to_owned(),
         "data: {\"choices\":[{\"delta\":{\"content\":\"delegated child report\"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n".to_owned(),
         "data: {\"choices\":[{\"delta\":{\"content\":\"parent accepted child report\"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n".to_owned(),
@@ -395,7 +395,7 @@ async fn a_fork_leaves_its_source_subagents_behind_and_delegates_its_own() {
                 "background-delegate-call",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type": "worker",
+                    "agent": "worker",
                     "description": "Write report",
                     "prompt": "write report",
                     "background": true
@@ -420,7 +420,7 @@ async fn a_fork_leaves_its_source_subagents_behind_and_delegates_its_own() {
                 "fork-delegate-call",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type": "worker",
+                    "agent": "worker",
                     "description": "Fork task",
                     "prompt": "fork child task"
                 }),
@@ -770,7 +770,7 @@ async fn delegated_restart_after_agent_removal_falls_back_to_the_default_agent()
                 "create-capped-child",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type":"worker",
+                    "agent":"worker",
                     "description":"Capped child",
                     "prompt":"first capped child task",
                     "background":true
@@ -951,7 +951,7 @@ async fn unchanged_instructions_are_not_announced_on_a_report_wake_or_after_a_re
                 "start-steady-child",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type":"worker",
+                    "agent":"worker",
                     "description":"Steady child",
                     "prompt":"steady child task",
                     "background":true
@@ -1104,7 +1104,7 @@ async fn inherited_context_is_event_backed_and_deterministic_after_restart() {
                 "context-delegate",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type":"worker",
+                    "agent":"worker",
                     "description":"Inherited context child",
                     "prompt":"inherited child task",
                     "background":true,
@@ -1291,7 +1291,7 @@ async fn tree_permission_mode_gates_child_and_survives_child_eviction() {
                 "tree-mode-delegate",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type":"worker",
+                    "agent":"worker",
                     "description":"Exercise child permission mode",
                     "prompt":"write under inherited mode"
                 }),

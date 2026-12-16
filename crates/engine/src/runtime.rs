@@ -65,7 +65,7 @@ pub(crate) mod official;
 mod scoped_agent_md;
 pub(crate) mod shares;
 pub(crate) mod speech;
-pub(crate) use background_tasks::{BackgroundActor, Stopped};
+pub(crate) use background_tasks::BackgroundActor;
 mod blocking_io;
 pub(crate) mod compaction;
 pub(crate) mod configuration;

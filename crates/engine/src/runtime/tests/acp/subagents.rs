@@ -160,7 +160,7 @@ async fn cookies_and_the_agents_own_subagents_show_and_stop_side_by_side() {
         serde_json::json!({
             "description": "Child turn",
             "prompt": "say from the child",
-            "agent_type": "fixture",
+            "agent": "fixture",
         })
     );
     let outcome = turn(engine, session, "delegate", &call).await;
@@ -581,7 +581,7 @@ async fn cold_tree_browsing_keeps_reserved_and_acp_children_without_recovery() {
         serde_json::json!({
             "description": "Cookie's child",
             "prompt": "say from the child",
-            "agent_type": "fixture",
+            "agent": "fixture",
         })
     );
     turn(engine, root, "delegate", &call).await;

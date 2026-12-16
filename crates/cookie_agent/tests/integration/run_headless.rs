@@ -2600,7 +2600,7 @@ async fn environment_gap_recovery_and_delegated_approval_are_hermetic() {
 
     fixture.server.enqueue(MockResponse::Sse(tool_response(
         "delegate_subagent",
-        r#"{"agent_type":"reviewer","description":"Review","prompt":"review delegated work"}"#,
+        r#"{"agent":"reviewer","description":"Review","prompt":"review delegated work"}"#,
     )));
     fixture
         .server

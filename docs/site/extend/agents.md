@@ -244,7 +244,7 @@ context automatically; see the [security guidance](../daemon/security.md#agentsm
 ## Subagent tools
 
 `delegate_subagent` requires a short `description`, a self-contained `prompt`,
-an allowed `agent_type`, and accepts optional `background` and
+an allowed `agent`, and accepts optional `background` and
 `inherit_context` arguments. `delegate_subagent` is a
 [background-capable](../reference/tools.md#background-calls) tool that runs in the
 foreground by default: a foreground call blocks and returns the child's first
@@ -252,7 +252,7 @@ turn as a concise result teaser. A background call, or a foreground call the
 user moves to the background, returns immediately with the child's handle;
 admission still waits for any required permission approval. A child is
 addressed everywhere by its short tree-unique handle
-(`<agent_type>_<8 hex>`, e.g. `explore_1a2b3c4d`) or a full session UUID; a
+(`<agent>_<8 hex>`, e.g. `explore_1a2b3c4d`) or a full session UUID; a
 partial, foreign-tree, or fabricated reference is rejected with a
 self-repairing error listing the live candidates. For a
 new child, the description becomes the delegated session title. It is truncated
@@ -277,7 +277,9 @@ attachments in its own log. A child messaged later keeps its own attachments. Th
 tools from its own attachments the same way the parent does.
 
 Background sessions move through `queued`, `running`, and a terminal
-`completed`, `failed`, `interrupted`, or `cancelled` state.
+`completed`, `failed`, `interrupted`, or `cancelled` state; the tools'
+texts call a cancelled turn `stopped`, the word a stopped background call
+reports.
 
 A subagent reports **every turn it finishes** to its direct parent, whatever
 started the turn: the delegation, `send_message` mail, or its own
@@ -303,9 +305,9 @@ is still running, tell the user that you are waiting and end the turn; its
 report will wake this parent session.
 
 A child's running turn appears among the parent's background calls under its
-handle. `stop_background` with the handle cancels that turn, whichever turn it
-is, and returns once it has ended; its report follows with
-`status="cancelled"`. A queued delegation is dropped instead. Stopping an idle
+handle. `stop_background(subagent=…)` with the handle stops that turn,
+whichever turn it is, and returns once it has ended; its report follows with
+`status="stopped"`. A queued delegation is dropped instead. Stopping an idle
 child is an error. The child can still be messaged afterwards.
 Cancelling or interrupting the parent's run does **not** stop its children: a
 foreground `delegate_subagent` call it was waiting on ends cancelled, with a
@@ -976,7 +978,7 @@ Tool providers publish a static permission name and an optional resource label:
 | `read` | `read` | Filesystem path |
 | `write`, `edit` | `write` | Workspace-relative path inside the workspace; absolute path outside it |
 | `bash` | `bash` | Complete command string |
-| `delegate_subagent` | `subagent` | Target `agent_type` |
+| `delegate_subagent` | `subagent` | Target `agent` |
 | `read_subagent_result` | none | Needs no permission: it reads any session of the caller's tree but its own |
 | `stop_background` | none | Needs no permission |
 | `send_message` | `message` | Recipient's relationship to the sender: `parent`, `child`, `sibling`, `*`, or `other_tree` |

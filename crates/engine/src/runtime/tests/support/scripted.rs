@@ -185,7 +185,7 @@ pub(crate) async fn scripted_delegation_server() -> (String, tokio::task::JoinHa
     let address = listener.local_addr().expect("listener address");
     let task = tokio::spawn(async move {
         let bodies = [
-            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"delegate-call\",\"type\":\"function\",\"function\":{\"name\":\"delegate_subagent\",\"arguments\":\"{\\\"agent_type\\\":\\\"worker\\\",\\\"description\\\":\\\"Write report\\\",\\\"prompt\\\":\\\"write report\\\"}\"}}]},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"delegate-call\",\"type\":\"function\",\"function\":{\"name\":\"delegate_subagent\",\"arguments\":\"{\\\"agent\\\":\\\"worker\\\",\\\"description\\\":\\\"Write report\\\",\\\"prompt\\\":\\\"write report\\\"}\"}}]},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
             "data: {\"choices\":[{\"delta\":{\"content\":\"delegated child report\"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
             "data: {\"choices\":[{\"delta\":{\"content\":\"parent accepted child report\"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
         ];
@@ -223,7 +223,7 @@ pub(crate) async fn scripted_staged_recovery_server() -> (
                 "staged-restart-call",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type":"worker",
+                    "agent":"worker",
                     "description":"Recover staged skill",
                     "prompt":"staged restart"
                 }),
@@ -243,7 +243,7 @@ pub(crate) async fn scripted_background_delegation_server()
                 "background-delegate-call",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type":"worker",
+                    "agent":"worker",
                     "description":"Write report",
                     "prompt":"write report",
                     "background":true
@@ -282,7 +282,7 @@ pub(crate) async fn scripted_preset_switch_delegation_server()
                 "preset-delegate-call",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type":"worker",
+                    "agent":"worker",
                     "description":"Preset child",
                     "prompt":"preset child task",
                     "background":true
@@ -648,7 +648,7 @@ pub(crate) async fn parallel_delegate_server() -> (
                     "delegate-one",
                     "delegate_subagent",
                     serde_json::json!({
-                        "agent_type":"worker",
+                        "agent":"worker",
                         "description":"First child",
                         "prompt":"parallel child one"
                     }),
@@ -657,7 +657,7 @@ pub(crate) async fn parallel_delegate_server() -> (
                     "delegate-two",
                     "delegate_subagent",
                     serde_json::json!({
-                        "agent_type":"worker",
+                        "agent":"worker",
                         "description":"Second child",
                         "prompt":"parallel child two"
                     }),
@@ -998,7 +998,7 @@ pub(crate) async fn scripted_queued_delegation_server() -> (String, tokio::task:
                     "function": {
                         "name": "delegate_subagent",
                         "arguments": serde_json::json!({
-                            "agent_type":"worker",
+                            "agent":"worker",
                             "description":format!("Child {index}"),
                             "prompt":format!("queued child {index}"),
                             "background":true
@@ -1063,7 +1063,7 @@ pub(crate) async fn scripted_full_delegation_queue_server() -> (String, tokio::t
                     "function": {
                         "name": "delegate_subagent",
                         "arguments": serde_json::json!({
-                            "agent_type":"worker",
+                            "agent":"worker",
                             "description":format!("Full queue child {index}"),
                             "prompt":format!("full queue child {index}"),
                             "background":true
@@ -1117,7 +1117,7 @@ pub(crate) async fn scripted_startup_failure_delegation_server()
                     "function": {
                         "name": "delegate_subagent",
                         "arguments": serde_json::json!({
-                            "agent_type":"worker",
+                            "agent":"worker",
                             "description":format!("Startup child {index}"),
                             "prompt":format!("startup child {index}"),
                             "background":true
@@ -1166,7 +1166,7 @@ pub(crate) async fn scripted_cancellable_delegation_server() -> (String, tokio::
     let task = tokio::spawn(async move {
         let (mut initial, _) = listener.accept().await.expect("cancellable parent initial");
         let _ = read_scripted_http_request(&mut initial).await;
-        let body = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"cancellable-delegate\",\"type\":\"function\",\"function\":{\"name\":\"delegate_subagent\",\"arguments\":\"{\\\"agent_type\\\":\\\"worker\\\",\\\"description\\\":\\\"Long task\\\",\\\"prompt\\\":\\\"long running child\\\",\\\"background\\\":true}\"}}]},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n";
+        let body = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"cancellable-delegate\",\"type\":\"function\",\"function\":{\"name\":\"delegate_subagent\",\"arguments\":\"{\\\"agent\\\":\\\"worker\\\",\\\"description\\\":\\\"Long task\\\",\\\"prompt\\\":\\\"long running child\\\",\\\"background\\\":true}\"}}]},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n";
         write_scripted_sse(&mut initial, body).await;
 
         let mut child = None;
@@ -1211,7 +1211,7 @@ pub(crate) async fn scripted_finished_wake_server() -> (String, tokio::task::Joi
                 "finished-wake-delegate",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type":"worker",
+                    "agent":"worker",
                     "description":"Wake child",
                     "prompt":"child turn one work",
                     "background":false
@@ -1267,7 +1267,7 @@ pub(crate) async fn scripted_running_steer_server() -> (
             String::from_utf8(read_scripted_http_request(&mut initial).await)
                 .expect("parent request"),
         ];
-        let body = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"steer-delegate\",\"type\":\"function\",\"function\":{\"name\":\"delegate_subagent\",\"arguments\":\"{\\\"agent_type\\\":\\\"worker\\\",\\\"description\\\":\\\"Steer child\\\",\\\"prompt\\\":\\\"begin child work\\\",\\\"background\\\":true}\"}}]},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n";
+        let body = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"steer-delegate\",\"type\":\"function\",\"function\":{\"name\":\"delegate_subagent\",\"arguments\":\"{\\\"agent\\\":\\\"worker\\\",\\\"description\\\":\\\"Steer child\\\",\\\"prompt\\\":\\\"begin child work\\\",\\\"background\\\":true}\"}}]},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n";
         write_scripted_sse(&mut initial, body).await;
 
         let mut child = None;
@@ -1332,7 +1332,7 @@ pub(crate) async fn scripted_running_resume_server() -> (
                 "running-resume-fresh",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type":"worker",
+                    "agent":"worker",
                     "description":"Running resume child",
                     "prompt":"initial active prompt",
                     "background":true
@@ -1368,7 +1368,7 @@ pub(crate) async fn scripted_running_resume_server() -> (
                 "running-resume-existing",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type":"worker",
+                    "agent":"worker",
                     "description":"Continue running child",
                     "prompt":"resume active prompt",
                     "background":true,
@@ -1434,7 +1434,7 @@ pub(crate) async fn scripted_queued_resume_server() -> (
                 "queued-resume-origin",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type":"worker",
+                    "agent":"worker",
                     "description":"Queue resume identity",
                     "prompt":"create terminal resume target",
                     "background":true
@@ -1485,7 +1485,7 @@ pub(crate) async fn scripted_queued_resume_server() -> (
                 "function":{
                     "name":"delegate_subagent",
                     "arguments":serde_json::json!({
-                        "agent_type":"worker",
+                        "agent":"worker",
                         "description":"Slot holder",
                         "prompt":"hold the only slot",
                         "background":true
@@ -1499,7 +1499,7 @@ pub(crate) async fn scripted_queued_resume_server() -> (
                 "function":{
                     "name":"delegate_subagent",
                     "arguments":serde_json::json!({
-                        "agent_type":"worker",
+                        "agent":"worker",
                         "description":"Queued resumed child",
                         "prompt":"resume after slot release",
                         "background":true,
@@ -1514,7 +1514,7 @@ pub(crate) async fn scripted_queued_resume_server() -> (
                 "function":{
                     "name":"delegate_subagent",
                     "arguments":serde_json::json!({
-                        "agent_type":"worker",
+                        "agent":"worker",
                         "description":"Duplicate queued resume",
                         "prompt":"must be rejected while resume is queued",
                         "background":true,

@@ -1885,7 +1885,7 @@ async fn an_acp_agent_takes_a_delegated_subagent_run() {
         serde_json::json!({
             "description": "Child turn",
             "prompt": "say from the child",
-            "agent_type": "fixture",
+            "agent": "fixture",
         })
     );
     let outcome = turn(engine, session, "delegate", &call).await;
@@ -1914,7 +1914,7 @@ async fn an_acp_delegation_rejects_inherited_context_without_creating_a_child() 
         serde_json::json!({
             "description": "Child turn",
             "prompt": "say from the child",
-            "agent_type": "fixture",
+            "agent": "fixture",
             "background": true,
             "inherit_context": true,
         })
@@ -2114,7 +2114,7 @@ async fn a_delegation_target_no_runtime_reported_yet_is_a_diagnostic_until_one_d
         serde_json::json!({
             "description": "Child turn",
             "prompt": "say from the child",
-            "agent_type": "codex",
+            "agent": "codex",
         })
     );
     let outcome = turn(engine, session, "early", &call).await;

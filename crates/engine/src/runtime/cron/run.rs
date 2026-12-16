@@ -157,7 +157,7 @@ impl Engine {
                 parent_session_id: context.session,
                 parent_run_id: context.run,
                 parent_tool_call_id: call,
-                agent_type: template.agent.clone(),
+                agent: template.agent.clone(),
                 description: job.label(),
                 // A child has no producer message to lead with the thread
                 // prompt, so the prompt leads its task.

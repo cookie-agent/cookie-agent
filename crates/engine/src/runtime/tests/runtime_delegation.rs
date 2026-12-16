@@ -162,7 +162,7 @@ async fn a_global_only_root_delegates_to_the_runtimes_it_names() {
                         "first-call",
                         "delegate_subagent",
                         serde_json::json!({
-                            "agent_type": "sub-worker",
+                            "agent": "sub-worker",
                             "description": "First remote child",
                             "prompt": "first remote task",
                             "capabilities": capabilities,
@@ -172,7 +172,7 @@ async fn a_global_only_root_delegates_to_the_runtimes_it_names() {
                         "second-call",
                         "delegate_subagent",
                         serde_json::json!({
-                            "agent_type": "sub-worker",
+                            "agent": "sub-worker",
                             "description": "Second remote child",
                             "prompt": "second remote task",
                             "capabilities": [{"capability": "labpc/coding", "workspace": api}],
@@ -400,7 +400,7 @@ async fn capabilities_that_cannot_be_given_fail_the_call_and_create_nothing() {
         .expect("register offline");
     let call = |id: &str, extra: serde_json::Value| {
         let mut arguments = serde_json::json!({
-            "agent_type": "sub-worker",
+            "agent": "sub-worker",
             "description": id,
             "prompt": format!("task {id}"),
         });
@@ -545,7 +545,7 @@ async fn delegate_at_runtime_rules_check_each_runtime_a_call_names() {
                         "denied",
                         "delegate_subagent",
                         serde_json::json!({
-                            "agent_type": "sub-worker",
+                            "agent": "sub-worker",
                             "description": "Denied child",
                             "prompt": "denied task",
                             "capabilities": [
@@ -558,7 +558,7 @@ async fn delegate_at_runtime_rules_check_each_runtime_a_call_names() {
                         "allowed",
                         "delegate_subagent",
                         serde_json::json!({
-                            "agent_type": "sub-worker",
+                            "agent": "sub-worker",
                             "description": "Allowed child",
                             "prompt": "allowed task",
                             "capabilities": [{"capability": "local/coding", "workspace": api}],

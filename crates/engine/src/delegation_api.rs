@@ -25,7 +25,7 @@ pub struct DelegateInvocation {
     pub parent_session_id: SessionId,
     pub parent_run_id: RunId,
     pub parent_tool_call_id: ToolCallId,
-    pub agent_type: AgentId,
+    pub agent: AgentId,
     pub description: String,
     pub prompt: String,
     pub background: bool,

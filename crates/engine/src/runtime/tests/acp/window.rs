@@ -230,7 +230,7 @@ async fn a_delegation_and_a_compaction_read_only_their_own_run() {
         serde_json::json!({
             "description": "A child",
             "prompt": "say from the child",
-            "agent_type": "fixture",
+            "agent": "fixture",
             "background": true,
         })
     );
@@ -271,7 +271,7 @@ async fn a_report_of_a_run_the_child_let_go_of_is_still_delivered() {
         serde_json::json!({
             "description": "A child",
             "prompt": "say from the child",
-            "agent_type": "fixture",
+            "agent": "fixture",
         })
     );
     quiet_turn(engine, session, "delegate", &call).await;

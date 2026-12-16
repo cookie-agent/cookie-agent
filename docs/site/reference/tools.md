@@ -743,11 +743,14 @@ spec](../specs/background-tools.md) describes:
   line counts for jobs with a live capture. An ACP harness's own work is
   marked as such. Ended calls are not listed. The tool needs no permission
   and is published under the same rule as `stop_background`.
-- **Stopping.** `stop_background` (`job`) stops a background call of the
-  session tree and returns once it has ended; it needs no permission and is
-  published only while a background-capable tool is. A user stops one with
-  `session.background.stop`. Either way the call still reports, with
-  `status="stopped"` and a first line saying who stopped it.
+- **Stopping.** `stop_background` takes exactly one of `job` or
+  `subagent`. With `job` it stops a background call of the session tree and
+  returns once it has ended; a subagent's session ID given as `job` is
+  refused with the `subagent=` call that stops it, and the other way round.
+  It needs no permission and is published only while a background-capable
+  tool is. A user stops a call or a subagent's turn with
+  `session.background.stop`, which takes either ID. Either way a call still
+  reports, with `status="stopped"` and a first line saying who stopped it.
 - **Subagents report themselves.** A `delegate_subagent` call in the
   background, or moved there, gets no job: its immediate result names the
   subagent's handle, and every turn the subagent finishes reports to the
@@ -755,8 +758,9 @@ spec](../specs/background-tools.md) describes:
   owned by `subagent { session_id }`, keyed by the turn's run ID so it
   reports once. A foreground call's first turn is its tool result instead.
   The subagent's running turn lists among the parent's background calls
-  under its handle, and `stop_background` with the handle cancels that turn
-  (`status="cancelled"`; an idle subagent is an error). Cancelling the
+  under its handle, and `stop_background(subagent=…)` stops that turn
+  (`status="stopped"`, the word a stopped call reports; an idle subagent is
+  an error). Cancelling the
   parent's run does not reach its subagents: a foreground call it was
   waiting on ends cancelled with the detach note, and the subagent reports
   its turn as if the call had been moved to the background.
@@ -772,7 +776,7 @@ list_background()
 Description sent to the model:
 
 ```text
-List the calls of this session running in the background, and the turns its subagents are running: each one's job ID or subagent session ID, tool, what it runs, and how long it has run. Read a call's output with `read_artifact` by its job ID, and a subagent's status and latest result with `read_subagent_result` by its session ID; stop either with `stop_background`, by that ID.
+List the calls of this session running in the background, and the turns its subagents are running: each one's job ID or subagent session ID, tool, what it runs, and how long it has run. Read a call's output with `read_artifact` by its job ID, and a subagent's status and latest result with `read_subagent_result` by its session ID; stop a call with `stop_background(job=…)` and a subagent's turn with `stop_background(subagent=…)`.
 ```
 
 Only while the model can see a tool that can run in the background.
@@ -793,20 +797,21 @@ Only while the model can see a tool that can run in the background.
 <!-- generated: tool stop_background -->
 
 ```text
-stop_background(job: string)
+stop_background(job?: string, subagent?: string)
 ```
 
 Description sent to the model:
 
 ```text
-Stop a call running in the background. It returns once the call has ended; its <background_result> still arrives, with status "stopped" and the output it produced. Given a subagent's session ID, it cancels the turn the subagent is running; its <subagent_report> follows with status "cancelled", and the subagent can still be messaged or resumed.
+Stop a call running in the background, by its `job`, or the turn a subagent is running, by its `subagent` session ID. A call's <background_result> still arrives, with status "stopped" and the output it produced; it returns once the call has ended. A subagent's <subagent_report> follows with status "stopped", and the subagent can still take work through `send_message`.
 ```
 
 Only while the model can see a tool that can run in the background.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `job` | `string` | yes | The job ID from the result that moved the call to the background, such as `job_1a2b3c4d`, or a subagent's session ID, such as `explore_1a2b3c4d`. |
+| `job` | `string` | no | The background call to stop, by the job ID from the result that moved it to the background, such as `job_1a2b3c4d`. Give this or `subagent`, not both. |
+| `subagent` | `string` | no | The subagent whose turn to stop, by its session ID, such as `explore_1a2b3c4d`. Give this or `job`, not both. |
 
 ??? note "Parameters JSON Schema"
 
@@ -815,13 +820,14 @@ Only while the model can see a tool that can run in the background.
       "additionalProperties": false,
       "properties": {
         "job": {
-          "description": "The job ID from the result that moved the call to the background, such as `job_1a2b3c4d`, or a subagent's session ID, such as `explore_1a2b3c4d`.",
+          "description": "The background call to stop, by the job ID from the result that moved it to the background, such as `job_1a2b3c4d`. Give this or `subagent`, not both.",
+          "type": "string"
+        },
+        "subagent": {
+          "description": "The subagent whose turn to stop, by its session ID, such as `explore_1a2b3c4d`. Give this or `job`, not both.",
           "type": "string"
         }
       },
-      "required": [
-        "job"
-      ],
       "type": "object"
     }
     ```
@@ -1447,7 +1453,7 @@ when no target is available.
 
 `delegate_subagent`, `read_subagent_result`, `stop_background`, and
 `send_message` address subagents by a short tree-unique **session ID**
-(`<agent_type>_<8 hex>`, e.g. `explore_1a2b3c4d`; the tools' texts call it
+(`<agent>_<8 hex>`, e.g. `explore_1a2b3c4d`; the tools' texts call it
 the session ID, the docs sometimes its handle) or a full session UUID. It is
 generated when the session is created and resolves only within the caller's
 tree; a partial ID, another tree's, or a fabricated value is rejected with a
@@ -1455,17 +1461,19 @@ self-repairing error that lists the live candidates as
 `id — description — status` plus their UUIDs. Detach notes and reports
 pre-wrap it, for example
 ``[subagent session explore_1a2b3c4d] Each time its turn ends you get a <subagent_report session_id="explore_1a2b3c4d">. …`` and
-``[subagent session explore_1a2b3c4d; completed; 79 lines; use `read_subagent_result(session_id="explore_1a2b3c4d")` for the full output]``.
+``[subagent session explore_1a2b3c4d; completed; 79 lines; use `read_subagent_result(subagent="explore_1a2b3c4d")` for the full output]``.
+Every note names the session ID by the parameter that takes it:
+`read_subagent_result(subagent=…)`, `stop_background(subagent=…)`, and
+`send_message(to=…)`.
 The report previews the turn's final message per
 [`[subagent_output]`](../engine/models.md#subagent_output), with its line breaks and
 tabs kept and other control characters folded to spaces. A report over the limit
 shows its first and last lines around a marker such as
-`[… 200 lines omitted. Read more: read_subagent_result(session_id="explore_1a2b3c4d", offset=21)]`;
+`[… 200 lines omitted. Read more: read_subagent_result(subagent="explore_1a2b3c4d", offset=21)]`;
 a complete one ends in `full output shown`.
 Terminal and lifecycle results keep the UUID under the unified `session_id`
-metadata key and add `handle`. `resume_session_id` accepts the same two forms,
-and a terminal child woken by `send_message` reports as running until its new
-turn ends.
+metadata key and add `handle`. A terminal child woken by `send_message`
+reports as running until its new turn ends.
 
 In a root session with the `global` runtime attached, `delegate_subagent`
 also takes `capabilities`: the runtime capabilities the child works through,
@@ -1474,7 +1482,7 @@ capability takes one (see [Delegating to runtimes](../sessions/delegation.md)).
 It is required when the root has nothing but `global` attached, optional when
 it has other attachments too, and absent everywhere else, where a child
 inherits its parent's attachments. Each runtime it names is checked as
-`delegate@<runtime>`, and every runtime starts before the child is created:
+`subagent@<runtime>`, and every runtime starts before the child is created:
 one that cannot start fails the call and creates nothing. A root with only
 `global` is told in its system prompt that no machine is attached
 ([runtimes](system-prompt.md#runtimes)).
@@ -1530,7 +1538,7 @@ Only when at least one skill is visible to the session.
 <!-- generated: tool delegate_subagent -->
 
 ```text
-delegate_subagent(agent_type: "<subagent id>", capabilities?: object[], description: string, inherit_context?: boolean, prompt: string)
+delegate_subagent(agent: "<subagent id>", capabilities?: object[], description: string, inherit_context?: boolean, prompt: string)
 ```
 
 Description sent to the model:
@@ -1539,15 +1547,15 @@ Description sent to the model:
 Delegate a self-contained task to a specialist agent. In the foreground (default) the call waits for the subagent's first turn and returns its result. In the background it returns at once with the subagent's session ID. Every later turn of the subagent, and the first one when it runs in the background, arrives as a <subagent_report> that wakes this session, so to wait for one, tell the user and end your turn. To give a subagent follow-up work, send it a message with `send_message` rather than delegating again: it keeps what it learned.
 ```
 
-Only when the agent can delegate to at least one subagent at this depth. The `agent_type` enum lists those subagents; this page shows a placeholder. `capabilities` exists only in a root session with the `global` runtime attached: optional, as shown, when the root has other attachments too, and required when it has only `global`. Each runtime it names is checked as `subagent@<runtime>`.
+Only when the agent can delegate to at least one subagent at this depth. The `agent` enum lists those subagents; this page shows a placeholder. `capabilities` exists only in a root session with the `global` runtime attached: optional, as shown, when the root has other attachments too, and required when it has only `global`. Each runtime it names is checked as `subagent@<runtime>`.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `agent_type` | `"<subagent id>"` | yes | The agent to start, from `list_agents` with for="delegate" |
+| `agent` | `"<subagent id>"` | yes | The agent to start, from `list_agents` with `for` set to `"subagent"`. |
 | `capabilities` | `object[]` | no | Optional. Leave it out and the subagent inherits this session's attachments. Each item gives the subagent one runtime capability to work through, at `workspace` when the capability takes one. These are runtime capabilities, where the subagent works, not its tools or permissions. Write each as the full `<runtime_id>/<capability_id>`, from a `<runtime id=…>` and one of its `<capability id=…>` in `list_runtimes`, e.g. `labpc/coding`. The subagent also has `global` whenever this session does. |
-| `description` | `string` | yes | Short (3-5 words) summary of the task |
+| `description` | `string` | yes | Short (3-5 words) summary of the task. |
 | `inherit_context` | `boolean` | no | Start a new subagent with this conversation's user and assistant text (no tool calls or results, at most 64 KiB, oldest dropped first). Default: `false`. |
-| `prompt` | `string` | yes | Full task brief with objective, context, and deliverable |
+| `prompt` | `string` | yes | Full task brief with objective, context, and deliverable. |
 
 ??? note "Parameters JSON Schema"
 
@@ -1574,8 +1582,8 @@ Only when the agent can delegate to at least one subagent at this depth. The `ag
       },
       "additionalProperties": false,
       "properties": {
-        "agent_type": {
-          "description": "The agent to start, from `list_agents` with for=\"delegate\"",
+        "agent": {
+          "description": "The agent to start, from `list_agents` with `for` set to `\"subagent\"`.",
           "enum": [
             "<subagent id>"
           ],
@@ -1593,7 +1601,7 @@ Only when the agent can delegate to at least one subagent at this depth. The `ag
           "type": "array"
         },
         "description": {
-          "description": "Short (3-5 words) summary of the task",
+          "description": "Short (3-5 words) summary of the task.",
           "type": "string"
         },
         "inherit_context": {
@@ -1602,14 +1610,14 @@ Only when the agent can delegate to at least one subagent at this depth. The `ag
           "type": "boolean"
         },
         "prompt": {
-          "description": "Full task brief with objective, context, and deliverable",
+          "description": "Full task brief with objective, context, and deliverable.",
           "type": "string"
         }
       },
       "required": [
         "description",
         "prompt",
-        "agent_type"
+        "agent"
       ],
       "type": "object"
     }
@@ -1792,7 +1800,7 @@ Send a message to another agent, such as one of your subagents: it joins the age
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `content` | `string` | yes | The message, not empty. It joins the recipient's current turn, or starts one when it is idle. |
-| `to` | `string` | yes | Handle of an agent (e.g. `explore_1a2b3c4d`) in your session tree, or the full UUID of any session. |
+| `to` | `string` | yes | The agent to message, by its session ID: such as `explore_1a2b3c4d` for an agent of your session tree, or the full UUID of any session. |
 
 ??? note "Parameters JSON Schema"
 
@@ -1806,7 +1814,7 @@ Send a message to another agent, such as one of your subagents: it joins the age
           "type": "string"
         },
         "to": {
-          "description": "Handle of an agent (e.g. `explore_1a2b3c4d`) in your session tree, or the full UUID of any session.",
+          "description": "The agent to message, by its session ID: such as `explore_1a2b3c4d` for an agent of your session tree, or the full UUID of any session.",
           "type": "string"
         }
       },
@@ -2276,20 +2284,20 @@ describe the caller's tree's process. The output is never truncated.
 <!-- generated: tool list_agents -->
 
 ```text
-list_agents(for?: "delegate" | "cron" | "webhook")
+list_agents(for?: "subagent" | "cron" | "webhook")
 ```
 
 Description sent to the model:
 
 ```text
-List the agents you can pick: for `delegate` the subagents `delegate_subagent` can start from here, for `cron` and `webhook` the agents a new-session cron job or webhook can run. Each shows its mode, description, presets, models, and the permission rules its document declares, with the actions left to the daemon's defaults on one `defaults:` line; the defaults themselves are listed once at the end. An ACP agent (an external agent such as Claude Code, marked `acp`) shows the runtimes that offer it and whether it runs here, on the one attached runtime that offers it. Leave `for` out to list them all.
+List the agents you can pick: for `subagent` the subagents `delegate_subagent` can start from here, for `cron` and `webhook` the agents a new-session cron job or webhook can run. Each shows its mode, description, presets, models, and the permission rules its document declares, with the actions left to the daemon's defaults on one `defaults:` line; the defaults themselves are listed once at the end. An ACP agent (an external agent such as Claude Code, marked `acp`) shows the runtimes that offer it and whether it runs here, on the one attached runtime that offers it. Leave `for` out to list them all.
 ```
 
 Only when the session has the `global` runtime attached and the run is offered `delegate_subagent`, a cron tool, or a webhook tool. It has no permission of its own.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `for` | `"delegate" \| "cron" \| "webhook"` | no | List only the agents usable for this |
+| `for` | `"subagent" \| "cron" \| "webhook"` | no | List only the agents usable for this; leave it out to list them all. |
 
 ??? note "Parameters JSON Schema"
 
@@ -2298,7 +2306,7 @@ Only when the session has the `global` runtime attached and the run is offered `
       "$defs": {
         "Use": {
           "enum": [
-            "delegate",
+            "subagent",
             "cron",
             "webhook"
           ],
@@ -2309,7 +2317,7 @@ Only when the session has the `global` runtime attached and the run is offered `
       "properties": {
         "for": {
           "$ref": "#/$defs/Use",
-          "description": "List only the agents usable for this"
+          "description": "List only the agents usable for this; leave it out to list them all."
         }
       },
       "type": "object"
@@ -2319,7 +2327,7 @@ Only when the session has the `global` runtime attached and the run is offered `
 <!-- /generated -->
 
 `list_agents` reads the agent registry of the calling run's preset. For
-`delegate` it lists the run's delegation targets; for `cron` every enabled
+`subagent` it lists the run's delegation targets; for `cron` every enabled
 `primary` or `all` agent, the ones a new-session job can run. Each agent
 shows its mode, description, presets, models, what it is usable for, and
 the permission keys its document declares, each in full with `${agent_id}`

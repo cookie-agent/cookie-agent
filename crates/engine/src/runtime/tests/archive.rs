@@ -19,7 +19,7 @@ fn delegate_body(id: &str) -> String {
     scripted_tool_usage_body(
         id,
         serde_json::json!({
-            "agent_type": "worker",
+            "agent": "worker",
             "description": "Archive child",
             "prompt": "do the work"
         }),

@@ -33,7 +33,7 @@ async fn held_background_child_server(
                 "held-background-delegate",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type": "worker",
+                    "agent": "worker",
                     "description": "Held background child",
                     "prompt": "held child request",
                     "background": true

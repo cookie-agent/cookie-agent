@@ -380,7 +380,7 @@ async fn interrupt_ends_a_foreground_delegation_at_once_and_leaves_the_child_run
                 "delegate-call",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type": "worker",
+                    "agent": "worker",
                     "description": "Waiting child",
                     "prompt": "child waits on its model"
                 }),
@@ -432,7 +432,7 @@ async fn interrupt_while_a_foreground_delegations_child_sets_up_leaves_the_child
                 "delegate-call",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type": "worker",
+                    "agent": "worker",
                     "description": "Waiting child",
                     "prompt": "child waits on its model"
                 }),

@@ -1656,7 +1656,7 @@ fn reviewer_rules() -> Rules {
             vec![
                 tool(
                     "delegate_subagent",
-                    json!({"agent_type": "worker", "description": "Check the child", "prompt": "#k:child Run the child's check."}),
+                    json!({"agent": "worker", "description": "Check the child", "prompt": "#k:child Run the child's check."}),
                 ),
                 text("The child checked."),
             ],
@@ -2047,7 +2047,7 @@ async fn record_acp(scenario: &Path) {
         json!({
             "description": "Golden child",
             "prompt": "say from the child",
-            "agent_type": "fixture",
+            "agent": "fixture",
             "background": true,
         })
     );
@@ -2530,7 +2530,7 @@ fn coding_rules() -> Rules {
 const DELEGATING_AGENT: &str = "---\ndescription: Golden delegating agent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  read: allow\n  text_read:\n    \"*.txt\": allow\n  subagent: allow\n  message: allow\n---\nDelegate, then report.\n";
 
 fn delegation_rules() -> Rules {
-    let delegate = |description: &str, prompt: &str| json!({"agent_type": "worker", "description": description, "prompt": prompt});
+    let delegate = |description: &str, prompt: &str| json!({"agent": "worker", "description": description, "prompt": prompt});
     Rules::from([
         (
             "delegate",

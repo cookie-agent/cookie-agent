@@ -595,7 +595,7 @@ impl Engine {
             }
             output.push('\n');
         }
-        output.push_str("Read output with `read_artifact(artifact=\"<job>\")`; stop one with `stop_background(job=\"<job or subagent>\")`.");
+        output.push_str("Read a call's output with `read_artifact(artifact=\"<job>\")` and stop it with `stop_background(job=\"<job>\")`; stop a subagent's turn with `stop_background(subagent=\"<session ID>\")`.");
         if has_agent_task {
             output.push_str(" Use the ACP harness's own tools to read or stop its commands.");
         }
@@ -906,19 +906,81 @@ impl Engine {
     ) -> Result<(), EngineError> {
         self.stop_background(session, job, BackgroundActor::User)
             .await
-            .map(|_| ())
     }
 
     /// Stops the background call `job` of `session`'s tree on behalf of
     /// `by`, and returns once its execution has ended. It still reports,
     /// with `status="stopped"`. `job` may also be the handle of a direct
-    /// child, whose running turn is cancelled and reports as a subagent.
+    /// child, whose running turn is stopped and reports as a subagent.
     pub(crate) async fn stop_background(
         &self,
         session: SessionId,
         job: &str,
         by: BackgroundActor,
-    ) -> Result<Stopped, EngineError> {
+    ) -> Result<(), EngineError> {
+        match self.stop_background_call(session, job, by).await {
+            Err(_) if self.is_direct_subagent(session, job) => {
+                self.stop_subagent_turn(session, job, by).await
+            }
+            stopped => stopped,
+        }
+    }
+
+    /// Stops the turn the direct child `subagent` of `session` is running,
+    /// on behalf of `by`; its `<subagent_report>` follows with status
+    /// `stopped`. A job ID is refused with the call that stops it.
+    pub(crate) async fn stop_subagent_turn(
+        &self,
+        session: SessionId,
+        subagent: &str,
+        by: BackgroundActor,
+    ) -> Result<(), EngineError> {
+        if !self.is_direct_subagent(session, subagent) && self.running_call(session, subagent) {
+            return Err(EngineError::Runtime(format!(
+                "`{subagent}` is a background call, not a subagent: stop it with `stop_background(job=\"{subagent}\")`"
+            )));
+        }
+        self.stop_subagent(session, subagent, stop_reason(by)).await
+    }
+
+    /// Whether `reference` names a direct child of `session`.
+    fn is_direct_subagent(&self, session: SessionId, reference: &str) -> bool {
+        self.resolve_subagent_target(
+            session,
+            reference,
+            super::delegation::handles::SubagentScope::DirectChildren,
+        )
+        .is_ok()
+    }
+
+    /// Whether `job` is a background call of `session`'s tree that has not
+    /// ended.
+    fn running_call(&self, session: SessionId, job: &str) -> bool {
+        let Ok(root) = self.session_root(session) else {
+            return false;
+        };
+        self.inner
+            .background
+            .jobs
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .values()
+            .filter(|candidate| candidate.job == job && !candidate.ended.is_cancelled())
+            .map(|candidate| candidate.session)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .any(|owner| self.session_root(owner).is_ok_and(|owner| owner == root))
+    }
+
+    /// Stops the background call `job` of `session`'s tree on behalf of
+    /// `by`, and returns once its execution has ended. A subagent's session
+    /// ID is refused with the call that stops its turn.
+    pub(crate) async fn stop_background_call(
+        &self,
+        session: SessionId,
+        job: &str,
+        by: BackgroundActor,
+    ) -> Result<(), EngineError> {
         let root = self.session_root(session)?;
         let candidates = self
             .inner
@@ -956,19 +1018,10 @@ impl Engine {
             Some(entry.ended.clone())
         });
         let Some(ended) = ended else {
-            // A direct child's handle stops the turn it is running.
-            if self
-                .resolve_subagent_target(
-                    session,
-                    job,
-                    super::delegation::handles::SubagentScope::DirectChildren,
-                )
-                .is_ok()
-            {
-                return self
-                    .stop_subagent(session, job, stop_reason(by))
-                    .await
-                    .map(|()| Stopped::Subagent);
+            if self.is_direct_subagent(session, job) {
+                return Err(EngineError::Runtime(format!(
+                    "`{job}` is a subagent's session ID, not a job: stop its turn with `stop_background(subagent=\"{job}\")`"
+                )));
             }
             if self.acp_terminal_running(session, job) {
                 return Err(EngineError::Runtime(format!(
@@ -980,17 +1033,8 @@ impl Engine {
             )));
         };
         ended.cancelled().await;
-        Ok(Stopped::Call)
+        Ok(())
     }
-}
-
-/// What [`Engine::stop_background`] stopped.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Stopped {
-    /// A background call; its `<background_result>` follows.
-    Call,
-    /// A subagent's turn; its `<subagent_report>` follows.
-    Subagent,
 }
 
 /// The reason a stopped subagent turn records.

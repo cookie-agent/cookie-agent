@@ -248,7 +248,7 @@ impl Engine {
         }
         if &resumed.meta.creation_selection.agent != agent_type {
             return Err(EngineError::ToolFailed(
-                "resume session agent does not match agent_type".into(),
+                "resume session agent does not match the requested agent".into(),
             ));
         }
         if resumed.meta.creation_selection.preset.as_deref() != preset {
@@ -513,7 +513,7 @@ impl Engine {
                 == invocation.parent_session_id
                 && existing.reservation.parent_run_id == invocation.parent_run_id
                 && existing.reservation.parent_tool_call_id == invocation.parent_tool_call_id
-                && existing.child_agent.agent == invocation.agent_type
+                && existing.child_agent.agent == invocation.agent
                 && existing.request.description == invocation.description
                 && existing.request.prompt == invocation.prompt
                 && existing.request.resume_session_id == resume_session_id
@@ -605,10 +605,10 @@ impl Engine {
                 .agent
                 .delegation
                 .as_ref()
-                .is_some_and(|delegation| delegation.targets.contains(&invocation.agent_type));
-        if !target_allowed && parent_policy.names_unknown_target(&invocation.agent_type) {
+                .is_some_and(|delegation| delegation.targets.contains(&invocation.agent));
+        if !target_allowed && parent_policy.names_unknown_target(&invocation.agent) {
             return Err(EngineError::ToolFailed(
-                parent_policy.delegate_refusal(&invocation.agent_type),
+                parent_policy.delegate_refusal(&invocation.agent),
             ));
         }
         if !target_allowed || session_depth(&parent.meta.origin) >= depth_ceiling {
@@ -621,12 +621,12 @@ impl Engine {
                 self.validate_resume_target(
                     invocation.parent_session_id,
                     resume_session_id,
-                    &invocation.agent_type,
+                    &invocation.agent,
                     parent_policy.preset.as_deref(),
                 )
             })
             .transpose()?;
-        let child_agent = resolve_agent(&parent_policy.registry, &invocation.agent_type)?;
+        let child_agent = resolve_agent(&parent_policy.registry, &invocation.agent)?;
         let delegable_mode = if cron.is_some() {
             !matches!(
                 child_agent.document.frontmatter.mode,
@@ -639,7 +639,7 @@ impl Engine {
             )
         };
         if !child_agent.document.frontmatter.enabled || !delegable_mode {
-            return Err(EngineError::DisabledAgent(invocation.agent_type));
+            return Err(EngineError::DisabledAgent(invocation.agent));
         }
         let acp_child = child_agent.acp.is_some();
         if invocation.inherit_context && (parent_policy.acp_agent().is_some() || acp_child) {
@@ -837,7 +837,7 @@ impl Engine {
                 invocation.parent_session_id,
                 invocation.parent_run_id,
                 invocation.parent_tool_call_id,
-                &invocation.agent_type,
+                &invocation.agent,
                 child_policy,
                 cache_strategies,
                 fingerprint,
@@ -3962,7 +3962,7 @@ pub(super) const fn session_status_name(status: SessionStatus) -> &'static str {
         SessionStatus::Running => "running",
         SessionStatus::Completed => "completed",
         SessionStatus::Failed => "failed",
-        SessionStatus::Cancelled => "cancelled",
+        SessionStatus::Cancelled => "stopped",
         SessionStatus::Interrupted => "interrupted",
         SessionStatus::Unknown => "unknown",
     }

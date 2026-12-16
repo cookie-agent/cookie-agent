@@ -17,8 +17,8 @@ use super::{base_presentation, prepared_operation, prepared_resource, safe_title
 #[derive(Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct MessageArgs {
-    /// Handle of an agent (e.g. `explore_1a2b3c4d`) in your session tree, or
-    /// the full UUID of any session.
+    /// The agent to message, by its session ID: such as `explore_1a2b3c4d`
+    /// for an agent of your session tree, or the full UUID of any session.
     to: String,
     /// The message, not empty. It joins the recipient's current turn, or
     /// starts one when it is idle.

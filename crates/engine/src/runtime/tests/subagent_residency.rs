@@ -17,7 +17,7 @@ async fn foreground_delegate_and_its_fork_page_after_delayed_compaction_releases
                 "delegate-call",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type": "worker", "description": "Write report", "prompt": "write report"
+                    "agent": "worker", "description": "Write report", "prompt": "write report"
                 }),
             ),
         ),
@@ -269,7 +269,7 @@ async fn subagent_residency_pages_oldest_idle_and_reopens_transparently() {
                     &format!("paging-delegate-{index}"),
                     "delegate_subagent",
                     serde_json::json!({
-                        "agent_type":"worker",
+                        "agent":"worker",
                         "description":format!("Paging child {index}"),
                         "prompt":child_prompt,
                         "background":true
@@ -861,7 +861,7 @@ async fn subagent_residency_pages_oldest_idle_and_reopens_transparently() {
                 "paging-resume",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type":"worker",
+                    "agent":"worker",
                     "description":"Resume paged child",
                     "prompt":"resumed paging task",
                     "background":true,
@@ -970,7 +970,7 @@ async fn delegate_idle_child(
                 &format!("delegate-{label}"),
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type":"worker",
+                    "agent":"worker",
                     "description":format!("Child {label}"),
                     "prompt":child_prompt,
                     "background":true
@@ -1112,7 +1112,7 @@ async fn idle_root_trees_page_out_when_unwatched_and_reload_on_view() {
                 "idle-root-delegate",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type": "worker", "description": "Idle child", "prompt": "idle child work"
+                    "agent": "worker", "description": "Idle child", "prompt": "idle child work"
                 }),
             ),
         ),
@@ -1231,7 +1231,7 @@ async fn an_evicted_tree_leaves_no_session_state_and_reloads_its_delegations() {
                 "evicted-tree-delegate",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type": "worker", "description": "Paged child", "prompt": "paged child work"
+                    "agent": "worker", "description": "Paged child", "prompt": "paged child work"
                 }),
             ),
         ),

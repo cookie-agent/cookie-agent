@@ -313,8 +313,8 @@ impl Engine {
         let running = self.background_calls_on(session, &attachment);
         if !running.is_empty() {
             return Err(EngineError::Runtime(format!(
-                "calls still run on `{runtime_id}/{capability}`: {}; stop them with \
-                 stop_background first",
+                "calls still run on `{runtime_id}/{capability}`: {}; stop each with \
+                 `stop_background(job=…)` first",
                 running.join(", ")
             )));
         }

@@ -477,7 +477,7 @@ async fn session_tree_usage_aggregates_nested_and_evicted_children() {
         scripted_tool_usage_body(
             "tree-root-child",
             serde_json::json!({
-                "agent_type": "worker",
+                "agent": "worker",
                 "description": "Tree child",
                 "prompt": "delegate one level deeper"
             }),
@@ -488,7 +488,7 @@ async fn session_tree_usage_aggregates_nested_and_evicted_children() {
         scripted_tool_usage_body(
             "tree-child-grandchild",
             serde_json::json!({
-                "agent_type": "worker",
+                "agent": "worker",
                 "description": "Tree grandchild",
                 "prompt": "finish the nested task"
             }),

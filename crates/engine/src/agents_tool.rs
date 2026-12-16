@@ -35,13 +35,13 @@ use crate::{Engine, runtime::Inner};
 pub(crate) const PROVIDER_ID: &str = "builtin.agents";
 pub(crate) const LIST_AGENTS: &str = "list_agents";
 
-const DESCRIPTION: &str = "List the agents you can pick: for `delegate` the subagents `delegate_subagent` can start from here, for `cron` and `webhook` the agents a new-session cron job or webhook can run. Each shows its mode, description, presets, models, and the permission rules its document declares, with the actions left to the daemon's defaults on one `defaults:` line; the defaults themselves are listed once at the end. An ACP agent (an external agent such as Claude Code, marked `acp`) shows the runtimes that offer it and whether it runs here, on the one attached runtime that offers it. Leave `for` out to list them all.";
+const DESCRIPTION: &str = "List the agents you can pick: for `subagent` the subagents `delegate_subagent` can start from here, for `cron` and `webhook` the agents a new-session cron job or webhook can run. Each shows its mode, description, presets, models, and the permission rules its document declares, with the actions left to the daemon's defaults on one `defaults:` line; the defaults themselves are listed once at the end. An ACP agent (an external agent such as Claude Code, marked `acp`) shows the runtimes that offer it and whether it runs here, on the one attached runtime that offers it. Leave `for` out to list them all.";
 
 /// What an agent is listed for.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Use {
-    Delegate,
+    Subagent,
     Cron,
     Webhook,
 }
@@ -49,7 +49,7 @@ pub(crate) enum Use {
 #[derive(Debug, Default, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct ListAgentsArgs {
-    /// List only the agents usable for this
+    /// List only the agents usable for this; leave it out to list them all.
     #[serde(default, rename = "for", skip_serializing_if = "Option::is_none")]
     use_for: Option<Use>,
 }
@@ -398,8 +398,8 @@ pub(crate) fn render_agent_list(
             continue;
         }
         let mut uses = Vec::new();
-        if wants(Use::Delegate) && delegate_targets.contains(id) {
-            uses.push("delegate");
+        if wants(Use::Subagent) && delegate_targets.contains(id) {
+            uses.push("subagent");
         }
         // A new-session job runs its agent as a root, which only `primary`
         // and `all` agents can be (cron_create refuses the others).
@@ -482,7 +482,7 @@ pub(crate) fn render_agent_list(
         // delegated run, whose defaults differ.
         let root = crate::permissions::agent_rules_with_sources(&agent.document, false);
         let delegated = crate::permissions::agent_rules_with_sources(&agent.document, true);
-        let blocks = match (as_root, uses.contains(&"delegate")) {
+        let blocks = match (as_root, uses.contains(&"subagent")) {
             (true, true) if root != delegated => vec![
                 ("permissions as a root run", root),
                 ("permissions as a subagent", delegated),
@@ -491,7 +491,7 @@ pub(crate) fn render_agent_list(
             (false, _) => vec![("permissions", delegated)],
         };
         shows_root |= as_root;
-        shows_subagent |= uses.contains(&"delegate");
+        shows_subagent |= uses.contains(&"subagent");
         for (title, rules) in blocks {
             let _ = writeln!(output, "  {title}:");
             for line in permission_lines(id, &rules) {

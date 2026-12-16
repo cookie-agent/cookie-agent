@@ -407,7 +407,7 @@ session and drive the run loop:
 - **Delegation.** The `delegate_subagent` tool reserves a child session by
   appending lifecycle events to the parent session, then runs the target
   subagent with an inherited model suffix. Each session is assigned a short,
-  tree-unique handle (`<agent_type>_<8 hex>`) recorded on its creation event,
+  tree-unique handle (`<agent>_<8 hex>`) recorded on its creation event,
   and the model-facing delegation tools accept that handle interchangeably with
   the full session UUID. Depth and concurrency limits come from `delegation`
   configuration.

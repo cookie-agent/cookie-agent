@@ -546,7 +546,7 @@ pub(crate) struct TestDelegateProvider {
 
 #[derive(serde::Deserialize, serde::Serialize)]
 pub(crate) struct TestDelegateArgs {
-    pub(crate) agent_type: AgentId,
+    pub(crate) agent: AgentId,
     pub(crate) prompt: String,
     pub(crate) description: String,
     #[serde(default)]
@@ -606,14 +606,14 @@ impl ToolProvider for TestDelegateProvider {
                     "type":"object",
                     "additionalProperties":false,
                     "properties":{
-                        "agent_type":{"type":"string","enum":targets},
+                        "agent":{"type":"string","enum":targets},
                         "prompt":{"type":"string"},
                         "description":{"type":"string"},
                         "background":{"type":"boolean","default":false},
                         "resume_session_id":{"type":"string"},
                         "inherit_context":{"type":"boolean","default":false}
                     },
-                    "required":["agent_type","prompt","description"]
+                    "required":["agent","prompt","description"]
                 }),
             })
             .into_iter()
@@ -637,7 +637,7 @@ impl ToolProvider for TestDelegateProvider {
         let permission_name = Self::get_permission_name(name)?;
         let args: TestDelegateArgs = serde_json::from_value(arguments.clone())
             .map_err(|error| ToolError::execution(error.to_string()))?;
-        Ok((permission_name, Some(args.agent_type.to_string())))
+        Ok((permission_name, Some(args.agent.to_string())))
     }
 
     fn get_display_argument(
@@ -656,7 +656,7 @@ impl ToolProvider for TestDelegateProvider {
     ) -> Result<PreparedTool, ToolError> {
         let args: TestDelegateArgs = serde_json::from_value(call.arguments)
             .map_err(|error| ToolError::execution(error.to_string()))?;
-        let label = args.agent_type.to_string();
+        let label = args.agent.to_string();
         let label_digest = Sha256Digest::of_bytes(label.as_bytes());
         let operation = PreparedOperationIdentity::new(
             Sha256Digest::of_bytes(
@@ -746,7 +746,7 @@ impl PreparedExecutor for TestDelegateExecutor {
                     parent_session_id: context.session,
                     parent_run_id: context.run,
                     parent_tool_call_id: call_id,
-                    agent_type: args.agent_type,
+                    agent: args.agent,
                     description: args.description,
                     prompt,
                     background,

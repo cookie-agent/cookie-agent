@@ -31,7 +31,7 @@ const DOC_PATH: &str = concat!(
 const REGION_START: &str = "<!-- generated: ";
 const REGION_END: &str = "<!-- /generated -->";
 const UPDATE_ENV: &str = "COOKIE_UPDATE_TOOL_DOCS";
-/// Stands in for the session-specific `agent_type` enum of `delegate_subagent`.
+/// Stands in for the session-specific `agent` enum of `delegate_subagent`.
 const DELEGATE_TARGET_PLACEHOLDER: &str = "<subagent id>";
 
 /// Every built-in tool, in the order the reference lists them.
@@ -73,7 +73,7 @@ fn availability(name: &str) -> Option<&'static str> {
         }
         "delegate_subagent" => {
             "Only when the agent can delegate to at least one subagent at this depth. The \
-             `agent_type` enum lists those subagents; this page shows a placeholder. \
+             `agent` enum lists those subagents; this page shows a placeholder. \
              `capabilities` exists only in a root session with the `global` runtime attached: \
              optional, as shown, when the root has other attachments too, and required when it \
              has only `global`. Each runtime it names is checked as `subagent@<runtime>`."

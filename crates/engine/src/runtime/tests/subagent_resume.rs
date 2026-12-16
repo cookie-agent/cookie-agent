@@ -33,7 +33,7 @@ async fn terminal_child_resume_reuses_identity_refreshes_link_and_notifies_again
                 "resume-fresh",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type":"worker",
+                    "agent":"worker",
                     "description":"Original identity",
                     "prompt":"first child task",
                     "background":true
@@ -141,7 +141,7 @@ async fn terminal_child_resume_reuses_identity_refreshes_link_and_notifies_again
                 "resume-terminal",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type":"worker",
+                    "agent":"worker",
                     "description":"Do not replace the title",
                     "prompt":"second child task",
                     "background":true,
@@ -763,7 +763,7 @@ async fn concurrent_running_resume_redelivery_reuses_admission_monitor_and_compl
         parent_session_id: resumed_entry.reservation.parent_session_id,
         parent_run_id: resumed_entry.reservation.parent_run_id,
         parent_tool_call_id: resumed_entry.reservation.parent_tool_call_id,
-        agent_type: AgentId::new("worker").expect("worker agent"),
+        agent: AgentId::new("worker").expect("worker agent"),
         description: resumed_entry.request.description,
         prompt: resumed_entry.request.prompt,
         background: true,

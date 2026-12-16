@@ -1328,7 +1328,7 @@ async fn list_agents_shows_declared_rules_and_collapses_the_defaults() {
         "\
 helper (all) — Helper test agent
   models: custom.test/group/model
-  usable for: delegate, cron, webhook
+  usable for: subagent, cron, webhook
   permissions as a root run:
     bash: ask
     defaults: read, write, web_fetch, mcp, subagent, memory, memory_write, cron, machine, asset, share, webhook, forward, message
@@ -1346,7 +1346,7 @@ primary (primary) — Primary test agent
     defaults: web_fetch, mcp, memory, cron, machine, asset, share, webhook, forward, message
 worker (subagent) — Worker test agent
   models: custom.test/group/model
-  usable for: delegate
+  usable for: subagent
   permissions:
     defaults: read, write, web_fetch, mcp, subagent, memory, memory_write, asset, share, forward, message
 
@@ -1385,17 +1385,17 @@ Whatever no rule matches asks."
     );
     // For delegation only: the subagent-side defaults alone.
     assert_eq!(
-        list(Some(crate::agents_tool::Use::Delegate)),
+        list(Some(crate::agents_tool::Use::Subagent)),
         "\
 helper (all) — Helper test agent
   models: custom.test/group/model
-  usable for: delegate
+  usable for: subagent
   permissions:
     bash: ask
     defaults: read, write, web_fetch, mcp, subagent, memory, memory_write, asset, share, forward, message
 worker (subagent) — Worker test agent
   models: custom.test/group/model
-  usable for: delegate
+  usable for: subagent
   permissions:
     defaults: read, write, web_fetch, mcp, subagent, memory, memory_write, asset, share, forward, message
 

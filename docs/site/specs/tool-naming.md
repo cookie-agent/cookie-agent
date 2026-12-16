@@ -164,6 +164,17 @@ the ACP bridge's default hidden tools and the clients' tool rows (section
 `forward_*(forward)`, `asset_*(asset)`, and `share_link(asset)` already fit
 rule 5.
 
+The tool surface review of 2026-12-15 found that `stop_background(job)`
+also took a subagent's session ID, against rule 5, and that
+`delegate_subagent`'s `agent_type` named what cron and webhook targets call
+`agent`. It renamed them:
+
+| Tools | Then | After |
+|---|---|---|
+| `stop_background` | `job`, a job ID or a subagent's session ID | exactly one of `job` (a job ID) or `subagent` (a session ID); a subagent's stopped turn reports `stopped`, as a stopped call does |
+| `delegate_subagent` | `agent_type` | `agent` |
+| `list_agents` | `for: "delegate"` | `for: "subagent"` |
+
 Until phase 3, the cron and webhook tools still show and take bare IDs; the
 `cron_`/`wh_` prefixes come with the wire change.
 

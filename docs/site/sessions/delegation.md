@@ -57,7 +57,7 @@ prints a `<runtime id=…>` and one of its `<capability id=…>`, with a
 
 ```json
 {
-  "agent_type": "coder",
+  "agent": "coder",
   "description": "Fix the API tests",
   "prompt": "Run the API test suite and fix what fails.",
   "capabilities": [

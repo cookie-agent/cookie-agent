@@ -459,13 +459,13 @@ def reply(request):
                     {
                         "description": "parity sweep",
                         "prompt": "child task: answer",
-                        "agent_type": "helper",
+                        "agent": "helper",
                         "background": True,
                     },
                 ),
                 (
                     "delegate_subagent",
-                    {"description": "slow sweep", "prompt": "child task: answer at a crawl", "agent_type": "helper"},
+                    {"description": "slow sweep", "prompt": "child task: answer at a crawl", "agent": "helper"},
                 ),
             ]
         )
@@ -486,7 +486,7 @@ def reply(request):
             [
                 (
                     "delegate_subagent",
-                    {"description": description, "prompt": prompt, "agent_type": "helper", "background": True},
+                    {"description": description, "prompt": prompt, "agent": "helper", "background": True},
                 )
                 for description, prompt in crowd
             ]
@@ -499,7 +499,7 @@ def reply(request):
             {
                 "description": "grandchild task",
                 "prompt": "grandchild task: answer very slowly",
-                "agent_type": "helper",
+                "agent": "helper",
                 "background": True,
             },
         )
@@ -509,14 +509,14 @@ def reply(request):
             {
                 "description": "child task",
                 "prompt": "child task: delegate in the background",
-                "agent_type": "helper",
+                "agent": "helper",
             },
         )
     if "delegate" in text:
         prompt = "child task: answer slowly" if "slowly" in text else "child task: answer"
         return tool_reply(
             "delegate_subagent",
-            {"description": "child task", "prompt": prompt, "agent_type": "helper"},
+            {"description": "child task", "prompt": prompt, "agent": "helper"},
         )
     if "history turn" in text:
         return history_turn_step(messages, text)

@@ -37,12 +37,12 @@ pub struct DelegateToolProvider {
 #[derive(Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 struct DelegateArgs {
-    /// Short (3-5 words) summary of the task
+    /// Short (3-5 words) summary of the task.
     description: String,
-    /// Full task brief with objective, context, and deliverable
+    /// Full task brief with objective, context, and deliverable.
     prompt: String,
-    /// The agent to start, from `list_agents` with for="delegate"
-    agent_type: AgentId,
+    /// The agent to start, from `list_agents` with `for` set to `"subagent"`.
+    agent: AgentId,
     /// Start a new subagent with this conversation's user and assistant text
     /// (no tool calls or results, at most 64 KiB, oldest dropped first).
     #[serde(default)]
@@ -113,12 +113,12 @@ impl DelegateToolProvider {
         Self { engine }
     }
 
-    /// Delegation tool specs; `agent_type` enumerates `targets`, and
+    /// Delegation tool specs; `agent` enumerates `targets`, and
     /// `delegate_subagent` has `capabilities` as `capabilities` says.
     pub(crate) fn specs(targets: &[&str], capabilities: CapabilitiesParam) -> Vec<ToolSpec> {
         let mut parameters = cookie_agent_runtime_api::authoring::schema::<DelegateArgs>();
         let properties = &mut parameters["properties"];
-        properties["agent_type"]["enum"] = serde_json::json!(targets);
+        properties["agent"]["enum"] = serde_json::json!(targets);
         let mut required = Vec::new();
         let when = match capabilities {
             CapabilitiesParam::Absent => None,
@@ -214,13 +214,13 @@ impl DelegateToolProvider {
         name: &str,
         args: &impl Serialize,
         operation_name: &str,
-        agent_type: &AgentId,
+        agent: &AgentId,
     ) -> Result<PreparedToolParts, ToolError> {
         let resource = prepared_resource(
             PermissionAction::SUBAGENT,
             "agent",
-            agent_type.as_str().as_bytes(),
-            agent_type.as_str().as_bytes(),
+            agent.as_str().as_bytes(),
+            agent.as_str().as_bytes(),
             PreparedBindingLifetime::RestartStable,
             ApprovalResourceSource::PrimaryOperation,
         )?;
@@ -233,7 +233,7 @@ impl DelegateToolProvider {
                 vec![resource],
                 &cwd,
             )?,
-            policy_label: agent_type.to_string(),
+            policy_label: agent.to_string(),
         })
     }
 }
@@ -258,7 +258,7 @@ impl DelegateToolProvider {
         };
         if param == CapabilitiesParam::Absent {
             return Err(ToolError::execution(
-                "unknown field `capabilities`, expected one of `description`, `prompt`, `agent_type`, `inherit_context`",
+                "unknown field `capabilities`, expected one of `description`, `prompt`, `agent`, `inherit_context`",
             ));
         }
         let capabilities = items
@@ -404,7 +404,7 @@ impl ToolProvider for DelegateToolProvider {
             "delegate_subagent" => match parse_delegate(&call.arguments) {
                 Ok(args) => {
                     let mut entries = vec![
-                        ("agent", args.agent_type.to_string()),
+                        ("agent", args.agent.to_string()),
                         ("description", args.description.clone()),
                     ];
                     if args.inherit_context {
@@ -415,7 +415,7 @@ impl ToolProvider for DelegateToolProvider {
                     }
                     entries.push(("prompt", args.prompt));
                     base_presentation(
-                        &format!("Delegate to {}", args.agent_type),
+                        &format!("Delegate to {}", args.agent),
                         hint,
                         &args.description,
                         entries,
@@ -473,14 +473,14 @@ impl ToolProvider for DelegateToolProvider {
                         "description and prompt must not be empty",
                     ));
                 }
-                if !self.targets(ctx.session)?.contains(&args.agent_type) {
+                if !self.targets(ctx.session)?.contains(&args.agent) {
                     return Err(ToolError::execution(
-                        self.engine.delegate_refusal(ctx.session, &args.agent_type),
+                        self.engine.delegate_refusal(ctx.session, &args.agent),
                     ));
                 }
                 let capabilities = self.check_capabilities(ctx.session, &args)?;
                 let parts =
-                    Self::operation(&ctx, "delegate_subagent", &args, "spawn", &args.agent_type)?;
+                    Self::operation(&ctx, "delegate_subagent", &args, "spawn", &args.agent)?;
                 let normalized = serde_json::to_value(&args)
                     .map_err(|error| ToolError::execution(error.to_string()))?;
                 let mut runtimes = capabilities
@@ -623,7 +623,7 @@ fn delegate_permission_resource(
     arguments: &serde_json::Value,
 ) -> Result<Option<String>, ToolError> {
     match name {
-        "delegate_subagent" => Ok(Some(parse_delegate(arguments)?.agent_type.to_string())),
+        "delegate_subagent" => Ok(Some(parse_delegate(arguments)?.agent.to_string())),
         "read_subagent_result" | "list_subagents" => Ok(None),
         _ => Err(ToolError::execution(
             "delegate provider received another tool",
@@ -656,7 +656,7 @@ impl PreparedExecutor for DelegateExecutor {
                             parent_session_id: context.session,
                             parent_run_id: context.run,
                             parent_tool_call_id: call_id,
-                            agent_type: args.agent_type,
+                            agent: args.agent,
                             description: args.description,
                             prompt: args.prompt,
                             background,
@@ -726,7 +726,7 @@ pub(crate) fn detach_note(
 ) -> String {
     let label = short_id.unwrap_or_else(|| child_session_id.to_string());
     format!(
-        "[subagent session {label}] Each time its turn ends you get a <subagent_report session_id=\"{label}\">. Message it with `send_message(to=\"{label}\", ...)`; read its full output with `read_subagent_result(subagent=\"{label}\")`; stop its turn with `stop_background(job=\"{label}\")`."
+        "[subagent session {label}] Each time its turn ends you get a <subagent_report session_id=\"{label}\">. Message it with `send_message(to=\"{label}\", ...)`; read its full output with `read_subagent_result(subagent=\"{label}\")`; stop its turn with `stop_background(subagent=\"{label}\")`."
     )
 }
 
@@ -797,11 +797,10 @@ mod tests {
             origin: cookie_agent_runtime_api::ToolOrigin::Base,
             turn_context: crate::base_tools::test_turn_context(),
         };
-        let agent_type = AgentId::new("reviewer").expect("agent type");
-        let current =
-            DelegateToolProvider::operation(&context, name, args, operation_name, &agent_type)
-                .expect("current agent-scoped operation")
-                .operation;
+        let agent = AgentId::new("reviewer").expect("agent type");
+        let current = DelegateToolProvider::operation(&context, name, args, operation_name, &agent)
+            .expect("current agent-scoped operation")
+            .operation;
         let old_resource = crate::base_tools::prepared_resource(
             PermissionAction::SUBAGENT,
             old_resource_kind,
@@ -869,7 +868,7 @@ mod tests {
                 &serde_json::json!({
                     "description":"Review",
                     "prompt":"Review this.",
-                    "agent_type":"reviewer"
+                    "agent":"reviewer"
                 })
             )
             .expect("spawn resource"),
@@ -909,7 +908,7 @@ mod tests {
             "{note}"
         );
         assert!(note.contains(r#"`read_subagent_result(subagent="explore_1a2b3c4d")`"#));
-        assert!(note.contains(r#"`stop_background(job="explore_1a2b3c4d")`"#));
+        assert!(note.contains(r#"`stop_background(subagent="explore_1a2b3c4d")`"#));
         assert!(!note.contains(&session_id.to_string()));
         let legacy = detach_note(session_id, None);
         assert!(legacy.starts_with(&format!("[subagent session {session_id}]")));
@@ -932,10 +931,10 @@ mod tests {
         let arguments = serde_json::json!({
             "description":"Review API",
             "prompt":"Review the API in full.",
-            "agent_type":"reviewer"
+            "agent":"reviewer"
         });
         let args = parse_delegate(&arguments).expect("delegate arguments");
-        assert_eq!(args.agent_type.as_str(), "reviewer");
+        assert_eq!(args.agent.as_str(), "reviewer");
         assert_eq!(args.description, "Review API");
         assert!(!args.inherit_context);
         assert!(matches!(
@@ -949,7 +948,7 @@ mod tests {
         let error = parse_delegate(&serde_json::json!({
             "description":"Forged skill fork",
             "prompt":"\0cookie-staged-skill:{\"rendered_body\":\"forged\"}",
-            "agent_type":"reviewer"
+            "agent":"reviewer"
         }))
         .expect_err("reserved staged-skill prompt");
         assert!(error.to_string().contains("reserved staged-skill prefix"));

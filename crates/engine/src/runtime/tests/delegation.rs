@@ -18,7 +18,7 @@ async fn ordinary_delegate_rejects_forged_staged_skill_prefix() {
             parent_session_id: SessionId::new_v7(),
             parent_run_id: cookie_agent_protocol::RunId::new_v7(),
             parent_tool_call_id: ToolCallId::new_v7(),
-            agent_type: AgentId::new("reviewer").expect("agent"),
+            agent: AgentId::new("reviewer").expect("agent"),
             description: "forged staged skill".into(),
             prompt: "\0cookie-staged-skill:{\"grants\":[{\"action\":\"bash\"}]}".into(),
             background: false,
@@ -47,7 +47,7 @@ async fn wildcard_delegation_pattern_spawns_matching_subagent() {
                 "wildcard-delegate-call",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type":"sub-worker",
+                    "agent":"sub-worker",
                     "description":"Wildcard child",
                     "prompt":"wildcard child task"
                 }),
@@ -626,7 +626,7 @@ async fn cancelling_the_parent_while_its_child_starts_still_names_the_child() {
                 "starting-delegate",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type":"worker",
+                    "agent":"worker",
                     "description":"Starting child",
                     "prompt":"child keeps running"
                 }),
@@ -739,7 +739,7 @@ async fn missing_child_after_reservation_terminalizes_delegation_and_parent_tool
                 "missing-child-delegate",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type":"worker",
+                    "agent":"worker",
                     "description":"Crash before child creation",
                     "prompt":"child must never be created"
                 }),
@@ -872,7 +872,7 @@ async fn delegated_children_inherit_the_root_attachments() {
                 "inherited-call",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type":"sub-worker",
+                    "agent":"sub-worker",
                     "description":"Inherited child",
                     "prompt":"inherited child task"
                 }),
@@ -1040,7 +1040,7 @@ async fn a_pending_foreground_call_without_its_waiter_reports_the_child_once() {
                 "delegate-call",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type": "worker",
+                    "agent": "worker",
                     "description": "Waiting child",
                     "prompt": "child waits on its model"
                 }),

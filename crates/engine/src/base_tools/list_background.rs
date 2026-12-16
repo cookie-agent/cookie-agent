@@ -50,7 +50,7 @@ impl ListBackgroundTool {
             result_truncation: Default::default(),
             name: TOOL_NAME.into(),
             permission_name: None,
-            description: "List the calls of this session running in the background, and the turns its subagents are running: each one's job ID or subagent session ID, tool, what it runs, and how long it has run. Read a call's output with `read_artifact` by its job ID, and a subagent's status and latest result with `read_subagent_result` by its session ID; stop either with `stop_background`, by that ID.".into(),
+            description: "List the calls of this session running in the background, and the turns its subagents are running: each one's job ID or subagent session ID, tool, what it runs, and how long it has run. Read a call's output with `read_artifact` by its job ID, and a subagent's status and latest result with `read_subagent_result` by its session ID; stop a call with `stop_background(job=…)` and a subagent's turn with `stop_background(subagent=…)`.".into(),
             parameters: schema::<ListBackgroundArgs>(),
         }
     }

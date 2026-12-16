@@ -668,7 +668,7 @@ impl Engine {
                     arguments: serde_json::json!({
                         "description": format!("Skill {name}"),
                         "prompt": format!("Apply the staged skill `{name}`."),
-                        "agent_type": agent_type,
+                        "agent": agent_type,
                         "background": false,
                         "inherit_context": false,
                     }),

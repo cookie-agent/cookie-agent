@@ -288,7 +288,7 @@ async fn a_foreground_delegation_leaves_its_parent_waiting_on_nothing() {
                 "foreground-delegate",
                 "delegate_subagent",
                 serde_json::json!({
-                    "agent_type": "worker",
+                    "agent": "worker",
                     "description": "Foreground child",
                     "prompt": "foreground child work"
                 }),
