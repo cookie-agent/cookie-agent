@@ -1502,6 +1502,18 @@ pub const DEFERRED_BUILTIN_GROUPS: &[&str] = &[
     "agents", "assets", "cron", "forwards", "goal", "memory", "runtimes", "webhooks",
 ];
 
+/// The error for an `always_load` entry that names no built-in group,
+/// listing the groups [`DEFERRED_BUILTIN_GROUPS`] accepts.
+static ALWAYS_LOAD_GROUPS_REASON: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    let (last, rest) = DEFERRED_BUILTIN_GROUPS
+        .split_last()
+        .expect("built-in deferred groups");
+    format!(
+        "deferred_tools.always_load names only {}, and {last}",
+        rest.join(", ")
+    )
+});
+
 /// `[deferred_tools]`: which deferred tools are sent up front instead.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -1523,9 +1535,7 @@ impl DeferredToolsConfig {
             .iter()
             .any(|name| !DEFERRED_BUILTIN_GROUPS.contains(&name.as_str()))
         {
-            return Some(
-                "deferred_tools.always_load names only agents, cron, goal, memory, and runtimes",
-            );
+            return Some(ALWAYS_LOAD_GROUPS_REASON.as_str());
         }
         let mut seen = std::collections::BTreeSet::new();
         if !self.always_load.iter().all(|name| seen.insert(name)) {

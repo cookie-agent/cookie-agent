@@ -47,3 +47,15 @@ fn unknown_deferred_tools_fields_fail() {
     assert!(!loads("[deferred_tools]\nnever_load = [\"memory\"]\n"));
     assert!(!loads("[runtime.deferred_tools]\nalways_load = []\n"));
 }
+
+#[test]
+fn an_unknown_always_load_group_names_every_group_accepted() {
+    let error = load_from_user_root(Some(
+        root("[deferred_tools]\nalways_load = [\"coding\"]\n").path(),
+    ))
+    .expect_err("an unknown group");
+    let message = format!("{error:#}");
+    for group in DEFERRED_BUILTIN_GROUPS {
+        assert!(message.contains(group), "{group}: {message}");
+    }
+}
