@@ -732,7 +732,7 @@ fn push_machine(block: &mut String, machine: &MachineGroup<'_>) {
     block.push_str(">\n");
     for (runtime, members) in &machine.runtimes {
         block.push_str(&format!(
-            "<runtime name=\"{}\"",
+            "<runtime id=\"{}\"",
             escape_xml_attribute(runtime)
         ));
         if shared.is_none()
@@ -743,7 +743,7 @@ fn push_machine(block: &mut String, machine: &MachineGroup<'_>) {
         block.push_str(">\n");
         for attachment in members {
             block.push_str(&format!(
-                "<attachment name=\"{}\" kind=\"{}\"",
+                "<attachment name=\"{}\" capability=\"{}\"",
                 escape_xml_attribute(attachment.name.as_str()),
                 escape_xml_attribute(&attachment.kind)
             ));
@@ -900,14 +900,14 @@ mod tests {
             format!(
                 "{SEVERAL_ATTACHMENTS}\n<machines>\n\
                  <machine name=\"laptop\" platform=\"linux\">\n\
-                 <runtime name=\"local\">\n\
-                 <attachment name=\"local_web\" kind=\"coding\" workspace=\"/home/me/web\"/>\n\
-                 <attachment name=\"local_api\" kind=\"coding\" workspace=\"/home/me/api\"/>\n\
+                 <runtime id=\"local\">\n\
+                 <attachment name=\"local_web\" capability=\"coding\" workspace=\"/home/me/web\"/>\n\
+                 <attachment name=\"local_api\" capability=\"coding\" workspace=\"/home/me/api\"/>\n\
                  </runtime>\n\
                  </machine>\n\
                  <machine name=\"labpc\" platform=\"linux\">\n\
-                 <runtime name=\"labpc\">\n\
-                 <attachment name=\"labpc_api\" kind=\"coding\" workspace=\"/srv/api\"/>\n\
+                 <runtime id=\"labpc\">\n\
+                 <attachment name=\"labpc_api\" capability=\"coding\" workspace=\"/srv/api\"/>\n\
                  </runtime>\n\
                  </machine>\n\
                  </machines>"
@@ -936,16 +936,16 @@ mod tests {
             block.ends_with(
                 "<machines>\n\
                  <machine name=\"pc\">\n\
-                 <runtime name=\"host\" platform=\"linux\">\n\
-                 <attachment name=\"host_a\" kind=\"coding\" workspace=\"/a\"/>\n\
+                 <runtime id=\"host\" platform=\"linux\">\n\
+                 <attachment name=\"host_a\" capability=\"coding\" workspace=\"/a\"/>\n\
                  </runtime>\n\
-                 <runtime name=\"box\" platform=\"windows\">\n\
-                 <attachment name=\"box_b\" kind=\"coding\" workspace=\"/b&amp;&quot;c&quot;\"/>\n\
+                 <runtime id=\"box\" platform=\"windows\">\n\
+                 <attachment name=\"box_b\" capability=\"coding\" workspace=\"/b&amp;&quot;c&quot;\"/>\n\
                  </runtime>\n\
                  </machine>\n\
                  <machine>\n\
-                 <runtime name=\"lost\">\n\
-                 <attachment name=\"lost\" kind=\"coding\"/>\n\
+                 <runtime id=\"lost\">\n\
+                 <attachment name=\"lost\" capability=\"coding\"/>\n\
                  </runtime>\n\
                  </machine>\n\
                  </machines>"

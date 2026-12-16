@@ -175,14 +175,14 @@ attachments the session has besides `global`:
   This session has several attachments. An attachment is a set of tools bound to a workspace, served by a runtime running on a machine. Each tool's description names the attachment it belongs to, and file tools and bash resolve relative paths against that attachment's workspace. Attachments on the same machine share its files; a path on one machine means nothing on another. A tool several attachments offer is named `<attachment>_<tool>`.
   <machines project="web">
   <machine name="laptop" platform="linux">
-  <runtime name="local">
-  <attachment name="local_web" kind="coding" workspace="/home/me/web"/>
-  <attachment name="local_api" kind="coding" workspace="/home/me/api"/>
+  <runtime id="local">
+  <attachment name="local_web" capability="coding" workspace="/home/me/web"/>
+  <attachment name="local_api" capability="coding" workspace="/home/me/api"/>
   </runtime>
   </machine>
   <machine name="labpc" platform="linux">
-  <runtime name="labpc">
-  <attachment name="labpc_api" kind="coding" workspace="/srv/api"/>
+  <runtime id="labpc">
+  <attachment name="labpc_api" capability="coding" workspace="/srv/api"/>
   </runtime>
   </machine>
   </machines>
