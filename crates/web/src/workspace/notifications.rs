@@ -387,14 +387,24 @@ impl Workspace {
         }
     }
 
-    /// Opens session `id` from a notification, by its id as text.
+    /// Opens session `id` from a notification, by its id as text. It shows
+    /// at once: one the page knows nothing of opens as live while the
+    /// daemon is asked whether it is archived, as a notified session is
+    /// almost always live, and the connection may be dead.
     pub fn open_notified_session(self, id: &str) -> bool {
-        match id.parse::<SessionId>() {
-            Ok(session_id) => {
-                self.open_session(session_id);
-                true
-            }
-            Err(_) => false,
+        let Ok(session_id) = id.parse::<SessionId>() else {
+            return false;
+        };
+        match self.known_archived(session_id) {
+            super::archive::Known::Unknown => self.open_unknown(session_id, true),
+            _ => self.open_session(session_id),
         }
+        true
+    }
+
+    /// Whether session `id` (as text) is the one the page shows.
+    pub fn shows_session(self, id: &str) -> bool {
+        id.parse::<SessionId>()
+            .is_ok_and(|session_id| self.selected.get_untracked() == Some(session_id))
     }
 }

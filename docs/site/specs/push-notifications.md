@@ -566,7 +566,15 @@ address the page reaches it by. A subagent's session opens in its root's tree,
 where its approval or question waits. The `open-session` message does the
 same in a running page.
 
-When the daemon cannot be reached, the page shows its normal connection
+A running page shows the clicked session at once, from what it holds of it
+or behind the transcript's loading skeleton, and keeps it pending until a
+connection that answered has opened it: a phone's page brought back by the
+click usually holds a socket that died in the background, and the redial
+opens the session (user decision, 2026-12-17). A page shown again after
+more than 30 seconds hidden takes its connection for dead and redials at
+once, rather than first waiting for the old socket to answer.
+
+When a launch cannot reach the daemon, the page shows its normal connection
 error and forgets the session it was asked for: nothing is kept pending
 for a later connection (user decision, 2026-10-25).
 

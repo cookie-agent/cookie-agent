@@ -388,16 +388,20 @@ pub fn prompt_install() -> Option<impl std::future::Future<Output = bool>> {
 }
 
 /// Calls `shown` whenever the page becomes visible again, as a phone's tab
-/// does after it was suspended, for as long as the page lives. Called once,
-/// at startup.
-pub fn on_visible(shown: impl Fn() + 'static) {
+/// does after it was suspended, for as long as the page lives, with how
+/// long it was hidden in milliseconds. Called once, at startup.
+pub fn on_visible(shown: impl Fn(f64) + 'static) {
     let Some(document) = window().and_then(|window| window.document()) else {
         return;
     };
     let watched = document.clone();
+    let hidden_at = std::cell::Cell::new(None::<f64>);
     let listener = Listener::add(document.into(), "visibilitychange", move |_| {
         if watched.visibility_state() == web_sys::VisibilityState::Visible {
-            shown();
+            let hidden_for = hidden_at.take().map_or(0.0, |at| (now_ms() - at).max(0.0));
+            shown(hidden_for);
+        } else if hidden_at.get().is_none() {
+            hidden_at.set(Some(now_ms()));
         }
     });
     if let Some(listener) = listener {

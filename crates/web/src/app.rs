@@ -36,6 +36,12 @@ const VISIBLE_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_sec
 /// would leave the answer to a resend.
 const VISIBLE_CHECK_BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
 
+/// How long a page may stay hidden before it takes its connection for
+/// dead when it shows again, and redials at once instead of first asking
+/// the daemon ([`VISIBLE_CHECK_TIMEOUT`]): a phone closes a backgrounded
+/// page's socket without telling it.
+const BACKGROUND_REDIAL_AFTER: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// How often a redial's wait looks whether to end early: the network came
 /// back, the tab came back, or the user asked to retry.
 const REDIAL_WAKE_CHECK: std::time::Duration = std::time::Duration::from_millis(200);
@@ -81,8 +87,8 @@ pub(crate) struct Connection {
     workspace: Workspace,
     /// The workspace has had a connection, so a redial keeps it on screen.
     attached: RwSignal<bool>,
-    /// The session a notification asked to open, until a connection opens
-    /// it.
+    /// The session a notification asked to open, until a connection that
+    /// answered opens it: one that dies unnoticed leaves it for the redial.
     pending_session: StoredValue<Option<String>>,
     /// The asset or attached file a `#…&asset=` or `#…&attachment=` link
     /// asked to show once its session opens.
@@ -211,15 +217,22 @@ impl Connection {
     /// browser's notifications come from: switching to it first when the
     /// page is on another, or leaving it filled in on the connect screen
     /// when the page keeps no token for it.
+    ///
+    /// On this page's daemon the session shows at once, from what the page
+    /// holds of it or loading, and stays pending until a connection that
+    /// answered opens it: a phone's page clicked back to the front often
+    /// holds a socket that died in the background.
     fn open_notified(self, session: String) {
         let daemon =
             push::notification_daemon(&self.url(), browser::load(PUSH_DAEMON_URL_KEY).as_deref());
-        if daemon == self.url() && self.client.get_value().is_some() {
-            self.workspace.open_notified_session(&session);
-            return;
-        }
-        self.pending_session.set_value(Some(session));
+        self.pending_session.set_value(Some(session.clone()));
         if daemon == self.url() {
+            if self.attached.get_untracked() {
+                self.workspace.open_notified_session(&session);
+            }
+            if self.client.get_value().is_some() {
+                self.check();
+            }
             return;
         }
         let token = browser::load(&token_key(&daemon)).unwrap_or_default();
@@ -358,7 +371,11 @@ impl Connection {
             .try_update_value(Option::take)
             .flatten()
         {
-            self.workspace.open_notified_session(&session);
+            // Shown while the page reconnected, the session is open: the
+            // workspace subscribed it again above.
+            if !self.workspace.shows_session(&session) {
+                self.workspace.open_notified_session(&session);
+            }
             match self.pending_asset.try_update_value(Option::take).flatten() {
                 Some(push::LinkTarget::Asset(handle)) => {
                     crate::assets::reveal(handle, self.workspace);
@@ -424,14 +441,15 @@ impl Connection {
                 }
             };
             if self.is_current(generation) {
-                self.reconnect(generation, reason);
+                self.reconnect(generation, reason, false);
             }
         });
     }
 
     /// Redials after a drop with the shared backoff and the tab's identity,
-    /// until it connects or the user connects or forgets anew.
-    fn reconnect(self, generation: u64, reason: String) {
+    /// until it connects or the user connects or forgets anew; `at_once`
+    /// dials the first time without waiting.
+    fn reconnect(self, generation: u64, reason: String, at_once: bool) {
         self.drop_client();
         self.workspace.disconnected();
         self.phase.set(Phase::Reconnecting { reason });
@@ -445,16 +463,19 @@ impl Connection {
             let mut delays = RedialDelays::new(for_restart);
             self.redial_now.set_value(false);
             let mut attempt = 0;
+            let mut at_once = at_once;
             loop {
-                let delay = delays.next_delay();
-                self.redial.set(Redial {
-                    at: Some(browser::now_ms() + delay.as_secs_f64() * 1000.0),
-                    attempt,
-                    for_restart,
-                });
-                self.redial_wait(delay).await;
-                if !self.is_current(generation) {
-                    return;
+                if !std::mem::take(&mut at_once) {
+                    let delay = delays.next_delay();
+                    self.redial.set(Redial {
+                        at: Some(browser::now_ms() + delay.as_secs_f64() * 1000.0),
+                        attempt,
+                        for_restart,
+                    });
+                    self.redial_wait(delay).await;
+                    if !self.is_current(generation) {
+                        return;
+                    }
                 }
                 attempt += 1;
                 self.redial.set(Redial {
@@ -543,11 +564,31 @@ impl Connection {
                 }
                 Either::Right(_) => false,
             };
-            if !answered && self.is_current(generation) {
+            if !self.is_current(generation) {
+                return;
+            }
+            if answered {
+                // What a notification opened went out on a live connection.
+                self.pending_session.set_value(None);
+            } else {
                 let generation = self.next_generation();
-                self.reconnect(generation, "the daemon stopped answering".into());
+                self.reconnect(generation, "the daemon stopped answering".into(), false);
             }
         });
+    }
+
+    /// The tab is visible again after `hidden_ms` hidden: a page hidden long
+    /// enough redials at once, as a phone has closed its socket by then;
+    /// one hidden briefly checks its connection first.
+    fn shown(self, hidden_ms: f64) {
+        if hidden_ms < BACKGROUND_REDIAL_AFTER.as_secs_f64() * 1000.0
+            || self.client.get_value().is_none()
+        {
+            self.check();
+            return;
+        }
+        let generation = self.next_generation();
+        self.reconnect(generation, "the page was in the background".into(), true);
     }
 
     /// Deletes the stored token and disconnects.
@@ -636,7 +677,7 @@ pub fn App() -> impl IntoView {
     if let Some(callback) = callback {
         spawn_local(land(callback, workspace, landing));
     }
-    browser::on_visible(move || connection.check());
+    browser::on_visible(move |hidden_ms| connection.shown(hidden_ms));
     browser::on_resumed(move || connection.check());
     // Push notifications: a click opens its session, and the daemon hears
     // what the page shows, so it does not push that (spec section 8).

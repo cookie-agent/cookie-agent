@@ -6646,6 +6646,80 @@ def suspended_tab(browser):
     print("after the reconnect, the open session shows a new message and its reply")
 
 
+# What the service worker posts when a notification is clicked and a
+# window of the page is open (crates/web/assets/sw.js).
+NOTIFICATION_CLICK = (
+    "navigator.serviceWorker.dispatchEvent(new MessageEvent('message',"
+    " {data: {type: 'open-session', session: arguments[0]}}))"
+)
+
+# Hides the page, then shows it again as if `arguments[0]` ms had passed.
+HIDDEN_FOR = """
+const set = (state) => {
+  Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => state});
+  document.dispatchEvent(new Event('visibilitychange'));
+};
+set('hidden');
+const now = Date.now;
+Date.now = () => now() + arguments[0];
+try { set('visible'); } finally { Date.now = now; }
+"""
+
+
+def notification_open(browser):
+    """A clicked notification opens its session. On a live connection the
+    session opens and nothing reopens it later. On a phone's page shown
+    again after a long time in the background, whose socket died there, the
+    page redials at once rather than first waiting for the dead socket to
+    answer, shows the session right away, and opens it on the new
+    connection."""
+    with open(os.path.join(HOME, "daemon.pid")) as file:
+        daemon = int(file.read())
+    sessions = []
+    for text in ("notified one", "notified two"):
+        new_session(browser)
+        send(browser, text)
+        idle(browser, text=text)
+        sessions.append(open_session_id(browser))
+    first, second = sessions
+    current = lambda session: lambda: open_session_id(browser) == session
+    connected = lambda: browser.text("#connected") != "" and count(browser, "#reconnecting") == 0
+
+    click_row(browser, 'aside [data-session="%s"]' % first)
+    browser.wait("the first session", current(first))
+    browser.script(NOTIFICATION_CLICK, second)
+    browser.wait("the notified session", current(second), timeout=5)
+    # The page asks the daemon whether its connection lives; once it has
+    # answered, the notification is done with.
+    time.sleep(1)
+    click_row(browser, 'aside [data-session="%s"]' % first)
+    browser.wait("the first session again", current(first))
+    os.kill(daemon, signal.SIGSTOP)
+    try:
+        browser.script(HIDDEN_FOR, 1000)
+        browser.wait("the reconnect", lambda: "stopped answering" in browser.text("#reconnecting"), timeout=20)
+    finally:
+        os.kill(daemon, signal.SIGCONT)
+    browser.wait("the reconnection", connected, timeout=60)
+    time.sleep(1)
+    assert open_session_id(browser) == first, "the reconnect opened the notified session again"
+    print("a notification on a live connection opened its session, and a later reconnect left it")
+
+    os.kill(daemon, signal.SIGSTOP)
+    try:
+        browser.script(HIDDEN_FOR, 60_000)
+        # At once, not after the check of the connection times out.
+        browser.wait("the redial", lambda: "background" in browser.text("#reconnecting"), timeout=3)
+        browser.script(NOTIFICATION_CLICK, second)
+        browser.wait("the notified session while reconnecting", current(second), timeout=3)
+    finally:
+        os.kill(daemon, signal.SIGCONT)
+    browser.wait("the reconnection", connected, timeout=60)
+    browser.wait("the notified session's transcript", lambda: "notified two" in browser.text("#transcript"), timeout=30)
+    assert open_session_id(browser) == second, "the notified session did not stay open"
+    print("a page back from the background redialed at once, showed the notified session, and opened it")
+
+
 # Clicks each of `arguments[0]` (selectors) in turn, the first at the
 # start of an animation frame and each next one a task later, so all land
 # before the next frame: what the earlier clicks drew and scheduled for
@@ -9731,6 +9805,8 @@ SCENARIOS = [
     # Isolated daemon: startup has no cross-session usage to backfill.
     ("workspace_usage", workspace_usage, "usage", []),
     ("suspended_tab", suspended_tab, "chat", ["basics"]),
+    # It pauses its daemon.
+    ("notification_open", notification_open, "chat", []),
     ("reconnects", reconnects, "chat", []),
     ("foreign_session", foreign_session, "chat", []),
     ("desktop_layout", desktop_layout, "chat", ["basics"]),

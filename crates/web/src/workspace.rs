@@ -2167,7 +2167,7 @@ impl Workspace {
         match self.known_archived(session_id) {
             archive::Known::Archived => self.open_archived(session_id, None),
             archive::Known::Live => self.open_live(session_id),
-            archive::Known::Unknown => self.open_unknown(session_id),
+            archive::Known::Unknown => self.open_unknown(session_id, false),
         }
     }
 
@@ -2211,6 +2211,16 @@ impl Workspace {
         self.load_permission_mode(session_id);
         self.refresh_cost(session_id);
         let Some(client) = self.client() else {
+            // Opened between connections, as a notification's session is,
+            // it loads behind the skeleton once the redial subscribes it.
+            if self
+                .store
+                .with_value(|store| !store.sessions.contains_key(&session_id))
+            {
+                self.opening.update(|opening| {
+                    opening.insert(session_id);
+                });
+            }
             return;
         };
         spawn_local(async move {

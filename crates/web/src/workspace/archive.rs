@@ -258,10 +258,11 @@ impl Workspace {
         }
     }
 
-    /// Asks the daemon first whether `session_id`, which the page knows
-    /// nothing of, is archived; opens it the right way once it answers,
-    /// unless another open came meanwhile.
-    pub(super) fn open_unknown(self, session_id: SessionId) {
+    /// Asks the daemon whether `session_id`, which the page knows nothing
+    /// of, is archived; opens it the right way once it answers, unless
+    /// another open came meanwhile. `live_first` opens it as live at once
+    /// and moves it to its Archived page only if it is.
+    pub(super) fn open_unknown(self, session_id: SessionId, live_first: bool) {
         let Some(client) = self.client() else {
             self.open_live(session_id);
             return;
@@ -269,6 +270,9 @@ impl Workspace {
         self.archive_check
             .update_value(|check| *check = check.wrapping_add(1));
         let check = self.archive_check.get_value();
+        if live_first {
+            self.open_live(session_id);
+        }
         spawn_local(async move {
             let answer = client
                 .get_session(SessionGetParams {
@@ -282,7 +286,8 @@ impl Workspace {
                 Ok(result) if result.archived.is_some() || result.session.archived_at.is_some() => {
                     self.open_archived(session_id, Some((result.session, result.archived)));
                 }
-                _ => self.open_live(session_id),
+                _ if !live_first => self.open_live(session_id),
+                _ => {}
             }
         });
     }
