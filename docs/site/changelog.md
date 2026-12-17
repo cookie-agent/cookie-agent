@@ -16,6 +16,12 @@ next version so far.
   read its newest window, and the daemon tells clients an id of its data root:
   what a client needs to keep recent sessions on the device
   ([protocol changelog](reference/protocol-changelog.md)).
+- The web app now keeps its own files on the device, so an installed app
+  opens without a network or while the daemon does not answer, waits for the
+  daemon on its connect screen, and connects by itself once it is back. The
+  page and its daemon stay on one build: a page opened from kept files that
+  finds the daemon on another build updates and reloads once
+  ([Web client](clients/web.md#installing-as-an-app)).
 - A compaction now summarizes memory with the rest of the conversation: it
   no longer takes a new memory snapshot, and the memory turn leaves the
   model's context with what the summary replaces. Sessions compacted before

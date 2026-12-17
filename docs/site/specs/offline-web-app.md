@@ -1,7 +1,7 @@
 # The web app offline: cached files, cached sessions, and fetching on push
 
 Status: **approved** (2026-12-17; the user took every recommendation in
-section 7), not implemented. Three phases, each shipped on its own:
+section 7); phase 1 implemented (section 10), phases 2 and 3 not. Three phases, each shipped on its own:
 the app opens without a network (phase 1), recent sessions are kept in the
 browser (phase 2), and the service worker fetches a notified session's new
 events when the push arrives (phase 3). Client protocol minor bumps in
@@ -412,3 +412,24 @@ What the spec left open, and where it was settled:
   it folds any tail answer; one that is not continues the held session
   (`rebuild: false`). A recovery replay after a dropped connection still
   pages from the cursor as before.
+
+## 10. Implementation notes (phase 1)
+
+Landed as client protocol 4.9.0. Where it differs from section 3:
+
+- **Install keeps more than `index.html` and the hashed files.** The page's
+  first load runs before the worker controls it, so the manifest, icons,
+  fonts, and the wasm-bindgen snippet module it draws its first screen with
+  were never kept, and a launch with no network stalled on them.
+  `build-web.sh` stamps those into the worker's list too (`PRECACHE`); every
+  other file is kept as it is used.
+- **A connection attempt gives up after 10 seconds.** A daemon that holds the
+  socket open and never answers the handshake (paused, or behind a dead
+  route) otherwise left the first connection on "Connecting"; it now counts
+  as not answering and the page waits for it (section 3.3).
+- **Only a first connection stops on a refusal.** A refused token or protocol
+  on a launch ends on `Failed`; once the workspace has been shown, a redial
+  keeps trying through any error, as before.
+- **The build stamp is parsed by the embedding crate.** `web_assets` reads
+  `<meta name="cookie-web-build">` from the bundle's `index.html` at compile
+  time, so `ServerHello.web_build` needs no separate file.

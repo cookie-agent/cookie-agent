@@ -83,6 +83,14 @@ pub const fn content_security_policy() -> &'static str {
     POLICY
 }
 
+/// The build stamp of the built-in page (`scripts/build-web.sh` writes it
+/// into `index.html`'s `cookie-web-build` meta tag and `sw.js`'s last
+/// line); `None` for the placeholder or an unstamped bundle.
+#[must_use]
+pub const fn build() -> Option<&'static str> {
+    BUILD
+}
+
 /// Whether the real page was built in, rather than the placeholder.
 #[must_use]
 pub const fn is_built() -> bool {

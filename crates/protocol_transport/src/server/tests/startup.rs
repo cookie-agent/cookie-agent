@@ -39,6 +39,7 @@ impl Starting {
                     store_id: None,
                     share_url: None,
                     default_permission_mode: None,
+                    web_build: None,
                 },
                 guard: None,
             },

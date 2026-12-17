@@ -440,6 +440,14 @@ pub struct ServerHello {
     /// guests.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub store_id: Option<String>,
+    /// The build of the web page the daemon serves (client protocol 4.9.0,
+    /// `docs/site/specs/offline-web-app.md` section 3.2): the stamp
+    /// `scripts/build-web.sh` writes into the page's
+    /// `<meta name="cookie-web-build">`. A page whose own stamp differs is
+    /// an old build kept by its service worker and reloads once. Absent
+    /// when the daemon serves no built page, and from guests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web_build: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]

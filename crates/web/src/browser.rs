@@ -284,8 +284,56 @@ pub fn is_secure_context() -> bool {
     window().is_some_and(|window| window.is_secure_context())
 }
 
-/// Registers the page's service worker, `sw.js` beside it, which caches
-/// nothing (it makes the page installable). Only a secure page can; the
+/// The build this page is: the stamp `scripts/build-web.sh` writes into
+/// its `<meta name="cookie-web-build">`; `None` for an unstamped page.
+pub fn page_build() -> Option<String> {
+    let content = window()?
+        .document()?
+        .query_selector(r#"meta[name="cookie-web-build"]"#)
+        .ok()??
+        .get_attribute("content")?;
+    (!content.is_empty() && content != "source").then_some(content)
+}
+
+/// Reloads the page on its daemon's newer build: asks the service worker
+/// to update, waits until the new worker takes over or two seconds have
+/// passed, and reloads.
+pub async fn update_and_reload() {
+    let Some(window) = window() else {
+        return;
+    };
+    let took_over = std::rc::Rc::new(std::cell::Cell::new(false));
+    let listener = {
+        let took_over = std::rc::Rc::clone(&took_over);
+        Closure::<dyn FnMut()>::new(move || took_over.set(true))
+    };
+    let navigator = window.navigator();
+    if property(&navigator, "serviceWorker").is_some() {
+        let container = navigator.service_worker();
+        let _ = container.add_event_listener_with_callback(
+            "controllerchange",
+            listener.as_ref().unchecked_ref(),
+        );
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Ok(registration) = settle(container.get_registration().into()).await
+                && let Ok(update) = call_method(&registration, "update", &[])
+            {
+                let _ = settle(update).await;
+            }
+        });
+    }
+    for _ in 0..20 {
+        if took_over.get() {
+            break;
+        }
+        gloo_timers::future::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let _ = window.location().reload();
+}
+
+/// Registers the page's service worker, `sw.js` beside it, which keeps the
+/// page's files for opening it offline and makes it installable
+/// (`docs/site/specs/offline-web-app.md`). Only a secure page can; the
 /// browser checks it for a new build on every load, past its HTTP cache.
 pub fn register_service_worker() {
     let Some(window) = window().filter(web_sys::Window::is_secure_context) else {

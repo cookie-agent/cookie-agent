@@ -206,6 +206,7 @@ impl ServerContext {
             guest: None,
             server_time: Some(jiff::Timestamp::now()),
             store_id: about.store_id.clone(),
+            web_build: about.web_build.clone(),
         };
         match &self.guard {
             Some(guard) => guard.hello(answer),
@@ -499,6 +500,12 @@ pub trait ServerProtocol: Send + Sync + 'static {
         None
     }
 
+    /// The build of the web page the daemon serves (client protocol
+    /// 4.9.0); `None` when it serves no built page.
+    fn web_build(&self) -> Option<String> {
+        None
+    }
+
     /// What the handshake says about the daemon.
     fn about(&self) -> About {
         About {
@@ -508,6 +515,7 @@ pub trait ServerProtocol: Send + Sync + 'static {
             share_url: self.share_url(),
             default_permission_mode: self.default_permission_mode(),
             store_id: self.store_id(),
+            web_build: self.web_build(),
         }
     }
 
@@ -1706,6 +1714,8 @@ pub struct About {
     pub default_permission_mode: Option<cookie_agent_protocol::PermissionMode>,
     /// The id the daemon keeps in its data root ([`ServerHello::store_id`]).
     pub store_id: Option<String>,
+    /// The build of the web page it serves, when it serves a built one.
+    pub web_build: Option<String>,
 }
 
 /// [`serve`] for a daemon that may still be starting. Until its server is

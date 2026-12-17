@@ -33,11 +33,14 @@ fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("out dir"));
     let mut table = String::from("&[\n");
     let mut inline_scripts = Vec::new();
+    let mut build = None;
     for (index, (path, source)) in files.iter().enumerate() {
         let bytes = fs::read(source).expect("read a bundle file");
         let content_type = content_type(path);
         if path == "index.html" {
-            inline_scripts = inline_script_hashes(&String::from_utf8_lossy(&bytes));
+            let html = String::from_utf8_lossy(&bytes);
+            inline_scripts = inline_script_hashes(&html);
+            build = build_stamp(&html);
         }
         let gzip = compressible(content_type)
             .then(|| gzip(&bytes))
@@ -62,7 +65,7 @@ fn main() {
     fs::write(
         out.join("assets.rs"),
         format!(
-            "pub(crate) const BUILT: bool = {built};\npub(crate) const ASSETS: &[Asset] = {table};\npub(crate) const POLICY: &str = {policy:?};\n"
+            "pub(crate) const BUILT: bool = {built};\npub(crate) const ASSETS: &[Asset] = {table};\npub(crate) const POLICY: &str = {policy:?};\npub(crate) const BUILD: Option<&str> = {build:?};\n"
         ),
     )
     .expect("write the asset table");
@@ -85,6 +88,19 @@ fn content_security_policy(inline_scripts: &[String]) -> String {
          object-src 'none'; base-uri 'none'; \
          frame-ancestors 'none'; form-action 'none'"
     )
+}
+
+/// The build stamp `scripts/build-web.sh` writes into `index.html`'s
+/// `<meta name="cookie-web-build" content="...">`; `None` for an unstamped
+/// page (`content="source"`) or none.
+fn build_stamp(html: &str) -> Option<String> {
+    let marker = html.find("name=\"cookie-web-build\"")?;
+    let start = html[..marker].rfind("<meta")?;
+    let end = marker + html[marker..].find('>')?;
+    let tag = &html[start..end];
+    let content = &tag[tag.find("content=\"")? + "content=\"".len()..];
+    let stamp = &content[..content.find('"')?];
+    (!stamp.is_empty() && stamp != "source").then(|| stamp.to_owned())
 }
 
 /// The base64 SHA-256 of each inline `<script>` of `html`.

@@ -223,6 +223,7 @@ impl ConnectionGuard for GuestGuard {
         hello.store_id = None;
         hello.share_url = None;
         hello.default_permission_mode = None;
+        hello.web_build = None;
         hello.guest = Some(GuestHello {
             session: self.root(),
             label: self.link.label.clone(),
@@ -467,6 +468,7 @@ pub(super) async fn guest_upgrade(
                         share_url: None,
                         default_permission_mode: None,
                         store_id: None,
+                        web_build: None,
                     },
                     guard: Some(guard),
                 },

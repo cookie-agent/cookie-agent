@@ -86,6 +86,10 @@ impl ServerProtocol for Server {
         self.shared.store_id.get().cloned()
     }
 
+    fn web_build(&self) -> Option<String> {
+        cookie_agent_web_assets::build().map(str::to_owned)
+    }
+
     fn page_ticket(&self) -> Option<String> {
         self.shared
             .page_ticket

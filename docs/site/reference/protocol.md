@@ -1,7 +1,7 @@
 # Protocol Reference
 
 The daemon exposes JSON-RPC 2.0 over a WebSocket at `/ws`. This build speaks
-client protocol `4.8.0`; the [changelog](protocol-changelog.md) lists what
+client protocol `4.9.0`; the [changelog](protocol-changelog.md) lists what
 each version changed. A client and a daemon connect when their majors are
 equal ([Compatibility](compatibility.md#handshakes) states the rules).
 
@@ -11,7 +11,7 @@ A client must call `handshake` before any other method:
 
 ```json
 { "jsonrpc": "2.0", "id": 1, "method": "handshake", "params": {
-    "protocol_version": "4.8.0",
+    "protocol_version": "4.9.0",
     "client": { "kind": "web", "instance_id": "<uuid>" },
     "token": "<the daemon's token>" } }
 ```
@@ -19,7 +19,7 @@ A client must call `handshake` before any other method:
 The reply:
 
 ```json
-{ "protocol_version": "4.8.0", "engine_version": "0.3.0",
+{ "protocol_version": "4.9.0", "engine_version": "0.3.0",
   "origin": "client:web-<id>", "machine": "<opaque>",
   "status": { "phase": "ready" },
   "server_time": "2026-12-14T10:00:00.123Z" }
@@ -60,6 +60,12 @@ The reply:
   A web page keeps it in its `cookie_page_ticket` cookie, on the page's own
   path. It is derived from the daemon token, so rotating the token revokes
   it, and it opens plugin pages only, never `/ws` or `/runtime`.
+- **`web_build`** (since 4.9.0) is the build stamp of the web page the
+  daemon serves, the one in the page's `<meta name="cookie-web-build">`.
+  A web page that finds its own stamp different from its daemon's is an old
+  build kept by its service worker and reloads once
+  ([offline web app](../specs/offline-web-app.md) section 3.2). Absent when
+  the daemon serves no built page, and from guests.
 - **`share_url`** is the base of the daemon's share links,
   its `[public] url`, else its `[server] page_url`, when either is set
   ([Share links](#share-links)).

@@ -6646,6 +6646,107 @@ def suspended_tab(browser):
     print("after the reconnect, the open session shows a new message and its reply")
 
 
+def kept_page(browser):
+    """Waits for the service worker to control the page and to have kept
+    index.html, so a reload with the network gone opens from the cache."""
+    browser.wait("the service worker", lambda: controlled(browser))
+    browser.wait(
+        "the kept page",
+        lambda: browser.script_async(
+            "const done = arguments[arguments.length - 1];"
+            "caches.keys().then((names) => Promise.all(names.map((n) => caches.open(n).then((c) => c.keys()))))"
+            ".then((lists) => done(lists.flat().some((r) => r.url === arguments[0])))",
+            LINK.split("#")[0],
+        ),
+    )
+
+
+def offline_launch():
+    """The app opens with its daemon not answering: a reload opens the page
+    from the service worker's files, which says it is waiting for the
+    daemon instead of ending on an error, and it connects by itself once
+    the daemon answers."""
+    with open(os.path.join(HOME, "daemon.pid")) as file:
+        daemon = int(file.read())
+    browser = Browser()
+    try:
+        browser.go(LINK)
+        browser.wait("the connection", lambda: browser.text("#connected") != "")
+        kept_page(browser)
+        base = LINK.split("#")[0]
+        os.kill(daemon, signal.SIGSTOP)
+        try:
+            # Network first within a second, then the kept page; its files
+            # are the worker's.
+            browser.go(base)
+            browser.wait("the waiting screen", lambda: browser.text("#waiting-for-daemon") != "", timeout=60)
+            assert count(browser, "#change-daemon") == 1 and count(browser, "#retry-now") == 1
+            assert base.replace("http", "ws", 1) + "ws" in browser.text("#waiting-for-daemon")
+            assert count(browser, "#composer") == 0
+            for scheme in ("dark", "light"):
+                browser.cdp("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": scheme}]})
+                time.sleep(0.5)
+                browser.shot("offline-launch-waiting-" + scheme)
+            # Still waiting, not ended on an error.
+            time.sleep(1)
+            assert count(browser, "#waiting-for-daemon") == 1
+        finally:
+            os.kill(daemon, signal.SIGCONT)
+        # Retry now redials at once; otherwise the backoff does.
+        browser.script("const retry = document.querySelector('#retry-now'); if (retry) retry.click()")
+        browser.wait("the connection once the daemon answers", lambda: browser.text("#connected") != "", timeout=90)
+        assert count(browser, "#waiting-for-daemon") == 0
+        print("with the daemon not answering the page opens from its files, waits, and connects once it answers")
+        # Change leaves the wait for the form.
+        os.kill(daemon, signal.SIGSTOP)
+        try:
+            browser.go(base)
+            browser.wait("the waiting screen again", lambda: browser.text("#waiting-for-daemon") != "", timeout=60)
+            browser.click("#change-daemon")
+            browser.wait("the connect form", lambda: count(browser, "#waiting-for-daemon") == 0 and count(browser, "input[type=url]") == 1)
+        finally:
+            os.kill(daemon, signal.SIGCONT)
+        print("Change leaves the wait for the connect form")
+    finally:
+        browser.close()
+
+
+# Makes this page believe it is another build than its daemon's, and counts
+# the documents it loads in this tab.
+STALE_BUILD = """
+sessionStorage.setItem('loads', String(Number(sessionStorage.getItem('loads') || 0) + 1));
+new MutationObserver((records, observer) => {
+  const meta = document.querySelector('meta[name="cookie-web-build"]');
+  if (meta) { meta.setAttribute('content', '0000000000000000'); observer.disconnect(); }
+}).observe(document, {childList: true, subtree: true});
+"""
+
+
+def stale_build():
+    """A page of another build than the daemon that serves it (an old one
+    kept by its worker) reloads once and connects, and does not reload
+    again when it is still another build, since its daemon's bundle may
+    never match."""
+    browser = Browser()
+    try:
+        browser.cdp("Page.addScriptToEvaluateOnNewDocument", {"source": STALE_BUILD})
+        browser.go(LINK)
+        browser.wait("the connection", lambda: browser.text("#connected") != "", timeout=60)
+        # It reloads after asking its worker to update, which takes up to two
+        # seconds; give it time to reload twice if it were going to.
+        browser.wait("the reload", lambda: browser.script("return sessionStorage.getItem('loads')") == "2", timeout=30)
+        browser.wait("the connection after the reload", lambda: browser.text("#connected") != "", timeout=60)
+        time.sleep(6)
+        loads = browser.script("return sessionStorage.getItem('loads')")
+        assert loads == "2", "the page loaded %s times for one pair of builds" % loads
+        remembered = browser.script("return sessionStorage.getItem('cookie.build_reload')")
+        assert remembered and remembered.startswith("0000000000000000>"), remembered
+        assert browser.text("#connected") != ""
+        print("a page of another build than its daemon reloads once, and not in a loop")
+    finally:
+        browser.close()
+
+
 # What the service worker posts when a notification is clicked and a
 # window of the page is open (crates/web/assets/sw.js).
 NOTIFICATION_CLICK = (
@@ -6862,8 +6963,9 @@ def controlled(browser):
 
 def service_worker(browser):
     """The service worker registers on the 127.0.0.1 page (a secure
-    context), takes control of it, and caches nothing; the daemon sends it
-    to be revalidated, under a policy that allows it. Reopening the page
+    context), takes control of it, and keeps the build's files in a cache
+    named by the build; the daemon sends it to be revalidated, under a
+    policy that allows it. Reopening the page
     without the token, as the home screen does, connects with the stored
     one over the WebSocket the worker leaves alone."""
     base = LINK.split("#")[0]
@@ -6871,7 +6973,6 @@ def service_worker(browser):
     scope, script, state = browser.script(REGISTRATION)
     assert scope == base and script == base + "sw.js", (scope, script)
     assert state == "activated", state
-    assert browser.script("return caches.keys()") == [], "the service worker cached something"
     with urllib.request.urlopen(base + "sw.js") as response:
         headers = response.headers
         body = response.read().decode()
@@ -6879,21 +6980,31 @@ def service_worker(browser):
     assert headers["Cache-Control"] == "no-cache", headers["Cache-Control"]
     assert headers["Service-Worker-Allowed"] is None
     assert "worker-src 'self';" in headers["Content-Security-Policy"]
-    assert re.search(r"^// build: [0-9a-f]{16}$", body, re.M), "sw.js carries no build stamp"
-    # A fetch that fails (the daemon restarting) ends as a network error, not
-    # an uncaught rejection in the worker's console.
-    assert "fetch(request).catch(() => Response.error())" in body, "sw.js leaves failed fetches uncaught"
+    build = re.search(r"^// build: ([0-9a-f]{16})$", body, re.M)
+    assert build, "sw.js carries no build stamp"
+    build = build.group(1)
+    # Install kept index.html and the build's hashed files in the build's
+    # cache, and nothing of another build.
+    assert browser.script("return caches.keys()") == ["cookie-app-" + build]
+    kept = browser.script_async(
+        "const done = arguments[arguments.length - 1];"
+        "caches.open(arguments[0]).then((c) => c.keys()).then((keys) => done(keys.map((r) => r.url)))",
+        "cookie-app-" + build,
+    )
+    assert base in kept, kept
+    assert any(re.search(r"-[0-9a-f]{16}[._]", url) and url.endswith(".wasm") for url in kept), kept
     browser.go(base)
     browser.wait("the connection from the start URL", lambda: browser.text("#connected") != "")
     assert controlled(browser), "the reloaded page is not the service worker's"
-    assert browser.script("return caches.keys()") == []
-    print("the service worker controls the page, caches nothing, and the page connects under it")
+    assert browser.script("return caches.keys()") == ["cookie-app-" + build]
+    print("the service worker controls the page, keeps the build's files, and the page connects under it")
 
 
 def daemon_change():
-    """The worker is network-only: with the other daemon's page under
-    its control, the daemon stops and a reload fails, then a different
-    build on the same port shows on the next reload."""
+    """With the other daemon's page under the worker's control, the daemon
+    stops and a reload opens the page from the worker's files; then a
+    different build on the same port shows on the next reload, as the
+    worker asks the network first."""
     browser = Browser()
     try:
         changed_daemon(browser)
@@ -6914,12 +7025,9 @@ def changed_daemon(browser):
             if probe.connect_ex(("127.0.0.1", int(OTHER_PORT))) != 0:
                 break
         time.sleep(0.1)
-    try:
-        browser.go(base)
-        loaded = browser.script("return document.querySelector('link[rel=manifest]') !== null")
-    except RuntimeError:
-        loaded = False
-    assert not loaded, "the page loaded with its daemon gone: something cached it"
+    browser.go(base)
+    loaded = browser.script("return document.querySelector('link[rel=manifest]') !== null")
+    assert loaded, "the page did not open from the worker's files with its daemon gone"
     build = tempfile.mkdtemp()
     with open(os.path.join(build, "index.html"), "w") as file:
         file.write("<!doctype html><title>cookie</title><p id=build>a new build</p>")
@@ -6934,7 +7042,7 @@ def changed_daemon(browser):
     finally:
         server.shutdown()
         server.server_close()
-    print("a reload after the daemon changed shows the new build at once")
+    print("a reload with the daemon gone opens the kept page, and one after it changed shows the new build at once")
 
 
 def daemon_starting(browser):
@@ -9808,6 +9916,9 @@ SCENARIOS = [
     # It pauses its daemon.
     ("notification_open", notification_open, "chat", []),
     ("reconnects", reconnects, "chat", []),
+    # They pause the daemon.
+    ("offline_launch", offline_launch, "chat", []),
+    ("stale_build", stale_build, "chat", []),
     ("foreign_session", foreign_session, "chat", []),
     ("desktop_layout", desktop_layout, "chat", ["basics"]),
     ("runtime_cards", runtime_cards, "chat", []),

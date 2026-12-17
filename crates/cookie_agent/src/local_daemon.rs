@@ -274,6 +274,7 @@ mod tests {
             guest: None,
             server_time: None,
             store_id: None,
+            web_build: None,
         }
     }
 

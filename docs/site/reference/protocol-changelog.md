@@ -5,6 +5,13 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md)).
 
+## 4.9.0
+
+- `ServerHello` adds `web_build`: the build stamp of the web page the daemon
+  serves, absent when it serves none and from guests. A page compares it
+  with its own stamp and reloads once when they differ
+  ([offline web app](../specs/offline-web-app.md) section 3.2).
+
 ## 4.8.0
 
 - `ServerHello` adds `store_id`, a random id the daemon keeps in its data

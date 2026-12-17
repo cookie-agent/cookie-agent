@@ -474,7 +474,9 @@ where each feature lands.
     of `./` (relative, so the page installs from any path), `display:
     standalone`, background and theme colours, the icons above, and a
     narrow and a wide screenshot for Chromium's richer install dialog.
-  - **Service worker, network-only.** `sw.js` beside `index.html`, so its
+  - **Service worker, network-only (changed since: it now keeps the
+    page's files, [offline web app](offline-web-app.md) section 3.1).**
+    `sw.js` beside `index.html`, so its
     scope is the page's directory without `Service-Worker-Allowed`. It
     caches nothing: no Cache Storage, and its fetch handler passes the
     page's own `GET` requests to the network (`respondWith(fetch(request))`)

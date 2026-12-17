@@ -193,9 +193,88 @@ pub fn refused_before_handshake_hint() -> String {
         .to_owned()
 }
 
+/// Whether a connection that could not be made is worth waiting out: the
+/// socket did not open or the daemon did not answer its handshake, so the
+/// daemon may simply be down or the network away. A refused token or a
+/// daemon that refuses the protocol answers, and waiting would not change
+/// it (`docs/site/specs/offline-web-app.md` section 3.3).
+pub fn waits_for_daemon(error: &cookie_agent_protocol_transport::ClientError) -> bool {
+    use cookie_agent_protocol_transport::ClientError;
+    matches!(
+        error,
+        ClientError::ConnectionRefusedBeforeHandshake { .. }
+            | ClientError::Closed
+            | ClientError::Transport(_)
+    )
+}
+
+/// The `sessionStorage` key of the pair of builds the page last reloaded
+/// for, so a daemon whose bundle never matches cannot loop the page.
+pub const BUILD_RELOAD_KEY: &str = "cookie.build_reload";
+
+/// The pair to remember, `page>daemon`, when the page must reload because
+/// it runs another build than the daemon that serves it
+/// (`docs/site/specs/offline-web-app.md` section 3.2); `None` when the
+/// builds match, either is unknown, or the page already reloaded for this
+/// very pair (`reloaded_for`).
+pub fn build_mismatch(
+    page: Option<&str>,
+    daemon: Option<&str>,
+    reloaded_for: Option<&str>,
+) -> Option<String> {
+    let (page, daemon) = (
+        page.filter(|b| !b.is_empty())?,
+        daemon.filter(|b| !b.is_empty())?,
+    );
+    if page == daemon {
+        return None;
+    }
+    let pair = format!("{page}>{daemon}");
+    (reloaded_for != Some(pair.as_str())).then_some(pair)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cookie_agent_protocol_transport::ClientError;
+
+    #[test]
+    fn a_daemon_that_does_not_answer_is_waited_for_and_one_that_refuses_is_not() {
+        for error in [
+            ClientError::ConnectionRefusedBeforeHandshake {
+                code: 1006,
+                reason: String::new(),
+            },
+            ClientError::Closed,
+            ClientError::Transport("the daemon did not answer".into()),
+        ] {
+            assert!(waits_for_daemon(&error), "{error}");
+        }
+        for error in [
+            ClientError::WebSocket("bad url".into()),
+            ClientError::UnknownOutcome {
+                method: "handshake".into(),
+                outcome: "x".into(),
+            },
+        ] {
+            assert!(!waits_for_daemon(&error), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_page_reloads_once_for_a_pair_of_builds_that_differ() {
+        // Matching, or unknown on either side: nothing to do.
+        assert_eq!(build_mismatch(Some("a"), Some("a"), None), None);
+        assert_eq!(build_mismatch(None, Some("b"), None), None);
+        assert_eq!(build_mismatch(Some("a"), None, None), None);
+        assert_eq!(build_mismatch(Some("a"), Some(""), None), None);
+        // A difference reloads once...
+        let pair = build_mismatch(Some("a"), Some("b"), None).expect("a reload");
+        // ...and not again for the same pair, however often it connects.
+        assert_eq!(build_mismatch(Some("a"), Some("b"), Some(&pair)), None);
+        // A daemon that moves on to a third build is another pair.
+        assert!(build_mismatch(Some("a"), Some("c"), Some(&pair)).is_some());
+    }
 
     #[test]
     fn a_stored_sidebar_width_stays_in_its_range() {

@@ -548,6 +548,11 @@ The section 9 note in the web client spec and the
 `the_service_worker_is_network_only` test are updated: the worker still
 caches nothing.
 
+*Changed since:* the worker now keeps the page's files so the app opens
+offline, and leaves a `/push-events/` route to the browser
+([offline web app](offline-web-app.md) sections 3.1 and 5); the test is
+`the_service_worker_keeps_the_pages_files`.
+
 ### 9.3 Opening a session from a link
 
 The page reads `#session=<id>` at launch, beside `#token=`, removes it from

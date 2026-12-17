@@ -12,8 +12,9 @@ use leptos::{prelude::*, task::spawn_local};
 use crate::{
     browser,
     connect::{
-        DAEMON_URL_KEY, Launch, THEME_KEY, connects_by_itself, daemon_url_for_page, launch,
-        refused_before_handshake_hint, token_from_input, token_key,
+        BUILD_RELOAD_KEY, DAEMON_URL_KEY, Launch, THEME_KEY, build_mismatch, connects_by_itself,
+        daemon_url_for_page, launch, refused_before_handshake_hint, token_from_input, token_key,
+        waits_for_daemon,
     },
     connection,
     icons::{self, Glyph},
@@ -49,6 +50,10 @@ const REDIAL_WAKE_CHECK: std::time::Duration = std::time::Duration::from_millis(
 /// How often the page checks whether the user went idle, which ends what
 /// it told the daemon it shows.
 const PRESENCE_CHECK: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// How long a connection attempt waits for the daemon's handshake before it
+/// counts as unreachable.
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Where the page's connection stands.
 #[derive(Clone, Debug, PartialEq)]
@@ -282,16 +287,36 @@ impl Connection {
             }
             match opened {
                 Ok((client, hello)) => {
-                    if !self.is_guest {
-                        browser::store(DAEMON_URL_KEY, &url);
-                        browser::store(&token_key(&url), &token);
-                    }
+                    self.remember(&url, &token);
                     self.adopt(generation, &url, client, &hello);
                 }
                 Err(_) if self.is_guest => self.guest_gone.set(true),
+                // A daemon that does not answer may be down or the network
+                // away: wait for it with the shared backoff, as a dropped
+                // connection does. Retry, the network coming back, and the
+                // tab showing again redial at once.
+                Err(error) if waits_for_daemon(&error) => {
+                    self.reconnect(generation, crate::errors::describe(&error), false);
+                }
                 Err(error) => self.phase.set(failure(&error)),
             }
         });
+    }
+
+    /// Keeps the URL and token of a connection that answered.
+    fn remember(self, url: &str, token: &str) {
+        if !self.is_guest {
+            browser::store(DAEMON_URL_KEY, url);
+            browser::store(&token_key(url), token);
+        }
+    }
+
+    /// Stops waiting for the daemon and shows the connect form, with the
+    /// URL and token as they were.
+    pub(crate) fn change_daemon(self) {
+        self.next_generation();
+        self.drop_client();
+        self.phase.set(Phase::Idle);
     }
 
     /// Connects and handshakes, then waits for a daemon that is still
@@ -305,7 +330,22 @@ impl Connection {
         // The daemon's clock against the browser's, read across the
         // handshake (docs/site/specs/server-clock.md).
         let sent = browser::now_ms();
-        let (client, hello) = connection::open(url, token, self.identity.get_value()).await?;
+        let (client, hello) = {
+            use futures_util::future::{Either, select};
+            let open = std::pin::pin!(connection::open(url, token, self.identity.get_value()));
+            let timeout = gloo_timers::future::sleep(CONNECT_TIMEOUT);
+            match select(open, timeout).await {
+                Either::Left((opened, _)) => opened?,
+                // A daemon that holds the socket and never answers (paused,
+                // or behind a dead route) would otherwise leave the page
+                // on "Connecting" until the browser gives up.
+                Either::Right(_) => {
+                    return Err(ClientError::Transport(
+                        "the daemon did not answer in time".into(),
+                    ));
+                }
+            }
+        };
         crate::clock::set_offset(
             hello
                 .server_time
@@ -336,6 +376,20 @@ impl Connection {
         let serves_page = crate::browser::page_origin()
             .is_some_and(|origin| cookie_agent_client_state::plugins::serves_page(url, &origin));
         self.workspace.plugin_pages_here.set(serves_page);
+        // The daemon that serves this page also knows its build: a page
+        // from a worker's cache that is another build reloads once
+        // (docs/site/specs/offline-web-app.md section 3.2).
+        if serves_page
+            && hello.guest.is_none()
+            && let Some(pair) = build_mismatch(
+                browser::page_build().as_deref(),
+                hello.web_build.as_deref(),
+                browser::load_tab(BUILD_RELOAD_KEY).as_deref(),
+            )
+        {
+            browser::store_tab(BUILD_RELOAD_KEY, &pair);
+            spawn_local(browser::update_and_reload());
+        }
         self.workspace.guest.set(hello.guest.clone());
         if let Some(ticket) = hello.page_ticket.as_deref().filter(|_| serves_page) {
             crate::browser::set_page_ticket(ticket);
@@ -485,6 +539,7 @@ impl Connection {
                 });
                 match self.open_ready(generation, &url, &token).await {
                     Ok((client, hello)) if self.is_current(generation) => {
+                        self.remember(&url, &token);
                         self.adopt(generation, &url, client, &hello);
                         return;
                     }
@@ -502,6 +557,13 @@ impl Connection {
                         // is redialed.
                         if self.is_guest && browser::page_is_gone().await {
                             self.guest_gone.set(true);
+                            return;
+                        }
+                        // A first connection that is refused (a token or
+                        // protocol the daemon will not take) ends there:
+                        // waiting would not change it.
+                        if !self.attached.get_untracked() && !waits_for_daemon(&error) {
+                            self.phase.set(failure(&error));
                             return;
                         }
                         self.phase.set(Phase::Reconnecting {
@@ -740,7 +802,17 @@ pub fn App() -> impl IntoView {
                     return view! {
                         <Header connection=connection theme=theme />
                         <main class="flex flex-1 items-start justify-center overflow-y-auto px-4 py-10">
-                            {move || view! { <ConnectScreen connection=connection phase=connection.phase.get() /> }}
+                            {move || match connection.phase.get() {
+                                // A first connection the daemon did not
+                                // answer waits for it, instead of ending on
+                                // an error.
+                                Phase::Reconnecting { reason } => {
+                                    view! { <WaitingScreen connection=connection reason=reason /> }.into_any()
+                                }
+                                phase => {
+                                    view! { <ConnectScreen connection=connection phase=phase /> }.into_any()
+                                }
+                            }}
                         </main>
                     }
                         .into_any();
@@ -1329,18 +1401,103 @@ pub(crate) fn about_section(connection: Connection) -> impl IntoView {
     }
 }
 
+/// The connect screen while the page waits for a daemon its first
+/// connection could not reach (spec 3.3): the daemon's URL, when the next
+/// try goes, **Retry now**, and **Change** to the connect form.
+#[component]
+fn WaitingScreen(connection: Connection, reason: String) -> impl IntoView {
+    let now = RwSignal::new(browser::now_ms());
+    let ticker = set_interval_with_handle(
+        move || now.set(browser::now_ms()),
+        std::time::Duration::from_millis(500),
+    )
+    .ok();
+    on_cleanup(move || {
+        if let Some(ticker) = ticker {
+            ticker.clear();
+        }
+    });
+    let status = move || {
+        if let Some(status) = connection.daemon.get().filter(daemon_status::is_starting) {
+            return daemon_status::starting_text(&status);
+        }
+        let redial = connection.redial.get();
+        match redial.at {
+            Some(at) => {
+                let seconds = ((at - now.get()) / 1000.0).ceil();
+                if seconds >= 1.0 {
+                    format!("Trying again in {seconds:.0} s…")
+                } else {
+                    "Trying again…".to_owned()
+                }
+            }
+            None if redial.attempt > 1 => format!("Trying to connect… attempt {}", redial.attempt),
+            None => "Trying to connect…".to_owned(),
+        }
+    };
+    view! {
+        <div class="flex w-full max-w-xl flex-col gap-3">
+            <div
+                id="waiting-for-daemon"
+                role="status"
+                class="flex flex-col gap-4 rounded-xl p-6 bg-raised shadow-[0_0_0_1px_var(--color-line),0_1px_2px_rgb(0_0_0/0.03)]"
+            >
+                <div class="flex items-center gap-3">
+                    <img src="icons/icon.svg" alt="" class="h-10 w-10 shrink-0" />
+                    <div class="min-w-0">
+                        <h1 class="text-xl font-bold">"Waiting for the daemon"</h1>
+                        <p class="truncate font-mono text-sm text-muted" title=move || connection.url.get()>
+                            {move || connection.url.get()}
+                        </p>
+                    </div>
+                </div>
+                <p class="flex items-center gap-2 text-sm">
+                    <Glyph icon=icondata::LuRefreshCw class="shrink-0 animate-spin text-accent" />
+                    <span id="waiting-status">{status}</span>
+                </p>
+                <p class="text-sm text-muted break-words">
+                    "It did not answer: " {reason} ". The page connects by itself once it does."
+                </p>
+                <StartingProgress connection=connection />
+                <div class="flex flex-wrap gap-3">
+                    <button
+                        type="button"
+                        id="retry-now"
+                        class="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-accent px-4 font-bold text-on-accent hover:bg-accent active:bg-accent-press"
+                        on:click=move |_| connection.retry_now()
+                    >
+                        <Glyph icon=icondata::LuRefreshCw />
+                        "Retry now"
+                    </button>
+                    <button
+                        type="button"
+                        id="change-daemon"
+                        class="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 hover:bg-sunken active:bg-press bg-raised shadow-[0_0_0_1px_var(--color-line-2)]"
+                        on:click=move |_| connection.change_daemon()
+                    >
+                        <Glyph icon=icondata::LuPencil />
+                        "Change"
+                    </button>
+                </div>
+            </div>
+            <footer class="flex flex-col items-center gap-2 px-2 text-center">
+                <div class="flex w-full flex-wrap justify-center gap-2 text-left">
+                    <InstallAction />
+                </div>
+            </footer>
+        </div>
+    }
+}
+
 const FIELD: &str = "min-h-11 rounded-lg bg-surface px-3 py-2 font-mono text-fg hover:shadow-[inset_0_0_0_1px_var(--color-faint)] focus:shadow-[inset_0_0_0_1px_var(--color-accent),0_0_0_3px_var(--color-accent-soft)] focus:outline-none shadow-[inset_0_0_0_1px_var(--color-line-2)]";
 
 #[component]
 fn ConnectScreen(connection: Connection, phase: Phase) -> impl IntoView {
     // The daemon's status comes after the screen shows, so it is read
     // where it is drawn, not once here.
-    let busy = matches!(phase, Phase::Connecting | Phase::Reconnecting { .. });
+    let busy = matches!(phase, Phase::Connecting);
     let notice = match phase {
         Phase::Failed { message, hint } => Some((message, hint)),
-        Phase::Reconnecting { reason } => {
-            Some((format!("Connection lost ({reason}); reconnecting…"), None))
-        }
         _ => None,
     };
     view! {

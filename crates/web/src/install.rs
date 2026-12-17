@@ -274,22 +274,51 @@ mod tests {
         }
     }
 
-    /// The service worker caches nothing, takes over at once, keeps off the
-    /// daemon's WebSocket endpoints, shows every push, opens a clicked
-    /// notification's session, and carries the line the build stamps;
-    /// `index.html` copies it under its own name and names the manifest,
-    /// iOS's tags, and the early keeper of Chromium's install prompt.
+    /// The service worker keeps the build's files for opening the page
+    /// offline (offline web app spec, section 3.1): hashed files cache
+    /// first, `index.html` and the other files network first within a
+    /// second then from the cache, install keeps the files the build names,
+    /// activating deletes the other builds' caches, and the daemon's own
+    /// endpoints are left alone.
     #[test]
-    fn the_service_worker_is_network_only() {
+    fn the_service_worker_keeps_the_pages_files() {
         let worker = String::from_utf8(asset("assets/sw.js")).unwrap();
         assert!(worker.contains("self.skipWaiting()"));
         assert!(worker.contains("self.clients.claim()"));
         assert!(worker.contains(r#"addEventListener("fetch""#));
-        // A failed fetch becomes the network error, not an uncaught rejection.
-        assert!(worker.contains("event.respondWith(fetch(request).catch(() => Response.error()))"));
+        // One cache per build, named by the stamp.
+        assert!(worker.contains(r#"const BUILD = "source";"#));
+        assert!(worker.contains(r#"const CACHE = CACHE_PREFIX + BUILD;"#));
+        // Hashed files never change: cache first, kept on a miss.
+        assert!(worker.contains(r"/-[0-9a-f]{16}[._][^/]*$/"));
+        assert!(worker.contains("event.respondWith(cacheFirst(request)"));
+        assert!(worker.contains("keep(request.url, await fetch(request))"));
+        // The page's navigations and every other file: the network gets a
+        // second, then the kept copy; a failure is the network error.
+        assert!(worker.contains("const NETWORK_FIRST_MS = 1000;"));
+        assert!(worker.contains("event.respondWith(networkFirst(request, pageKey()))"));
+        assert!(worker.contains("event.respondWith(networkFirst(request, request.url))"));
+        // Only the bundle's own files and the page are kept: the daemon's
+        // other pages on this origin (`/f/`, `/p/`, `/m/`) never are.
+        assert!(worker.contains("const OWN = new Set(PRECACHE);"));
+        assert!(worker.contains(r#"if (path === "" || path === "index.html")"#));
+        assert!(!worker.contains(r#"request.mode === "navigate""#));
+        assert!(worker.contains("Promise.race([network, timeout])"));
+        assert!(worker.contains("return Response.error();"));
+        // Install keeps `index.html` and the hashed files the build names;
+        // activating drops the other builds' caches.
+        assert!(worker.contains("const PRECACHE = [];"));
+        assert!(worker.contains("event.waitUntil(precache()"));
+        assert!(worker.contains("caches.delete(name)"));
+        assert!(worker.contains("name.startsWith(CACHE_PREFIX) && name !== CACHE"));
+        // The daemon's endpoints, plugin pages, share links, and the push
+        // fetch route are the browser's own.
         assert!(worker.contains(r"/\/(ws|runtime)$/"));
-        // No Cache Storage: it caches nothing.
-        assert!(!worker.contains("caches."));
+        assert!(worker.contains(r"/\/plugins\//"));
+        assert!(worker.contains(r"/\/s\//"));
+        assert!(worker.contains(r"/\/push-events\//"));
+        assert!(worker.contains(r#"if (request.method !== "GET") return;"#));
+        assert!(worker.contains("if (url.origin !== self.location.origin) return;"));
         // Every push shows a notification, whatever its payload: Safari
         // revokes a subscription whose pushes show none (push
         // notifications spec section 9.2).
@@ -304,6 +333,13 @@ mod tests {
         assert!(worker.contains(r#"open.postMessage({ type: "open-session", session })"#));
         assert!(worker.contains(r#"url.hash = "session=" + session"#));
         assert_eq!(worker.lines().last(), Some("// build: source"));
+    }
+
+    /// `index.html` copies the worker under its own name, names the
+    /// manifest, iOS's tags, the build stamp the page compares with its
+    /// daemon's, and the early keeper of Chromium's install prompt.
+    #[test]
+    fn the_page_names_its_worker_manifest_and_build() {
         let index = String::from_utf8(asset("index.html")).unwrap();
         for needle in [
             r#"<link data-trunk rel="copy-file" href="assets/sw.js" />"#,
@@ -311,6 +347,7 @@ mod tests {
             r#"<link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />"#,
             r#"<meta name="apple-mobile-web-app-capable" content="yes" />"#,
             r#"<meta name="apple-mobile-web-app-title" content="Cookie Agent" />"#,
+            r#"<meta name="cookie-web-build" content="source" />"#,
             r#"addEventListener("beforeinstallprompt""#,
             "event.preventDefault()",
         ] {

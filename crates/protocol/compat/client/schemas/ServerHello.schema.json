@@ -344,6 +344,13 @@
         "string",
         "null"
       ]
+    },
+    "web_build": {
+      "description": "The build of the web page the daemon serves (client protocol 4.9.0,\n`docs/site/specs/offline-web-app.md` section 3.2): the stamp\n`scripts/build-web.sh` writes into the page's\n`<meta name=\"cookie-web-build\">`. A page whose own stamp differs is\nan old build kept by its service worker and reloads once. Absent\nwhen the daemon serves no built page, and from guests.",
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "required": [

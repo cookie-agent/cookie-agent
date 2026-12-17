@@ -713,6 +713,7 @@ async fn websocket_upgrade(
                         share_url,
                         default_permission_mode,
                         store_id: shared.store_id.get().cloned(),
+                        web_build: cookie_agent_web_assets::build().map(str::to_owned),
                     },
                     guard: None,
                 },
@@ -1426,8 +1427,9 @@ mod authentication_tests {
 
     /// The built page's service worker and manifest, for installing it:
     /// the worker beside `index.html` under its own name, revalidated on
-    /// every load like it, needing no wider scope, and caching nothing;
-    /// the manifest with what Chromium's install criteria ask for.
+    /// every load like it, needing no wider scope, and keeping the build's
+    /// files for opening the page offline; the manifest with what
+    /// Chromium's install criteria ask for.
     async fn the_page_installs_as_an_app(daemon: &Daemon) {
         let (status, headers, body) = http(daemon, "GET", "/sw.js", &[]).await;
         assert_eq!(status, 200);
@@ -1443,16 +1445,53 @@ mod authentication_tests {
         assert!(worker.contains("self.skipWaiting()"), "{worker}");
         assert!(worker.contains("self.clients.claim()"), "{worker}");
         assert!(
-            !worker.contains("caches."),
-            "the service worker caches nothing"
+            worker.contains("caches.open("),
+            "the service worker keeps the page's files"
         );
+        let build = worker
+            .lines()
+            .last()
+            .and_then(|line| line.strip_prefix("// build: "))
+            .filter(|build| build.len() == 16 && *build != "source")
+            .expect("scripts/build-web.sh stamps the build");
         assert!(
-            worker.lines().last().is_some_and(|line| {
-                line.strip_prefix("// build: ")
-                    .is_some_and(|build| build.len() == 16 && build != "source")
-            }),
-            "scripts/build-web.sh stamps the build"
+            worker.contains(&format!("const BUILD = \"{build}\";")),
+            "the build is stamped where the worker names its cache"
         );
+        // It keeps the build's hashed files on install.
+        let precache = worker
+            .lines()
+            .find_map(|line| line.strip_prefix("const PRECACHE = "))
+            .and_then(|line| line.strip_suffix(';'))
+            .expect("a list of files to keep");
+        let precache: Vec<String> = serde_json::from_str(precache).expect("a JSON list");
+        assert!(
+            precache
+                .iter()
+                .any(|path| cookie_agent_web_assets::get(path).is_some_and(|asset| asset.immutable)),
+            "the hashed files are kept"
+        );
+        for path in &precache {
+            assert!(
+                cookie_agent_web_assets::get(path).is_some(),
+                "{path} is a file of the page"
+            );
+        }
+        // The page carries the same stamp, and the hello names it.
+        assert_eq!(cookie_agent_web_assets::build(), Some(build));
+        let (_, _, index) = http(daemon, "GET", "/", &[]).await;
+        assert!(
+            String::from_utf8(index)
+                .expect("HTML")
+                .contains(&format!("name=\"cookie-web-build\" content=\"{build}\"")),
+            "index.html carries the build"
+        );
+        let mut socket = daemon
+            .connect("/ws", Some(daemon.token.as_str()), None)
+            .await
+            .expect("upgrade");
+        let reply = call(&mut socket, 1, "handshake", hello(None)).await;
+        assert_eq!(reply["result"]["web_build"], build, "{reply}");
         let (status, headers, body) = http(daemon, "GET", "/manifest.webmanifest", &[]).await;
         assert_eq!(status, 200);
         assert_eq!(headers["content-type"], "application/manifest+json");

@@ -10,10 +10,13 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Cookie Agent" />
     <title>Cookie Agent</title>
+    <!-- The build of this page, stamped by scripts/build-web.sh: the page
+         compares it with its daemon's (offline web app spec, section 3.2). -->
+    <meta name="cookie-web-build" content="source" />
     <!-- Installing as an app: the manifest names its icons and screenshots
          by path, and the service worker must keep its name, so they are
-         copied as they are. The service worker caches nothing (web client
-         spec, section 9). -->
+         copied as they are. The service worker keeps the page's files for
+         opening it offline (offline web app spec, section 3.1). -->
     <link data-trunk rel="copy-file" href="assets/manifest.webmanifest" />
     <link data-trunk rel="copy-file" href="assets/sw.js" />
     <link data-trunk rel="copy-file" href="assets/viewer.html" />

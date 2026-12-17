@@ -68,16 +68,41 @@ cp -R crates/web/dist/. "$bundle/"
 cp LICENSE "$bundle/LICENSE.txt"
 cp THIRD-PARTY-NOTICES.txt "$bundle/THIRD-PARTY-NOTICES.txt"
 rm -rf "$bundle/.stage"
-# Stamp the service worker with the build: index.html names the build's
-# hashed files, so a new build changes sw.js too and browsers replace the
-# installed one. The same build gets the same stamp.
+# Stamp the build. index.html names the build's hashed files, so a new build
+# changes it, and its hash (taken before the stamp goes in) is the build. It
+# goes into index.html's <meta name="cookie-web-build">, which the page and
+# the daemon compare, and into sw.js: the build, the hashed files the worker
+# keeps on install, and the build again on its last line, so a new build
+# changes sw.js too and browsers replace the installed one. The same build
+# gets the same stamp.
 build="$({ sha256sum 2>/dev/null || shasum -a 256; } <"$bundle/index.html" | cut -c1-16)"
-sed "s|^// build: source\$|// build: $build|" "$bundle/sw.js" >"$bundle/sw.js.stamped"
+sed -E "s|(<meta name=\"cookie-web-build\" content=\")source(\")|\1$build\2|" \
+    "$bundle/index.html" >"$bundle/index.html.stamped"
+mv "$bundle/index.html.stamped" "$bundle/index.html"
+grep -q "<meta name=\"cookie-web-build\" content=\"$build\"" "$bundle/index.html" || {
+    echo "could not stamp $bundle/index.html with the build" >&2
+    exit 1
+}
+# The files the worker keeps on install, as JSON: those whose names carry a
+# content hash (`name-<16 hex>.ext`), and the manifest, icons, fonts, and wasm-bindgen snippets the
+# page draws its first screen with. The page's first load runs before the
+# worker controls it, so nothing else would have kept them, and a launch with
+# no network would stall on them.
+precache="$(cd "$bundle" && find . -type f -print | sed 's|^\./||' |
+    grep -E -- '-[0-9a-f]{16}[._][^/]*$|^manifest\.webmanifest$|^icons/|^snippets/|^fonts/.*\.woff2$' | sort |
+    sed 's|.*|"&"|' | paste -sd, - )"
+sed -e "s|^const BUILD = \"source\";\$|const BUILD = \"$build\";|" \
+    -e "s|^const PRECACHE = \[\];\$|const PRECACHE = [$precache];|" \
+    -e "s|^// build: source\$|// build: $build|" "$bundle/sw.js" >"$bundle/sw.js.stamped"
 mv "$bundle/sw.js.stamped" "$bundle/sw.js"
-grep -q "^// build: $build\$" "$bundle/sw.js" || {
+grep -q "^// build: $build\$" "$bundle/sw.js" && grep -q "^const BUILD = \"$build\";\$" "$bundle/sw.js" || {
     echo "could not stamp $bundle/sw.js with the build" >&2
     exit 1
 }
+if [[ -z "$precache" ]]; then
+    echo "found no hashed files to keep in $bundle" >&2
+    exit 1
+fi
 
 echo "web bundle in $bundle:"
 total=0

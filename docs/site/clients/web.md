@@ -72,6 +72,12 @@ and **Forget this daemon**.
   redials at once, and so does the page when the network comes back or the
   tab shows again. Once reconnected, the open session is read first, and
   its title bar says **Syncing…** until it has caught up.
+- **A daemon that does not answer at launch.** The page opens anyway, from
+  its kept files, and waits for the daemon like a dropped connection does:
+  the same backoff, **Retry now**, and redialing at once when the network
+  comes back or the tab shows again. A refused token or a daemon that
+  refuses the protocol still ends on the connect screen's error, since
+  waiting would not change it.
 - **Times.** The page shows every time by the daemon's clock, so a browser
   whose clock is off does not write "in 3 minutes" or "-2m".
 
@@ -1119,9 +1125,16 @@ The page works from 360 px wide, in portrait and landscape.
 ## Installing as an app
 
 The page installs to a phone's home screen, or as a desktop app, and then
-opens in its own window without the browser's address bar. It still works
-only while it reaches the daemon: it stores nothing for offline use, so it
-always matches the daemon's own build.
+opens in its own window without the browser's address bar. It keeps its own
+files on the device, so it opens without a network, or while the daemon does
+not answer, and connects by itself once the daemon is back. Sessions still
+come from the daemon, so with no connection there is nothing to read yet:
+the page says it is waiting for the daemon, with **Retry now** and
+**Change** (to enter another URL or token).
+
+With a network, the page always matches the daemon's own build: a page
+opened from its kept files that finds the daemon on another build updates
+itself and reloads once.
 
 **It needs HTTPS.** A browser installs only a page from a secure origin:
 HTTPS, or `localhost` and `127.0.0.1` on the daemon's own machine. A page
@@ -1156,8 +1169,9 @@ Where the browser can install the page, the page offers it:
 
 The app opens at the page's own address and connects with the token the
 browser stored. Uninstall it as you would any web app. The browser keeps
-the token and the page's settings in site storage afterwards: **Forget this
-daemon** deletes the token, and clearing the site's data removes the rest.
+the token, the page's settings, and the page's files in site storage
+afterwards: **Forget this daemon** deletes the token, and clearing the
+site's data removes the rest.
 
 ## Notifications
 
