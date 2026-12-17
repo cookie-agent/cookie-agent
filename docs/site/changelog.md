@@ -15,6 +15,9 @@ next version so far.
   the session is idle is now labelled as from that subagent, and the label
   opens it, instead of "from parent agent" with the session's own id (client
   protocol 4.10.0, plugin protocol 4.3.0, [protocol changelog](reference/protocol-changelog.md)).
+- A report from an ACP agent's background subagent that arrives while the
+  session is idle now shows as a message row from that subagent, as it does
+  during a turn, instead of a bubble ([Web client](clients/web.md)).
 - A model you pick for a session now runs first and keeps the rest of its agent's [fallback chain](extend/agents.md) behind it, in order, instead of dropping the models listed before it.
 - The client protocol (4.8.0) can resume a session from a cursor or else
   read its newest window, and the daemon tells clients an id of its data root:

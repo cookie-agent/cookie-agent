@@ -88,14 +88,17 @@ pub fn producer_bubble(
             })
         }
         ProducerOwner::AcpAgent { sender, .. } => {
+            // A subagent's report, or the message of a session that has no
+            // parent to have sent it, is a block, as in a turn.
+            if sender.is_some() || parent.is_none() {
+                return None;
+            }
             let label = description.and_then(source_label).or_else(|| {
                 (description == Some(cookie_agent_protocol::LEGACY_ACP_TASK_DESCRIPTION))
                     .then(|| "from parent agent".to_owned())
             })?;
             Some(MessageBubble {
-                // One of the agent's own subagents that sent it, else the
-                // parent.
-                sender: sender.or(parent),
+                sender: parent,
                 label,
             })
         }
@@ -208,6 +211,22 @@ pub fn received_message(
             return Some(subagent_report(Some(*session_id), body));
         }
         ProducerOwner::Delegation { .. } => return Some(subagent_report(None, body)),
+        // An idle ACP session's message from one of the agent's own
+        // subagents (`sender`), or from a session it cannot name when it has
+        // no parent to have sent it. The parent's is a bubble.
+        ProducerOwner::AcpAgent { sender, .. } => {
+            if sender.is_none() && parent.is_some() {
+                return None;
+            }
+            let label = description.and_then(source_label)?;
+            return Some(MessageBlock {
+                sent: false,
+                peer: *sender,
+                handle: None,
+                label,
+                text: agent_message_body(body).to_owned(),
+            });
+        }
         _ => return None,
     };
     if parent == Some(*session_id) {
@@ -1681,18 +1700,25 @@ mod tests {
             agent: agent.clone(),
             sender: Some(child),
         };
-        let bubble = producer_bubble(&from_child, Some("Message from subagent reviewer"), None)
-            .expect("a bubble");
-        assert_eq!(bubble.sender, Some(child));
-        assert!(bubble.label.starts_with("from subagent"));
-        // Even in a session that has a parent.
-        let bubble = producer_bubble(
-            &from_child,
-            Some("Message from subagent reviewer"),
-            Some(parent),
-        )
-        .expect("a bubble");
-        assert_eq!(bubble.sender, Some(child));
+        let description = Some("Message from subagent reviewer");
+        // A subagent's report is a block linked to the subagent, in a root
+        // session and in one that has a parent.
+        for session_parent in [None, Some(parent)] {
+            assert!(producer_bubble(&from_child, description, session_parent).is_none());
+            let block = received_message(&from_child, description, session_parent, "done")
+                .expect("a block");
+            assert_eq!(block.peer, Some(child));
+            assert_eq!(block.text, "done");
+        }
+        // A root session's message from a session the daemon cannot name.
+        let unknown = ProducerOwner::AcpAgent {
+            agent: agent.clone(),
+            sender: None,
+        };
+        let description = Some("Message from another agent session");
+        assert!(producer_bubble(&unknown, description, None).is_none());
+        let block = received_message(&unknown, description, None, "done").expect("a block");
+        assert_eq!(block.peer, None);
         let from_parent = ProducerOwner::AcpAgent {
             agent,
             sender: None,
@@ -1704,5 +1730,14 @@ mod tests {
         )
         .expect("a bubble");
         assert_eq!(bubble.sender, Some(parent));
+        assert!(
+            received_message(
+                &from_parent,
+                Some("Message from parent agent explore_1a2b3c4d"),
+                Some(parent),
+                "task"
+            )
+            .is_none()
+        );
     }
 }

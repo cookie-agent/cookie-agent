@@ -1577,9 +1577,14 @@ fn wake_row(state: &SessionState, item: &TranscriptItem) -> bool {
         TranscriptItem::ProducerMessage {
             producer_owner,
             summary,
+            body,
             ..
-        } => crate::rows::producer_bubble(producer_owner, summary.as_deref(), state.parent_session)
-            .is_none(),
+        } => {
+            let summary = summary.as_deref();
+            let parent = state.parent_session;
+            crate::rows::producer_bubble(producer_owner, summary, parent).is_none()
+                && crate::rows::received_message(producer_owner, summary, parent, body).is_none()
+        }
         _ => false,
     }
 }

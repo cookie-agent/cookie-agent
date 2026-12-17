@@ -558,3 +558,57 @@ fn a_delegated_task_shows_as_the_parents_message() {
         "{rows:#?}"
     );
 }
+
+#[test]
+fn an_idle_acp_sessions_subagent_report_is_a_block_that_expands() {
+    let session_id = SessionId::new_v7();
+    let message_id = ProducerMessageId::new_v7();
+    let mut store = StateStore::default();
+    let accepted = StoredEvent {
+        engine_version: None,
+        origin: None,
+        session_id,
+        run_id: None,
+        seq: 1,
+        timestamp: jiff::Timestamp::now(),
+        payload: EventPayload::ProducerMessageAccepted {
+            description: cookie_agent_protocol::SafeDisplayText::new(
+                "Message from subagent reviewer",
+            )
+            .unwrap(),
+            message_id,
+            producer_owner: ProducerOwner::AcpAgent {
+                agent: cookie_agent_protocol::AgentId::new("claude").unwrap(),
+                sender: Some(SessionId::new_v7()),
+            },
+            mode: ProducerDeliveryMode::Steer,
+            idempotency_key: cookie_agent_protocol::ProducerIdempotencyKey::new("report").unwrap(),
+            body: "All checks passed.".into(),
+            reminder: None,
+            agent_hop: None,
+            retained_output: None,
+        },
+    };
+    assert!(store.apply_event(accepted.clone()));
+    assert!(store.apply_event(StoredEvent {
+        run_id: Some(RunId::new_v7()),
+        seq: 2,
+        payload: EventPayload::ProducerMessageAdmitted { message_id },
+        ..accepted
+    }));
+    let state = store.sessions.get_mut(&session_id).expect("session");
+    let TranscriptItem::ProducerMessage { status, .. } = &mut state.transcript[0] else {
+        panic!("producer transcript item")
+    };
+    *status = crate::state::ProducerMessageStatus::Consumed;
+    let rendered = snapshot_lines(&transcript_layout(state, None, 80).lines);
+    assert!(rendered.contains("reviewer"), "{rendered}");
+    assert!(!rendered.contains("on its own"), "{rendered}");
+    let expanded = HashSet::from([BlockId::ProducerMessage(message_id)]);
+    let rendered = snapshot_lines(&transcript_layout(state, Some(&expanded), 80).lines);
+    assert_eq!(
+        rendered.matches("All checks passed.").count(),
+        1,
+        "{rendered}"
+    );
+}
