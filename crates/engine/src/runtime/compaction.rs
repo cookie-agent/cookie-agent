@@ -111,7 +111,7 @@ Anything else needed to continue: environment facts, identifiers, URLs, numbers.
 Rules:
 - Be terse; prefer bullets to prose.
 - Preserve exact paths, identifiers, commands, error messages, and numbers.
-- Omit pinned context such as AGENTS.md; it stays available separately. A loaded skill does not: keep what it told you to do only while that still applies.
+- Keep what a loaded skill told you to do only while that still applies.
 - Do not mention this checkpoint or the summarization.
 - Do not continue the task, ask questions, or call tools. Return the checkpoint text only."#;
 pub(super) const TOOL_OUTPUT_ELISION_MIN_BYTES: usize = 8 * 1024;

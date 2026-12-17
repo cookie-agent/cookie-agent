@@ -1282,9 +1282,9 @@ compared with a fold of the whole file exactly, as before. The producer fold is 
   nothing tells a new session's refresh from an old log's, and the conversation stays whole
   there. The duplicate check (`OnceFacts.skills`) starts over at a checkpoint with
   `context_fresh`, as the user put it: a skill in the kept range loaded again shows its body
-  twice. Nothing cleared `skills_runtime` before, and nothing does now. The summarizer's rule
-  reads "Omit pinned context such as AGENTS.md; it stays available separately.", and its input
-  shows the skills it now covers. `checkpoint_retained_history` counts no skill.
+  twice. Nothing cleared `skills_runtime` before, and nothing does now. The summarizer is not
+  told to omit pinned context (the user, 2026-12-16): it keeps what matters of whatever its
+  input shows, the skills it now covers included. `checkpoint_retained_history` counts no skill.
 - **In-stream compaction commits no checkpoint (until D11).** The ChatGPT sign-in spec's
   phase 6 kept the server's compaction items in their turn's native replay, with no window
   checkpoint and no background summary, so nothing commits inside a request. The engine's own
