@@ -1,6 +1,7 @@
 # The web app offline: cached files, cached sessions, and fetching on push
 
-Status: **draft** (2026-12-17). Three phases, each shipped on its own:
+Status: **approved** (2026-12-17; the user took every recommendation in
+section 7), not implemented. Three phases, each shipped on its own:
 the app opens without a network (phase 1), recent sessions are kept in the
 browser (phase 2), and the service worker fetches a notified session's new
 events when the push arrives (phase 3). Client protocol minor bumps in
@@ -285,7 +286,9 @@ section 8), so the worker does not check.
 - `preview = "status"` keeps the lock screen free of content; it does not
   stop the fetch, which only reaches the device's storage.
 
-## 7. Decisions for the user
+## 7. Decisions (approved 2026-12-17)
+
+The user approved every recommendation below on 2026-12-17.
 
 **D1: how `index.html` is served.**
 (a) **Network first, 1-second timeout,** then the cache. With a working
