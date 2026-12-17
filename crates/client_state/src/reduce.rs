@@ -1646,6 +1646,11 @@ pub(super) fn reduce_event_from(
         EventPayload::ContextCheckpointCommitted { commit } => {
             // The next request caches the compacted context afresh.
             state.cache_clock = None;
+            // Its summary carries the memory the model read: the next
+            // snapshot reaches the model again, so its row shows.
+            if commit.memory_in_summary {
+                state.memory_turn = None;
+            }
             // The first request after a checkpoint announces afresh.
             state.deferred_announcements.clear();
             state.deferred_tool_groups.clear();

@@ -18,8 +18,9 @@
 //!   so assembly does not treat it as native root context;
 //! - **under a checkpoint without `context_fresh`**, which an earlier build
 //!   wrote, every loaded skill and the latest `AGENTS.md` and memory records,
-//!   as that build pinned them. A checkpoint with it recorded its own just
-//!   before itself, in the window.
+//!   as that build pinned them. A checkpoint with it recorded its own
+//!   `AGENTS.md` just before itself, in the window, and its memory snapshot
+//!   too, unless its summary carries memory (`memory_in_summary`).
 //!
 //! [`model_context`] applied to what it returned, with what was appended
 //! since, gives what it gives for the whole log: the log can let go of the
@@ -215,21 +216,26 @@ fn fresh_floor<E: Borrow<StoredEvent>>(
 /// empty or not. After a checkpoint with `context_fresh` in the latest run,
 /// as for `AGENTS.md` ([`current_agent_md_positions`]), only one recorded
 /// after what it summarized: the checkpoint composed the context afresh, so
-/// an earlier snapshot is no longer before the conversation.
+/// an earlier snapshot is no longer before the conversation. After a
+/// checkpoint with `memory_in_summary`, only one recorded after it: its
+/// summary carries what the model read of the earlier ones
+/// (`docs/site/specs/memory.md` section 7.3).
 pub fn latest_memory_position<E: Borrow<StoredEvent>>(events: &[E]) -> Option<usize> {
     let floor = fresh_floor(events, latest_run_start(events));
-    events
-        .iter()
-        .rposition(|event| {
-            matches!(
-                event.borrow().payload,
-                EventPayload::MemoryLoaded {
-                    in_place: false,
-                    ..
-                }
-            )
-        })
-        .filter(|position| events[*position].borrow().seq > floor)
+    let position = events.iter().rposition(|event| {
+        matches!(
+            event.borrow().payload,
+            EventPayload::MemoryLoaded {
+                in_place: false,
+                ..
+            }
+        )
+    })?;
+    let summarized = events[position + 1..].iter().any(|event| {
+        matches!(&event.borrow().payload,
+            EventPayload::ContextCheckpointCommitted { commit } if commit.memory_in_summary)
+    });
+    (events[position].borrow().seq > floor && !summarized).then_some(position)
 }
 
 /// What a native model's context is assembled from, of `held`, a log's

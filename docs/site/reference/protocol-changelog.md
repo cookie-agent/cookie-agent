@@ -5,6 +5,15 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md)).
 
+## 4.7.0
+
+- `ContextCheckpointCommit` adds `memory_in_summary`, written only when
+  set: the checkpoint's summary carries the memory the model read, it
+  recorded no `memory_loaded`, and no snapshot recorded before it reaches
+  the model after it ([memory spec](../specs/memory.md) section 7.3).
+  Checkpoints without it keep the latest snapshot before the conversation.
+  Plugin protocol 4.2.0 carries the same event addition.
+
 ## 4.6.0
 
 - `session.archive` archives a root session with its whole tree, and

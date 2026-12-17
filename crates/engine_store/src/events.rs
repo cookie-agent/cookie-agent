@@ -234,9 +234,9 @@ struct EventIndex {
     prompt_blocks: PromptBlockFold,
     /// The log records an ACP agent's own subagent session.
     acp_subagent: bool,
-    /// The latest `MemoryLoaded` record, and whether a checkpoint was
-    /// committed after it.
-    last_memory_loaded: Option<(Arc<StoredEvent>, bool)>,
+    /// The latest `MemoryLoaded` record, and the checkpoints committed after
+    /// it.
+    last_memory_loaded: Option<(Arc<StoredEvent>, MemorySince)>,
     /// What readers need of the whole log, shared with those handed it:
     /// copied only when a record changes it while one holds it.
     state: Arc<LogState>,
@@ -244,6 +244,28 @@ struct EventIndex {
     /// while the session's agent is one (`docs/site/specs/forever-sessions.md`
     /// section 3.2). A native run ends that: its model reads the log.
     window_start: Option<u64>,
+}
+
+/// The checkpoints committed after a log's latest memory snapshot
+/// (`docs/site/specs/memory.md` sections 7.2 and 7.3).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct MemorySince {
+    /// One whose summary left memory out, which an earlier build wrote: the
+    /// next run that composes its context takes a snapshot again.
+    pub compacted: bool,
+    /// One whose summary carries memory: the snapshot no longer reaches the
+    /// model.
+    pub summarized: bool,
+}
+
+impl MemorySince {
+    fn observe(&mut self, commit: &cookie_agent_protocol::ContextCheckpointCommit) {
+        if commit.memory_in_summary {
+            self.summarized = true;
+        } else {
+            self.compacted = true;
+        }
+    }
 }
 
 /// How many runs' attempt counts a log's index keeps.
@@ -598,7 +620,7 @@ impl EventIndex {
             EventPayload::MemoryLoaded {
                 in_place: false, ..
             } => {
-                self.last_memory_loaded = Some((Arc::clone(event), false));
+                self.last_memory_loaded = Some((Arc::clone(event), MemorySince::default()));
             }
             _ => {}
         }
@@ -612,8 +634,8 @@ impl EventIndex {
                 }
             }
             EventPayload::ContextCheckpointCommitted { commit } => {
-                if let Some((_, compacted)) = &mut self.last_memory_loaded {
-                    *compacted = true;
+                if let Some((_, since)) = &mut self.last_memory_loaded {
+                    since.observe(commit);
                 }
                 self.last_checkpoint_seq = event.seq;
                 self.last_checkpoint_input_through_seq = commit.boundaries.input_through_seq;
@@ -3762,9 +3784,9 @@ impl EventLog {
             })
     }
 
-    /// The latest `MemoryLoaded` record, and whether a checkpoint was
-    /// committed after it.
-    pub fn last_memory_loaded(&self) -> Option<(Arc<StoredEvent>, bool)> {
+    /// The latest `MemoryLoaded` record, and the checkpoints committed after
+    /// it.
+    pub fn last_memory_loaded(&self) -> Option<(Arc<StoredEvent>, MemorySince)> {
         self.events
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

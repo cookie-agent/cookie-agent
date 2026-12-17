@@ -368,6 +368,7 @@ fn checkpoint(seq: u64) -> Arc<StoredEvent> {
                 },
                 reason: None,
                 context_fresh: false,
+                memory_in_summary: false,
             },
         },
     )

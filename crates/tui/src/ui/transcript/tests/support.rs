@@ -500,6 +500,7 @@ pub(crate) fn checkpoint_commit(summary: &str) -> cookie_agent_protocol::Context
     cookie_agent_protocol::ContextCheckpointCommit {
         reason: None,
         context_fresh: false,
+        memory_in_summary: false,
         checkpoint: cookie_agent_protocol::ContextCheckpoint::InternalSummary {
             checkpoint: cookie_agent_protocol::InternalSummaryCheckpoint::new(
                 summary.into(),

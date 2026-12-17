@@ -11,6 +11,10 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- A compaction now summarizes memory with the rest of the conversation: it
+  no longer takes a new memory snapshot, and the memory turn leaves the
+  model's context with what the summary replaces. Sessions compacted before
+  keep their memory turn ([Memory](sessions/memory.md#what-the-model-sees)).
 - A shell call whose command is too long for its title no longer shows the
   command twice in its header: the title cuts it with `…`, and clients
   recognize titles that older runtimes cut without one. An open call whose

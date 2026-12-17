@@ -193,6 +193,7 @@ fn checkpoint() -> EventPayload {
         commit: ContextCheckpointCommit {
             reason: None,
             context_fresh: true,
+            memory_in_summary: false,
             checkpoint: ContextCheckpoint::InternalSummary {
                 checkpoint: InternalSummaryCheckpoint::new(
                     "summary".into(),
@@ -866,4 +867,52 @@ fn the_session_s_current_model_follows_its_picks() {
     let current = session.state.current_model().expect("the pick");
     assert_ne!(*current, started);
     assert_eq!(*current, selection("anthropic/claude-sonnet-5.5", None));
+}
+
+/// A checkpoint whose summary carries memory takes the memory turn out of the
+/// model's context, so the next snapshot shows as a row even when it reads
+/// the same; under one that pins memory it does not.
+#[test]
+fn a_snapshot_after_a_checkpoint_that_summarized_memory_shows_again() {
+    let loaded = || EventPayload::MemoryLoaded {
+        snapshot: cookie_agent_protocol::MemorySnapshot {
+            agent: Some(cookie_agent_protocol::MemorySnapshotAgent {
+                agent: cookie_agent_protocol::AgentId::new("reviewer").unwrap(),
+                memory: Some(cookie_agent_protocol::MemorySnapshotMemory {
+                    description: "Reviews".into(),
+                    keywords: Vec::new(),
+                    body: "Prefers small diffs.".into(),
+                    status: cookie_agent_protocol::MemoryDocumentStatus::default(),
+                }),
+                omitted: false,
+                listed: None,
+            }),
+            ..cookie_agent_protocol::MemorySnapshot::default()
+        },
+        in_place: false,
+    };
+    let memory_rows = |state: &SessionState| {
+        state
+            .transcript
+            .iter()
+            .filter(|item| {
+                matches!(item, TranscriptItem::ModelInput { kind, .. }
+                    if *kind == crate::model_input::ModelInputKind::Memory)
+            })
+            .count()
+    };
+    for (memory_in_summary, rows) in [(false, 1), (true, 2)] {
+        let mut session = Session::new();
+        let run = RunId::new_v7();
+        session.apply(Some(run), 1, loaded());
+        let mut commit = commit_of(checkpoint());
+        commit.memory_in_summary = memory_in_summary;
+        session.apply(
+            Some(run),
+            3,
+            EventPayload::ContextCheckpointCommitted { commit },
+        );
+        session.apply(Some(run), 4, loaded());
+        assert_eq!(memory_rows(&session.state), rows, "{memory_in_summary}");
+    }
 }

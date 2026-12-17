@@ -768,6 +768,17 @@ pub(crate) fn managed_openai_compaction_fixture(endpoint: &str) -> (Fixture, Run
     managed_native_compaction_fixture(endpoint, "")
 }
 
+/// [`managed_openai_compaction_fixture`] whose agent reads memory, without
+/// the write tools, which would not fit its context.
+pub(crate) fn managed_openai_memory_compaction_fixture(endpoint: &str) -> (Fixture, RunSelection) {
+    managed_compaction_fixture_with(
+        endpoint,
+        "openai-responses-compact",
+        "",
+        "{ memory: allow, memory_write: deny, cron: deny, share: deny, webhook: deny, forward: deny, asset: deny, machine: deny }",
+    )
+}
+
 /// The managed `openai` provider at `endpoint` with two Responses models,
 /// `gpt-test` (whose override still names the redundant
 /// `openai-responses-compact`) and `gpt-other`, and the config lines in
@@ -791,6 +802,24 @@ fn managed_compaction_fixture(
     endpoint: &str,
     compaction: &str,
     extra: &str,
+) -> (Fixture, RunSelection) {
+    // Memory and the asset tools stay off: their prompt section and tool
+    // definitions do not fit the small context the compaction tests on this
+    // fixture use.
+    managed_compaction_fixture_with(
+        endpoint,
+        compaction,
+        extra,
+        "{ memory: deny, cron: deny, share: deny, webhook: deny, forward: deny, asset: deny }",
+    )
+}
+
+/// [`managed_compaction_fixture`] whose agent has `permissions`.
+fn managed_compaction_fixture_with(
+    endpoint: &str,
+    compaction: &str,
+    extra: &str,
+    permissions: &str,
 ) -> (Fixture, RunSelection) {
     let directory = private_tempdir();
     let project = directory.path().join(".cookie-agent");
@@ -816,12 +845,11 @@ adaptor_options = {{ request_endpoint = "responses" }}
     );
     let agents = project.join("agents");
     create_private_test_dir(&agents);
-    // Memory and the asset tools stay off: their prompt section and tool
-    // definitions do not fit the small context the compaction tests on this
-    // fixture use.
     write_private_test_file(
         &agents.join("primary.md"),
-        "---\ndescription: Native compaction test\nmode: primary\nenabled: true\nmodels: [{ model: \"openai/gpt-test\", variant: base }]\npermissions: { memory: deny, cron: deny, share: deny, webhook: deny, forward: deny, asset: deny }\n---\nTest native compaction.\n",
+        format!(
+            "---\ndescription: Native compaction test\nmode: primary\nenabled: true\nmodels: [{{ model: \"openai/gpt-test\", variant: base }}]\npermissions: {permissions}\n---\nTest native compaction.\n"
+        ),
     );
     let mut config = load_from_user_root(Some(&project)).expect("loaded config");
     config.runtime.session_title.generate_on_first_turn = false;

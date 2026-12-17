@@ -1166,32 +1166,26 @@ async fn a_delegated_run_sees_only_its_agent_and_writes_only_its_file() {
     fixture.engine.shutdown().await;
 }
 
-#[tokio::test]
-async fn a_finished_compaction_takes_a_new_snapshot_at_the_next_run() {
-    let (endpoint, responses, captured) = scripted_channel_server(3).await;
-    // Without write access the memory section stays short, and without the
-    // tools it does not use the request stays small, so this small history
-    // still has something to compact within the test model's 3072 tokens.
-    let (fixture, selection) = custom_fixture_with_endpoint_and_primary_agent(
-        &endpoint,
-        &agent(
-            "{ memory: allow, memory_write: deny, cron: deny, asset: deny, share: deny, webhook: deny, forward: deny, machine: deny }",
-        ),
-    );
-    let session = fixture
-        .engine
-        .create_session(selection.clone())
-        .unwrap()
-        .session_id;
+/// The agent of the compaction tests: without write access the memory
+/// section stays short, and without the tools it does not use the request
+/// stays small, so a small history still has something to compact within the
+/// test model's 3072 tokens.
+const COMPACTING: &str = "{ memory: allow, memory_write: deny, cron: deny, asset: deny, share: deny, webhook: deny, forward: deny, machine: deny }";
+
+/// Runs `before compaction`, then compacts with the summary `the summary`.
+async fn run_and_compact(
+    fixture: &Fixture,
+    responses: &tokio::sync::mpsc::UnboundedSender<MatchedScriptedResponse>,
+    session: SessionId,
+    selection: &RunSelection,
+) {
     responses
         .send(MatchedScriptedResponse::last_message_contains(
             "before compaction",
             scripted_text_body("done"),
         ))
         .unwrap();
-    run(&fixture, session, &selection, "one", "before compaction").await;
-    // The user's edit is seen once a compaction makes room for it.
-    user_write(&fixture, "user://feedback", "Feedback", "- edited later\n");
+    run(fixture, session, selection, "one", "before compaction").await;
     responses
         .send(MatchedScriptedResponse::last_message_role(
             "user",
@@ -1205,6 +1199,33 @@ async fn a_finished_compaction_takes_a_new_snapshot_at_the_next_run() {
             .await
             .unwrap()
     );
+}
+
+/// A compaction summarizes memory as it does the conversation: the summary
+/// request reads the memory turn, the checkpoint records no snapshot, and the
+/// next run reads the summary with no memory turn before it
+/// (`docs/site/specs/memory.md` section 7.3).
+#[tokio::test]
+async fn a_compaction_leaves_memory_to_its_summary() {
+    let (endpoint, responses, captured) = scripted_channel_server(3).await;
+    let (fixture, selection) =
+        custom_fixture_with_endpoint_and_primary_agent(&endpoint, &agent(COMPACTING));
+    let session = fixture
+        .engine
+        .create_session(selection.clone())
+        .unwrap()
+        .session_id;
+    user_write(&fixture, "user://feedback", "Feedback", "- prefers tabs\n");
+    let first = fixture
+        .engine
+        .memory_root()
+        .read(&url("user://feedback"))
+        .unwrap()
+        .entry
+        .revision;
+    run_and_compact(&fixture, &responses, session, &selection).await;
+    // The user's edit reaches no snapshot: nothing asks for one.
+    user_write(&fixture, "user://feedback", "Feedback", "- edited later\n");
     responses
         .send(MatchedScriptedResponse::last_message_contains(
             "after compaction",
@@ -1214,23 +1235,68 @@ async fn a_finished_compaction_takes_a_new_snapshot_at_the_next_run() {
     run(&fixture, session, &selection, "two", "after compaction").await;
     let requests = captured.await.unwrap();
 
-    // The compaction takes one as it composes the context afresh, and the
-    // next run, which composes it afresh too, another.
-    let taken = snapshots(&fixture, session);
-    assert_eq!(taken.len(), 3);
-    let feedback = |snapshot: &MemorySnapshot| {
-        snapshot
-            .user
+    let logged = events(&fixture, session);
+    let checkpoint = logged
+        .iter()
+        .position(|event| {
+            matches!(&event.payload, EventPayload::ContextCheckpointCommitted { commit }
+                if commit.memory_in_summary)
+        })
+        .expect("a checkpoint whose summary carries memory");
+    assert!(
+        !logged[checkpoint..]
             .iter()
-            .find(|category| category.category == "feedback")
-            .unwrap()
-            .body
-            .clone()
-    };
-    assert_eq!(feedback(&taken[0]), "");
-    assert_eq!(feedback(&taken[1]), "- edited later\n");
-    assert_eq!(feedback(&taken[2]), "- edited later\n");
-    // After the compaction the new snapshot sits before the summary.
+            .any(|event| matches!(event.payload, EventPayload::MemoryLoaded { .. })),
+        "no snapshot at or after the checkpoint"
+    );
+    assert_eq!(snapshots(&fixture, session).len(), 1);
+    assert!(requests[1].contains("prefers tabs"), "the summary reads it");
+    assert!(requests[2].contains("the summary"));
+    assert!(!requests[2].contains("# Memory"), "{}", requests[2]);
+    assert!(!requests[2].contains("prefers tabs"));
+    assert_eq!(
+        fixture
+            .engine
+            .inner
+            .memory_seen
+            .seen(session, &url("user://feedback")),
+        Some(first),
+        "the session saw only the first revision"
+    );
+    fixture.engine.shutdown().await;
+}
+
+/// A snapshot a run takes after such a compaction, as something it shows
+/// changed, sits before the summary as before.
+#[tokio::test]
+async fn a_snapshot_after_a_compaction_sits_before_its_summary() {
+    let (endpoint, responses, captured) = scripted_channel_server(3).await;
+    let (fixture, selection) =
+        custom_fixture_with_endpoint_and_primary_agent(&endpoint, &agent(COMPACTING));
+    let session = fixture
+        .engine
+        .create_session(selection.clone())
+        .unwrap()
+        .session_id;
+    run_and_compact(&fixture, &responses, session, &selection).await;
+    user_write(&fixture, "user://feedback", "Feedback", "- edited later\n");
+    // The session's memory rules change, so the next run takes a snapshot.
+    set_overlay(
+        &fixture,
+        session,
+        vec![rule(PermissionAction::MEMORY, PermissionEffect::Allow)],
+    )
+    .await;
+    responses
+        .send(MatchedScriptedResponse::last_message_contains(
+            "after compaction",
+            scripted_text_body("done"),
+        ))
+        .unwrap();
+    run(&fixture, session, &selection, "two", "after compaction").await;
+    let requests = captured.await.unwrap();
+
+    assert_eq!(snapshots(&fixture, session).len(), 2);
     let texts = message_texts(&requests[2]);
     let memory = texts
         .iter()
@@ -1242,78 +1308,6 @@ async fn a_finished_compaction_takes_a_new_snapshot_at_the_next_run() {
         .unwrap();
     assert!(memory < summary, "{texts:?}");
     assert!(texts[memory].contains("edited later"));
-    fixture.engine.shutdown().await;
-}
-
-/// A compaction that records nothing leaves the session having seen the memory
-/// turn its model still reads, so a replacement of a memory edited since is
-/// refused as unseen rather than written over the edit.
-#[tokio::test]
-async fn a_compaction_that_records_nothing_leaves_memory_unseen() {
-    let (endpoint, responses, _captured) = scripted_channel_server(2).await;
-    let (fixture, selection) = custom_fixture_with_endpoint_and_primary_agent(
-        &endpoint,
-        &agent(
-            "{ memory: allow, memory_write: deny, cron: deny, asset: deny, share: deny, webhook: deny, forward: deny }",
-        ),
-    );
-    let session = fixture
-        .engine
-        .create_session(selection.clone())
-        .unwrap()
-        .session_id;
-    user_write(&fixture, "user://feedback", "Feedback", "- first\n");
-    let first = fixture
-        .engine
-        .memory_root()
-        .read(&url("user://feedback"))
-        .unwrap()
-        .entry
-        .revision;
-    responses
-        .send(MatchedScriptedResponse::last_message_contains(
-            "before compaction",
-            scripted_text_body("done"),
-        ))
-        .unwrap();
-    run(&fixture, session, &selection, "one", "before compaction").await;
-    assert_eq!(
-        fixture
-            .engine
-            .inner
-            .memory_seen
-            .seen(session, &url("user://feedback")),
-        Some(first.clone())
-    );
-
-    // The user edits it, and a compaction reads the edit as it starts, but its
-    // summary is empty, so it records neither the snapshot nor a checkpoint.
-    user_write(&fixture, "user://feedback", "Feedback", "- edited later\n");
-    responses
-        .send(MatchedScriptedResponse::last_message_role(
-            "user",
-            scripted_text_body(" "),
-        ))
-        .unwrap();
-    let compacted = fixture
-        .engine
-        .compact_session(session, None, origin())
-        .await;
-    assert!(!matches!(compacted, Ok(true)), "{compacted:?}");
-    assert_eq!(
-        snapshots(&fixture, session).len(),
-        1,
-        "no snapshot recorded"
-    );
-    assert_eq!(
-        fixture
-            .engine
-            .inner
-            .memory_seen
-            .seen(session, &url("user://feedback")),
-        Some(first),
-        "the model still reads the first revision"
-    );
     fixture.engine.shutdown().await;
 }
 

@@ -5066,6 +5066,7 @@ mod tests {
         let commit = cookie_agent_protocol::ContextCheckpointCommit {
             reason: None,
             context_fresh: false,
+            memory_in_summary: false,
             checkpoint: cookie_agent_protocol::ContextCheckpoint::InternalSummary {
                 checkpoint: cookie_agent_protocol::InternalSummaryCheckpoint::new(
                     "## Goal\nPort the importer.".into(),

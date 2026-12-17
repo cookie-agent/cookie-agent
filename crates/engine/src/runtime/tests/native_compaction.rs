@@ -220,6 +220,63 @@ async fn native_compaction_runs_beside_the_summary() {
     }
 }
 
+/// A native checkpoint leaves memory to its window and its summary, as a
+/// summary alone does: the compaction calls read the memory turn, the
+/// checkpoint records no snapshot, and the next request reads none before
+/// the window (`docs/site/specs/memory.md` section 7.3).
+#[tokio::test]
+async fn a_native_checkpoint_leaves_memory_to_its_window() {
+    let (endpoint, requests) = responses_route_server(
+        vec![responses_compacted("cmp_memory")],
+        vec![
+            responses_text_stream("first answer"),
+            responses_text_stream("the summary"),
+            responses_text_stream("second answer"),
+        ],
+    )
+    .await;
+    let (fixture, selection) = managed_openai_memory_compaction_fixture(&endpoint);
+    let session = fixture
+        .engine
+        .create_session(selection.clone())
+        .unwrap()
+        .session_id;
+    let snapshots = |engine: &Engine| {
+        events(engine, session)
+            .iter()
+            .filter(|payload| matches!(payload, EventPayload::MemoryLoaded { .. }))
+            .count()
+    };
+    run_turn(&fixture.engine, session, &selection, "first").await;
+    assert!(last_response_request(&requests).contains("# Memory"));
+    assert_eq!(snapshots(&fixture.engine), 1);
+    assert!(compact(&fixture.engine, session).await);
+    let commit = commits(&fixture.engine, session).pop().unwrap();
+    assert!(commit.memory_in_summary);
+    assert!(summary_and_window(&commit).1.is_some(), "a window");
+    let bodies = |route: &str| {
+        requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(line, _)| line.starts_with(route))
+            .map(|(_, body)| body.clone())
+            .collect::<Vec<_>>()
+    };
+    let compacted = bodies("POST /v1/responses/compact ");
+    assert!(compacted[0].contains("# Memory"), "the window holds it");
+    assert!(
+        bodies("POST /v1/responses ")[1].contains("# Memory"),
+        "so does the summary"
+    );
+    run_turn(&fixture.engine, session, &selection, "second").await;
+    let next = last_response_request(&requests);
+    assert!(next.contains("cmp_memory"), "{next}");
+    assert!(!next.contains("# Memory"), "{next}");
+    assert_eq!(snapshots(&fixture.engine), 1);
+    fixture.engine.shutdown().await;
+}
+
 /// The labpc failure: a natively compacted session switched to another
 /// model failed every request; it now continues on the summary.
 #[tokio::test]

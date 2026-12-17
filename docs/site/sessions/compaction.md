@@ -198,11 +198,14 @@ retries.
 6. **Checkpoint.** A `context_checkpoint_committed` event records the
    summary, the native window beside it when the native call succeeded,
    and where the recent messages start. It also records the `AGENTS.md` of
-   every coding attachment and the memory snapshot as they were when
-   compaction started (their size counts in the budgets), so the context
-   before the conversation is composed afresh. Nothing reads files again;
-   what cannot be read, such as a machine that is away, is recorded as it
-   was.
+   every coding attachment as it was when compaction started (its size
+   counts in the budgets), so the context before the conversation is
+   composed afresh. Nothing reads files again; what cannot be read, such as a
+   machine that is away, is recorded as it was. Memory is not read again:
+   the summarizer reads the memory turn like the rest of the conversation,
+   and the summary carries what matters of it. Since 2026-12-16 a compaction
+   leaves memory to its summary this way; a checkpoint from before keeps the
+   memory turn it recorded before the conversation.
 
 While compaction runs, the transcript shows a divider with how long it has
 run, how many messages wait, a chip per job (the native window and the
@@ -224,7 +227,9 @@ one diagnostic; a checkpoint resets the count.
 The next request assembles context in this order:
 
 1. System prompt and tool definitions.
-2. The `AGENTS.md` and memory turns the checkpoint recorded.
+2. The `AGENTS.md` turn the checkpoint recorded, and a memory turn only when
+   a run took a [snapshot](memory.md#what-the-model-sees) after the
+   checkpoint, or the checkpoint is from before 2026-12-16.
 3. Summary of everything before the retained suffix.
 4. Recent original messages retained unchanged, followed by any new messages.
 

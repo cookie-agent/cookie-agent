@@ -214,8 +214,11 @@ The [system prompt reference](../reference/system-prompt.md#memory-turn)
 shows the exact text.
 
 The snapshot is taken once and kept, so the provider's prompt cache survives
-writes. It is taken again only at a run's start when the session has none
-yet, after a compaction, when the session's machines, its project, its
+writes. A compaction does not take it again: the summary carries the memory
+the model read, and the memory turn leaves the context with the rest of what
+the summary replaces (since 2026-12-16; a compaction from before keeps the
+memory turn). It is taken again only at a run's start when the session has none
+yet, when the session's machines, its project, its
 project's name, the run's agent, or its `memory` rules changed (a session
 overlay change included), or when the run gained or lost memory or write
 access. Edits you make

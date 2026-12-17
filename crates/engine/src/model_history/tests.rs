@@ -1134,6 +1134,7 @@ fn summary_commit(
     ContextCheckpointCommit {
         reason: None,
         context_fresh: false,
+        memory_in_summary: false,
         checkpoint: ContextCheckpoint::InternalSummary {
             checkpoint: InternalSummaryCheckpoint::new(
                 summary.into(),
@@ -1736,6 +1737,7 @@ fn checkpoint_before_new_user_keeps_summary_and_user_live() {
                 commit: ContextCheckpointCommit {
                     reason: None,
                     context_fresh: false,
+                    memory_in_summary: false,
                     checkpoint: ContextCheckpoint::InternalSummary {
                         checkpoint,
                         native: None,
@@ -1860,6 +1862,7 @@ fn native_checkpoint_carries_window_and_drops_pre_checkpoint_history() {
                 commit: ContextCheckpointCommit {
                     reason: None,
                     context_fresh: false,
+                    memory_in_summary: false,
                     checkpoint: ContextCheckpoint::NativeWindow { window },
                     boundaries: ContextCheckpointBoundaries {
                         source_from_seq: 1,
@@ -1962,6 +1965,7 @@ fn native_checkpoint_does_not_reappend_covered_pending_producer_input() {
             commit: ContextCheckpointCommit {
                 reason: None,
                 context_fresh: false,
+                memory_in_summary: false,
                 checkpoint: ContextCheckpoint::NativeWindow { window },
                 boundaries: ContextCheckpointBoundaries {
                     source_from_seq: 1,
@@ -2081,6 +2085,7 @@ fn projected_summary_matches_persisted_checkpoint_replay() {
         EventPayload::ContextCheckpointCommitted {
             commit: ContextCheckpointCommit {
                 context_fresh: true,
+                memory_in_summary: false,
                 ..summary_commit("projected summary", 1, 4, Some(3), None)
             },
         },
@@ -3084,11 +3089,13 @@ fn the_latest_memory_snapshot_sits_after_agent_md_and_before_skills() {
 }
 
 /// A checkpoint an earlier build wrote pins the latest memory snapshot,
-/// `AGENTS.md`, and every skill before it; one this build writes records
-/// them again just before itself and carries no skill (forever sessions
-/// spec, section 5.2).
+/// `AGENTS.md`, and every skill before it; one that composed the context
+/// afresh recorded `AGENTS.md` and memory again just before itself. One this
+/// build writes records `AGENTS.md` again, carries no skill, and leaves memory
+/// to its summary (forever sessions spec, section 5.2; memory spec, section
+/// 7.3).
 #[test]
-fn compaction_pins_the_latest_memory_snapshot() {
+fn compaction_pins_memory_only_under_a_checkpoint_whose_summary_left_it_out() {
     let directory = tempfile::tempdir().expect("tempdir");
     let store =
         crate::ArtifactRouter::open_flat(directory.path().join("artifacts")).expect("store");
@@ -3101,26 +3108,46 @@ fn compaction_pins_the_latest_memory_snapshot() {
     ];
     events.extend(user_events(4, run, "summarized user"));
     events.extend(user_events(6, run, "tail user"));
+    let turns_of = |events: &[StoredEvent]| {
+        turn_texts(
+            &assemble_model_context(events, &store, &binding, "system")
+                .unwrap()
+                .history,
+        )
+    };
+    let checkpoint = |seq, context_fresh, memory_in_summary| {
+        event(
+            seq,
+            run,
+            EventPayload::ContextCheckpointCommitted {
+                commit: ContextCheckpointCommit {
+                    context_fresh,
+                    memory_in_summary,
+                    ..summary_commit("summary", 1, 7, Some(6), None)
+                },
+            },
+        )
+    };
 
     let mut older = events.clone();
-    older.push(event(
-        8,
-        run,
-        EventPayload::ContextCheckpointCommitted {
-            commit: summary_commit("summary", 1, 7, Some(6), None),
-        },
-    ));
-    let turns = turn_texts(
-        &assemble_model_context(&older, &store, &binding, "system")
-            .unwrap()
-            .history,
-    );
+    older.push(checkpoint(8, false, false));
+    let turns = turns_of(&older);
     assert!(turns[1].contains("workspace rules"), "{turns:?}");
     assert!(turns[2].contains("pinned lessons"));
     assert!(turns[3].contains("pinned skill body"));
     assert!(turns[4].contains("<summary>\\nsummary"));
     assert!(turns[5].contains("tail user"));
     assert!(!turns.join("\n").contains("summarized user"));
+
+    let mut older_fresh = events.clone();
+    older_fresh.push(agent_md_event(8, run, "workspace rules"));
+    older_fresh.push(memory_event(9, run, Some("lessons read again")));
+    older_fresh.push(checkpoint(10, true, false));
+    let turns = turns_of(&older_fresh);
+    assert!(turns[1].contains("workspace rules"), "{turns:?}");
+    assert!(turns[2].contains("lessons read again"));
+    assert!(turns[3].contains("<summary>\\nsummary"));
+    assert!(!turns.join("\n").contains("pinned lessons"));
 
     let projected = project_summary_context(
         &events,
@@ -3135,35 +3162,37 @@ fn compaction_pins_the_latest_memory_snapshot() {
     .expect("projection");
     let turns = turn_texts(&projected.history);
     assert!(turns[1].contains("workspace rules"), "{turns:?}");
-    assert!(turns[2].contains("pinned lessons"));
-    assert!(turns[3].contains("<summary>\\nsummary"));
-    assert!(turns[4].contains("tail user"));
-    assert!(!turns.join("\n").contains("pinned skill body"));
-    assert!(!turns.join("\n").contains("summarized user"));
+    assert!(turns[2].contains("<summary>\\nsummary"));
+    assert!(turns[3].contains("tail user"));
+    let joined = turns.join("\n");
+    assert!(!joined.contains("pinned lessons"), "{turns:?}");
+    assert!(!joined.contains("pinned skill body"));
+    assert!(!joined.contains("summarized user"));
 
-    // A native checkpoint keeps the turns before the conversation too.
+    // A native checkpoint keeps `AGENTS.md` before the conversation; its
+    // window carries the memory, as a summary does.
     let history = assemble_model_context(&events, &store, &binding, "system")
         .unwrap()
         .history;
+    assert!(turn_texts(&history)[2].contains("pinned lessons"));
     let retained = checkpoint_retained_history(&history, &events, None, None);
     let retained = turn_texts(&retained);
-    assert_eq!(retained.len(), 3, "{retained:?}");
-    assert!(retained[2].contains("pinned lessons"));
+    assert_eq!(retained.len(), 2, "{retained:?}");
+    assert!(!retained.join("\n").contains("pinned lessons"));
 
     events.push(agent_md_event(8, run, "workspace rules"));
-    events.push(memory_event(9, run, Some("pinned lessons")));
-    events.push(event(
-        10,
-        run,
-        EventPayload::ContextCheckpointCommitted {
-            commit: ContextCheckpointCommit {
-                context_fresh: true,
-                ..summary_commit("summary", 1, 7, Some(6), None)
-            },
-        },
-    ));
+    events.push(checkpoint(9, true, true));
     let replayed = assemble_model_context(&events, &store, &binding, "system").unwrap();
     assert_eq!(projected.history, replayed.history);
+    assert_eq!(replayed.pinned_turns, 2);
+
+    // A snapshot taken after it sits before the conversation again.
+    events.push(memory_event(10, run, Some("later lessons")));
+    let turns = turns_of(&events);
+    assert!(turns[1].contains("workspace rules"), "{turns:?}");
+    assert!(turns[2].contains("later lessons"));
+    assert!(turns[3].contains("<summary>\\nsummary"));
+    assert!(!turns.join("\n").contains("pinned lessons"));
 }
 
 /// A Responses binding with native compaction, and a window it compacted.
@@ -3219,6 +3248,7 @@ fn checkpointed_log(run: RunId, checkpoint: ContextCheckpoint) -> Vec<StoredEven
                 commit: ContextCheckpointCommit {
                     reason: None,
                     context_fresh: false,
+                    memory_in_summary: false,
                     checkpoint,
                     boundaries: ContextCheckpointBoundaries {
                         source_from_seq: 1,
@@ -3612,6 +3642,7 @@ fn in_place_additions_fold_into_a_fresh_checkpoints_top_turns() {
     events.push(machine_agent_md(6, true));
     events.push(machine_memory(7, true));
     events.extend(user_events(8, run, "after the attach"));
+    let attached = events.clone();
     let count = |events: &[StoredEvent], text: &str| {
         let history = assemble_model_context(events, &store, &binding, "system")
             .unwrap()
@@ -3631,6 +3662,7 @@ fn in_place_additions_fold_into_a_fresh_checkpoints_top_turns() {
         EventPayload::ContextCheckpointCommitted {
             commit: ContextCheckpointCommit {
                 context_fresh: true,
+                memory_in_summary: false,
                 ..summary_commit("summary", 1, 9, Some(4), None)
             },
         },
@@ -3652,6 +3684,41 @@ fn in_place_additions_fold_into_a_fresh_checkpoints_top_turns() {
     );
     assert!(turns[1].contains("lab machine rules"), "{turns:#?}");
     assert!(encoded.contains("tail user") && encoded.contains("after the attach"));
+
+    // One whose summary carries memory reads no memory again: the machine's
+    // memories it kept stay where they were recorded.
+    let mut events = attached;
+    events.push(agent_md_event(10, run, "workspace rules"));
+    events.push(machine_agent_md(11, false));
+    events.push(event(
+        12,
+        run,
+        EventPayload::ContextCheckpointCommitted {
+            commit: ContextCheckpointCommit {
+                context_fresh: true,
+                memory_in_summary: true,
+                ..summary_commit("summary", 1, 9, Some(4), None)
+            },
+        },
+    ));
+    let history = assemble_model_context(&events, &store, &binding, "system")
+        .unwrap()
+        .history;
+    let turns = turn_texts(&history);
+    let quirk = turns
+        .iter()
+        .position(|turn| turn.contains("the lab gpu quirk"))
+        .expect("the machine's memories");
+    let tail = turns
+        .iter()
+        .position(|turn| turn.contains("tail user"))
+        .unwrap();
+    assert!(tail < quirk, "{turns:#?}");
+    assert_eq!(
+        turns.join("\n").matches("the lab gpu quirk").count(),
+        1,
+        "{turns:#?}"
+    );
 }
 
 fn scoped_agent_md_round(

@@ -389,6 +389,7 @@ fn checkpoint_dedup_includes_the_exact_snapshot_boundary() {
             commit: ContextCheckpointCommit {
                 reason: None,
                 context_fresh: false,
+                memory_in_summary: false,
                 checkpoint: ContextCheckpoint::InternalSummary {
                     checkpoint,
                     native: None,

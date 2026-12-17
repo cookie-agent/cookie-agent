@@ -111,7 +111,7 @@ Anything else needed to continue: environment facts, identifiers, URLs, numbers.
 Rules:
 - Be terse; prefer bullets to prose.
 - Preserve exact paths, identifiers, commands, error messages, and numbers.
-- Omit pinned context such as AGENTS.md and the memory snapshot; it stays available separately. A loaded skill does not: keep what it told you to do only while that still applies.
+- Omit pinned context such as AGENTS.md; it stays available separately. A loaded skill does not: keep what it told you to do only while that still applies.
 - Do not mention this checkpoint or the summarization.
 - Do not continue the task, ask questions, or call tools. Return the checkpoint text only."#;
 pub(super) const TOOL_OUTPUT_ELISION_MIN_BYTES: usize = 8 * 1024;
@@ -853,7 +853,12 @@ impl Engine {
                 &composed_prompt,
                 recent_from_seq,
             )?;
-            if prefix.len() <= checkpoint_prefix.len().saturating_add(prior_summary_count) {
+            // The memory turn the summary takes over is no conversation either.
+            let kept = checkpoint_prefix
+                .len()
+                .saturating_add(prior_summary_count)
+                .saturating_add(usize::from(model_history::has_memory_turn(&events)));
+            if prefix.len() <= kept {
                 return Ok::<Option<SummaryParts>, EngineError>(None);
             }
             // The summarizer sees only the span the checkpoint replaces; the
@@ -1084,6 +1089,7 @@ impl Engine {
             budgets,
             reason: input.reason.clone(),
             context_fresh: true,
+            memory_in_summary: true,
         };
         if commit.validate().is_err() {
             // A window the boundaries cannot hold leaves the summary alone.
@@ -1096,7 +1102,7 @@ impl Engine {
         }
         // What it read as it began, then the checkpoint, so a compaction that
         // fails before here leaves no trace.
-        let (records, memory_shown) = fresh.records();
+        let records = fresh.records();
         let (session, run, origin) = (input.session, input.run, input.origin.clone());
         self.on_actor(session, move |engine| {
             for (origin, event) in records {
@@ -1110,7 +1116,6 @@ impl Engine {
             )
         })
         .await?;
-        self.saw_memories(session, memory_shown).await;
         // A checkpoint inside a run composes the run's system prompt afresh,
         // as the run's admission did, for its next request; between runs, the
         // next run composes it (forever sessions spec, section 5.2).
@@ -1134,8 +1139,10 @@ impl Engine {
     /// What a checkpoint records of the context before the conversation, read
     /// as compaction starts (forever sessions spec, section 5.2): a root
     /// session's `AGENTS.md` from every coding attachment, as its runs load
-    /// it, and the memory snapshot. What cannot be read is the record the
-    /// model reads now again, from `events`, the log's model context.
+    /// it. What cannot be read is the record the model reads now again, from
+    /// `events`, the log's model context. It takes no memory snapshot: its
+    /// summary carries the memory the model read (`docs/site/specs/memory.md`
+    /// section 7.3).
     async fn checkpoint_context(
         &self,
         input: &CompactionInput<'_>,
@@ -1198,25 +1205,10 @@ impl Engine {
         } else {
             Vec::new()
         };
-        let (memory, memory_shown) = if policy.acp_agent().is_none() {
-            self.checkpoint_memory_snapshot(input.session, policy)
-                .await?
-                .unzip()
-        } else {
-            (None, None)
-        };
         let turns = model_history::FreshTurns {
             agent_md: model_history::fresh_agent_md_turn(&agent_md),
-            memory: memory
-                .as_ref()
-                .and_then(crate::memory::render::snapshot_turn),
         };
-        Ok(CheckpointContext {
-            agent_md,
-            memory,
-            memory_shown: memory_shown.unwrap_or_default(),
-            turns,
-        })
+        Ok(CheckpointContext { agent_md, turns })
     }
 
     /// The context native compaction compacts from: the latest window when
@@ -1549,40 +1541,19 @@ impl Engine {
 /// began, to record just before it commits.
 struct CheckpointContext {
     agent_md: Vec<super::agent_md::AttachmentAgentMd>,
-    memory: Option<cookie_agent_protocol::MemorySnapshot>,
-    /// What the snapshot showed, which the session sees only once it is
-    /// recorded: a compaction that records nothing leaves the model the memory
-    /// turn it had.
-    memory_shown: super::memory::runs::ShownMemories,
     /// What they render to, for the budgets.
     turns: model_history::FreshTurns,
 }
 
 impl CheckpointContext {
     /// The records, with their origins, in the order a run's admission
-    /// appends them, and what the memory snapshot among them showed.
-    fn records(
-        self,
-    ) -> (
-        Vec<(&'static str, Event)>,
-        super::memory::runs::ShownMemories,
-    ) {
-        let mut records = self
-            .agent_md
+    /// appends them.
+    fn records(self) -> Vec<(&'static str, Event)> {
+        self.agent_md
             .into_iter()
             .flat_map(|loaded| loaded.records(false))
             .map(|event| ("engine:agent-md", event))
-            .collect::<Vec<_>>();
-        if let Some(snapshot) = self.memory {
-            records.push((
-                "engine:memory",
-                Event::MemoryLoaded {
-                    snapshot,
-                    in_place: false,
-                },
-            ));
-        }
-        (records, self.memory_shown)
+            .collect()
     }
 }
 

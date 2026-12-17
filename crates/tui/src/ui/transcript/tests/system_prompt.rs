@@ -807,6 +807,7 @@ fn a_native_window_alone_names_what_the_model_continues_from() {
             commit: Box::new(cookie_agent_protocol::ContextCheckpointCommit {
                 reason: None,
                 context_fresh: false,
+                memory_in_summary: false,
                 checkpoint: cookie_agent_protocol::ContextCheckpoint::NativeWindow { window },
                 boundaries: cookie_agent_protocol::ContextCheckpointBoundaries {
                     source_from_seq: 2,

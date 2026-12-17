@@ -565,14 +565,16 @@ fn close_event_dependencies<'a>(events: &[&'a StoredEvent], selected: &mut Vec<&
     }
 }
 
-/// The `AGENTS.md` and memory turns a checkpoint read as it began, to sit
-/// before the conversation once it commits with `context_fresh`
+/// The `AGENTS.md` turn a checkpoint read as it began, to sit before the
+/// conversation once it commits with `context_fresh`
 /// (`docs/site/specs/forever-sessions.md` section 5.2): what a projection of
-/// it counts, before the log holds them.
+/// it counts, before the log holds it. It reads no memory: its summary
+/// carries what the model read (`memory_in_summary`;
+/// `docs/site/specs/memory.md` section 7.3), so no memory turn sits before
+/// the conversation it projects.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct FreshTurns {
     pub(crate) agent_md: Option<String>,
-    pub(crate) memory: Option<String>,
 }
 
 /// Checkpoints the log does not hold yet, such as one being projected.
@@ -584,20 +586,26 @@ struct Floors {
     /// It composes the context afresh: no skill before it sits before the
     /// conversation.
     fresh: Option<u64>,
+    /// Its summary carries memory: no snapshot recorded before it sits before
+    /// the conversation (`docs/site/specs/memory.md` section 7.3).
+    memory: Option<u64>,
 }
 
 impl Floors {
     fn pinning(seq: u64) -> Self {
         Self {
             pin: Some(seq),
-            fresh: None,
+            ..Self::default()
         }
     }
 
+    /// A checkpoint at `seq` this build would commit: it composes the context
+    /// afresh and its summary carries memory.
     fn fresh_at(seq: u64) -> Self {
         Self {
             pin: Some(seq),
             fresh: Some(seq),
+            memory: Some(seq),
         }
     }
 }
@@ -609,19 +617,30 @@ fn pinned_history_len(
 ) -> usize {
     let boundary = context_boundary(events).max(floors.pin);
     let fresh_floor = latest_fresh_checkpoint(events).max(floors.fresh);
-    let (agent_md, memory) = match fresh {
-        Some(fresh) => (fresh.agent_md.is_some(), fresh.memory.is_some()),
-        None => (
-            !latest_agent_md_events(events).is_empty(),
-            latest_memory_turn(events).is_some(),
-        ),
+    let agent_md = match fresh {
+        Some(fresh) => fresh.agent_md.is_some(),
+        None => !latest_agent_md_events(events).is_empty(),
     };
     usize::from(agent_md)
-        + usize::from(memory)
+        + usize::from(latest_memory_turn(events, floors).is_some())
         + events
             .iter()
             .filter(|event| pinned_skill(event, boundary, fresh_floor))
             .count()
+}
+
+/// The latest checkpoint that composed the context afresh and read memory
+/// again as it did: one with `context_fresh` but not `memory_in_summary`. A
+/// machine's memories recorded in place before it are in its snapshot.
+fn latest_memory_fold_checkpoint(events: &[&StoredEvent]) -> Option<u64> {
+    events.iter().rev().find_map(|event| match &event.payload {
+        EventPayload::ContextCheckpointCommitted { commit }
+            if commit.context_fresh && !commit.memory_in_summary =>
+        {
+            Some(event.seq)
+        }
+        _ => None,
+    })
 }
 
 /// The latest checkpoint that composed the context afresh.
@@ -820,7 +839,9 @@ pub(crate) fn compaction_prefix_history<E: Borrow<StoredEvent>>(
     }
     // The summarizer sees what it replaces, loaded skills included, which the
     // checkpoint does not carry (`docs/site/specs/forever-sessions.md`
-    // section 5.2), and the current `AGENTS.md` and memory it is told to omit.
+    // section 5.2), the current `AGENTS.md` it is told to omit, and the
+    // memory the checkpoint carries in its summary (`docs/site/specs/memory.md`
+    // section 7.3).
     let latest_pinned_seqs = latest_pinned_seqs(events);
     visible.retain(|event| event.seq < recent_from_seq || latest_pinned_seqs.contains(&event.seq));
     close_event_dependencies(events, &mut visible);
@@ -1282,6 +1303,9 @@ fn assemble_history_with_replay(
     let refreshed = latest_refresh(context_events);
     // In-place additions before this are in the turns before the conversation.
     let folded = refreshed.max(fresh_floor);
+    // A checkpoint whose summary carries memory read none afresh: a machine's
+    // memories it kept render where they were recorded, as any kept turn.
+    let memory_folded = refreshed.max(latest_memory_fold_checkpoint(context_events));
     for event in context_events {
         match &event.payload {
             EventPayload::NativeReplayCut { through_seq, .. } => {
@@ -1358,10 +1382,7 @@ fn assemble_history_with_replay(
             .collect::<Vec<_>>();
         (!loaded.is_empty()).then(|| agent_md_turn(&loaded))
     };
-    let loaded_memory = match fresh {
-        Some(fresh) => fresh.memory.clone(),
-        None => latest_memory_turn(context_events),
-    };
+    let loaded_memory = latest_memory_turn(context_events, floors);
     let tail = CheckpointTail::of(context_events);
     // Scoped deliveries are never pinned; even the kept conversation tail
     // of a checkpoint does not make earlier bodies visible for references.
@@ -1482,7 +1503,7 @@ fn assemble_history_with_replay(
             EventPayload::MemoryLoaded {
                 snapshot,
                 in_place: true,
-            } if folded.is_none_or(|folded| envelope.seq > folded) => {
+            } if memory_folded.is_none_or(|folded| envelope.seq > folded) => {
                 if let Some(turn) = cookie_agent_protocol::model_text::machine_memory_turn(snapshot)
                 {
                     logical.push(LogicalTurn::User(user_text(&turn)));
@@ -2119,16 +2140,27 @@ pub(crate) fn unfolded_in_place_agent_md<'a>(events: &[&'a StoredEvent]) -> Vec<
         .collect()
 }
 
+/// Whether the model reads a memory turn before the conversation of
+/// `events` (`docs/site/specs/memory.md` section 7.3).
+pub(crate) fn has_memory_turn<E: Borrow<StoredEvent>>(events: &[E]) -> bool {
+    latest_memory_turn(&crate::events::event_refs(events), Floors::default()).is_some()
+}
+
 /// The latest `memory_loaded` of the log, empty or not.
 fn latest_memory_event<'a>(events: &[&'a StoredEvent]) -> Option<&'a StoredEvent> {
     crate::events::model_context::latest_memory_position(events).map(|position| events[position])
 }
 
 /// The memory turn of the latest `memory_loaded`, placed after `AGENTS.md`
-/// and pinned through compaction; none when the latest snapshot is empty
-/// (`docs/site/specs/memory.md` section 7.3).
-fn latest_memory_turn(events: &[&StoredEvent]) -> Option<String> {
-    match &latest_memory_event(events)?.payload {
+/// and pinned through a checkpoint an earlier build wrote; none when the
+/// latest snapshot is empty, or a checkpoint whose summary carries memory
+/// came after it (`docs/site/specs/memory.md` section 7.3).
+fn latest_memory_turn(events: &[&StoredEvent], floors: Floors) -> Option<String> {
+    let event = latest_memory_event(events)?;
+    if floors.memory.is_some_and(|floor| event.seq < floor) {
+        return None;
+    }
+    match &event.payload {
         EventPayload::MemoryLoaded { snapshot, .. } => {
             crate::memory::render::snapshot_turn(snapshot)
         }
@@ -2247,7 +2279,6 @@ pub(crate) fn assert_assembles_as_whole(
     tails.extend(candidates.last().map(|seq| Some(*seq)));
     let fresh = FreshTurns {
         agent_md: Some("fresh AGENTS.md".into()),
-        memory: None,
     };
     for recent_from in tails {
         for fresh in [None, Some(&fresh)] {

@@ -275,7 +275,7 @@ Read at `b339c902e`, it needs:
 |---|---|---|
 | Events from the summary's `recent_from_seq`, or after a provider window's `source_through_seq` | Both start before the checkpoint record | The window starts at the earlier of them, so a switch to a model that cannot use the window still has the summary's range |
 | Every `SkillLoaded` before the boundary | Of any age today, with its full body | **Not carried** (section 5.2): the skill tool reads fresh when called |
-| The latest `AGENTS.md` and memory records | Latest of their kind, from the run's start | **Read fresh at each checkpoint** (section 5.2) |
+| The latest `AGENTS.md` and memory records | Latest of their kind, from the run's start | **Read fresh at each checkpoint** (section 5.2); since 2026-12-16 memory goes into the summary instead |
 | Producer admissions not yet consumed | Of any age | Pinned records, chosen by the fold of section 3.1, with each one's acceptance, and the acceptance of a message admitted in the window (section 12) |
 | What `close_event_dependencies` pulls in: an applied input's submission, a started call's turn, a terminated call's start | "Late tool completions can refer to events before the retained range" | At a checkpoint, pin the closure. Afterwards, open calls' records and inputs not yet applied are pinned, so any later reference resolves |
 | Latest `NativeReplayCut`, `ToolCallLinked`, `ToolOutputElided`, whether any producer message exists | `assemble_history_with_replay`'s forward pass over everything | The cut that reaches furthest is pinned, and so are the latest `run_started` and its latest `system_prompt_composed` (section 12). Links and elisions matter only for calls in view, which the window and pins hold |
@@ -296,7 +296,7 @@ user, 2026-11-06; ACP sessions are the opposite, section 3.4).
 | System prompt, with its skill listing | At the checkpoint, inside a run; between runs, at the next run (section 12) | At the next run, so a run that never ends keeps the prompt it started with |
 | Tool round | At the checkpoint, for the request right after it | At the request after that one |
 | `AGENTS.md`, from every coding attachment | At the checkpoint | At the next run, so a compaction mid-run keeps the old one until then |
-| Memory snapshot | At the checkpoint | The same as `AGENTS.md` |
+| Memory snapshot | Not at all: the summary carries it (the user, 2026-12-16; [memory](memory.md) section 7.3) | Read again at the checkpoint, as `AGENTS.md` is, by checkpoints written before 2026-12-16 |
 | A skill's body | **Only when `/skill` or the skill tool is called** | Read when called, then pinned forever |
 
 **A loaded skill is a regular turn.** `invoke_skill` already reads the skill afresh on every call.
@@ -323,7 +323,8 @@ What follows from that:
   records `skill_invocation_noted` instead of a body, so a load after compaction would show the
   model nothing.
 - **The summarizer's prompt changes.** It stops being told to omit loaded skills, and is still
-  told to omit `AGENTS.md`.
+  told to omit `AGENTS.md`. Since 2026-12-16 it is no longer told to omit the memory snapshot
+  either.
 - **What a load granted stays.** A skill's permission overlay and model, in memory by session
   (`skills_runtime`), survive a refresh point (the user, 2026-11-06), so no approval prompt
   appears mid-task because of compaction.
@@ -335,10 +336,18 @@ prompt in force it is recorded as `system_prompt_composed`, and the run's later 
 (section 12). The run's agent otherwise stays as it was admitted: its permissions, models, and
 limits come from the run's frozen policy, which only the next run freezes again.
 
-**`AGENTS.md` and memory** are read as compaction starts, as their size counts in its budgets, and
-held in memory. They are written just before the commit, so a compaction that fails leaves no
-trace. If one cannot be read, the latest record is written again, from `state()`, so a machine
-that is away does not lose its instructions, as a refresh already does for memory.
+**`AGENTS.md`** is read as compaction starts, as its size counts in its budgets, and held in
+memory. It is written just before the commit, so a compaction that fails leaves no trace. If it
+cannot be read, the latest record is written again, from `state()`, so a machine that is away does
+not lose its instructions.
+
+**Memory goes into the summary** (the user, 2026-12-16). A checkpoint takes no memory snapshot:
+the summarizer reads the memory turn as ordinary context, and the commit says so with
+`memory_in_summary` (client protocol 4.7.0). After it, no snapshot recorded before it reaches the
+model, whether it reads the summary or the provider window, and the first run after it takes a
+snapshot only for one of [memory](memory.md) section 7.2's other reasons. A checkpoint written
+before 2026-12-16 recorded a snapshot just before itself, as it does `AGENTS.md`, and its summary
+was told to leave memory out, so under it the latest snapshot stays before the conversation.
 
 **Existing logs.** A commit gains an optional `context_fresh`, which is additive. Selection pins
 older records only under a commit without it, so existing logs read as they did, and hold those
@@ -1790,7 +1799,9 @@ a review in the golden scenario.
   `saw_memories` marks what it showed once its record is appended, at a run's admission, a checkpoint's
   commit, and a machine's memories added in place or in `attach_machine`'s result; the last marks only
   the machine memories it shows, not the user's, agent's, or project's memories its snapshot read
-  (`a_compaction_that_records_nothing_leaves_memory_unseen`).
+  (`a_compaction_that_records_nothing_leaves_memory_unseen`). Since 2026-12-16 a checkpoint takes no
+  snapshot at all (section 5.2), so that test is gone; `a_compaction_leaves_memory_to_its_summary`
+  checks that a compaction marks nothing seen.
 - **A failed first review's turn goes with what it read.** The turn was kept in memory with the session
   log's cut count, which is the open log's own and starts at zero when a log opens again, and nothing
   forgot it: a revert, then the session leaving memory, let the next review take a turn showing reverted

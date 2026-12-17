@@ -2572,14 +2572,23 @@ pub struct ContextCheckpointCommit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<crate::Open<CheckpointReason>>,
     /// The context before the conversation was composed afresh for this
-    /// checkpoint: `AGENTS.md` and the memory snapshot were recorded again
-    /// just before it, and nothing from before its kept range is pinned,
+    /// checkpoint: `AGENTS.md` and, unless `memory_in_summary` is set, the
+    /// memory snapshot were recorded again just before it, and nothing from
+    /// before its kept range is pinned,
     /// loaded skills included (`docs/site/specs/forever-sessions.md` section
     /// 5.2; client protocol 1.90.0). Absent in logs written before, whose
     /// checkpoints keep pinning the latest `AGENTS.md`, memory, and every
     /// loaded skill.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub context_fresh: bool,
+    /// The checkpoint's summary carries the memory the model read before it:
+    /// no memory snapshot recorded before it reaches the model after it, and
+    /// it recorded none of its own (`docs/site/specs/memory.md` section 7.3;
+    /// client protocol 4.7.0). Absent in logs written before, whose
+    /// summaries were told to leave memory out and keep the latest snapshot
+    /// before the conversation.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub memory_in_summary: bool,
 }
 impl ContextCheckpointCommit {
     pub fn validate(&self) -> Result<(), EventSchemaError> {
@@ -2678,6 +2687,8 @@ impl<'de> Deserialize<'de> for ContextCheckpointCommit {
             reason: Option<crate::Open<CheckpointReason>>,
             #[serde(default)]
             context_fresh: bool,
+            #[serde(default)]
+            memory_in_summary: bool,
         }
         let w = Wire::deserialize(d)?;
         let value = Self {
@@ -2686,6 +2697,7 @@ impl<'de> Deserialize<'de> for ContextCheckpointCommit {
             budgets: w.budgets,
             reason: w.reason,
             context_fresh: w.context_fresh,
+            memory_in_summary: w.memory_in_summary,
         };
         value.validate().map_err(serde::de::Error::custom)?;
         Ok(value)

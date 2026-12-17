@@ -831,6 +831,8 @@ impl Engine {
             // Incoming native runs already loaded their instructions and
             // memory. This handoff has not refreshed them, so keep them.
             context_fresh: incoming_acp,
+            // The agent summarized a context that held no memory of cookie's.
+            memory_in_summary: false,
         };
         if commit.validate().is_err() {
             return refuse(

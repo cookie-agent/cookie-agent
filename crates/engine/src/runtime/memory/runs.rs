@@ -14,6 +14,7 @@ use cookie_agent_protocol::{
     RuntimeId, SessionId, SessionOrigin, SessionPermissionOverlay, Sha256Digest, StoredEvent,
 };
 
+use crate::events::MemorySince;
 use crate::runtime::{Engine, EngineError, event_origin};
 use crate::{
     memory::{
@@ -284,13 +285,13 @@ pub(in crate::runtime) enum SnapshotMode {
 }
 
 /// The snapshot of the `memory_loaded` record `latest`, and whether a
-/// compaction finished after it.
+/// compaction whose summary left memory out finished after it.
 fn latest_snapshot(
-    latest: Option<&(std::sync::Arc<StoredEvent>, bool)>,
+    latest: Option<&(std::sync::Arc<StoredEvent>, MemorySince)>,
 ) -> Option<(&MemorySnapshot, bool)> {
-    let (event, compacted) = latest?;
+    let (event, since) = latest?;
     match &event.payload {
-        Event::MemoryLoaded { snapshot, .. } => Some((snapshot, *compacted)),
+        Event::MemoryLoaded { snapshot, .. } => Some((snapshot, since.compacted)),
         _ => None,
     }
 }
@@ -491,38 +492,6 @@ impl Engine {
         .await;
     }
 
-    /// The snapshot a checkpoint records just before it commits, as it
-    /// composes the context afresh (`docs/site/specs/forever-sessions.md`
-    /// section 5.2): one taken as a refresh takes it, or, when it cannot be
-    /// read, the latest record's again, as the checkpoint pins nothing from
-    /// before it. `None` when there is nothing to record: memory is not
-    /// available and the model reads none. With it, what it showed, which the
-    /// session sees only once the checkpoint records it.
-    pub(in crate::runtime) async fn checkpoint_memory_snapshot(
-        &self,
-        session: SessionId,
-        policy: &FrozenRunPolicy,
-    ) -> Result<Option<(MemorySnapshot, ShownMemories)>, EngineError> {
-        match self
-            .take_memory_snapshot_or_fail(session, policy, SnapshotMode::Refresh)
-            .await?
-        {
-            Ok(taken) => Ok(taken.map(|taken| (taken.snapshot, taken.shown))),
-            Err(()) => Ok(self
-                .inner
-                .store
-                .get(session)?
-                .log
-                .last_memory_loaded()
-                .and_then(|(event, _)| match &event.payload {
-                    Event::MemoryLoaded { snapshot, .. } => {
-                        Some((snapshot.clone(), ShownMemories::default()))
-                    }
-                    _ => None,
-                })),
-        }
-    }
-
     /// The `memory_loaded` a run's admission records in `mode`, and whether
     /// the turn the model reads changed; `None` when it records none. A
     /// snapshot that cannot be read is reported and left out, keeping the
@@ -589,7 +558,9 @@ impl Engine {
             project,
             rules: memory_rules_fingerprint(&policy.agent, &projection.permission_overlay),
         };
-        let shown = latest_snapshot(latest.as_ref())
+        // A snapshot a checkpoint's summary took over no longer reaches the
+        // model.
+        let shown = latest_snapshot(latest.as_ref().filter(|(_, since)| !since.summarized))
             .and_then(|(snapshot, _)| crate::memory::render::snapshot_turn(snapshot));
         let change = match mode {
             SnapshotMode::Refresh if access.available => SnapshotChange::Take,

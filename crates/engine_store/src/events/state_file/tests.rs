@@ -35,9 +35,11 @@ use crate::session::projection;
 /// the independent history-format stamp already invalidates earlier caches.
 /// Re-recorded under version 21 for the format-8 golden logs, which are new
 /// recordings: no fold changed, so a format-7 log's state file stays valid.
+/// Version 22: the index notes, of the checkpoints after the latest memory
+/// snapshot, whether one's summary carries memory (`memory_in_summary`).
 const RECORDED_DIGEST: (u32, &str) = (
-    21,
-    "025f83814b643f210cff673aed1ad6436c35835b0cfd0c40b5f9277a1d4c34b1",
+    22,
+    "9432bc9905f1fca3d00eb2b1c32169b6107c8b1d94e200e7e4e49f8e324bc097",
 );
 
 fn golden_root() -> PathBuf {

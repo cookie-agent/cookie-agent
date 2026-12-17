@@ -1150,9 +1150,12 @@ after the summary; the two do not overlap. Active history is the currently assem
 not a reload of events replaced by earlier checkpoints. The original saved log
 is preserved; retained recent messages are replayed from it. System and tool
 context comes first, followed by the `AGENTS.md` turn, the memory turn, the
-summary, and the recent messages. A checkpoint with `context_fresh` records its
-`AGENTS.md` and memory again just before itself and pins nothing older; one
-without it, in an older log, pins the latest `AGENTS.md`,
+summary, and the recent messages. A checkpoint with `memory_in_summary` leaves
+memory to its summary: there is a memory turn only when a `memory_loaded` was
+recorded after it. A checkpoint with `context_fresh` records its
+`AGENTS.md`, and without `memory_in_summary` its memory, again just before
+itself, and pins nothing older; one without it, in an older log, pins the
+latest `AGENTS.md`,
 the latest memory snapshot, and every skill loaded before it, which then sit
 between the memory turn and the summary. See [Compaction](../sessions/compaction.md) for selection
 and fit rules.
@@ -1165,7 +1168,8 @@ The retention fields:
 | `budgets.keep_recent_tokens` | `u64` | Effective recent-history token budget for this checkpoint, not the raw configured request or a count of retained tokens. |
 | `checkpoint.native` | object, optional | On an `internal_summary` checkpoint, the provider window compacted from the same events (`window`) and the last event it covers (`source_through_seq`). Absent when native compaction was not attempted or failed. |
 | `reason` | object, optional | Why the checkpoint was made, when not for size, overflow, or a manual request: `{"type": "cache_expiry", "expires_at", "next_fire"?, "job_id"?}`, a compaction [before the prompt cache expired](../sessions/compaction.md#before-the-cache-expires), for the scheduled job `job_id` firing at `next_fire` when one decided it; or `{"type": "agent_switch", "from", "to", "summarized_by", "fallback"?}`, the summary of the whole session, keeping no recent messages, that the ACP agent `to` starts from after the turns of `from` ([switching agents](../extend/acp-agents.md#switching-agents)), written by cookie's compaction agent (`summarized_by: "native"`) or by the outgoing ACP agent in a fork of its conversation (`"agent"`); `fallback` says why the outgoing ACP agent did not write it (`no_coverage`, `unreachable`, `no_fork`, or `no_answer`). A reader treats a type it does not know as no reason. |
-| `context_fresh` | bool, optional | The context before the conversation was composed afresh for this checkpoint: `agent_md_loaded` and `memory_loaded` recorded just before it hold what the model reads, and a skill loaded before the kept range is not carried. Absent, or `false`, in older checkpoints. |
+| `context_fresh` | bool, optional | The context before the conversation was composed afresh for this checkpoint: `agent_md_loaded` and, without `memory_in_summary`, `memory_loaded` recorded just before it hold what the model reads, and a skill loaded before the kept range is not carried. Absent, or `false`, in older checkpoints. |
+| `memory_in_summary` | bool, optional | The summary carries the memory the model read: the checkpoint recorded no `memory_loaded`, and none recorded before it reaches the model after it (client protocol 4.7.0, [memory spec](../specs/memory.md) section 7.3). Absent, or `false`, in older checkpoints, whose summaries left memory out and which keep the latest snapshot before the conversation. |
 | `checkpoint.folded_tools` | string array, optional | On an `internal_summary` checkpoint, the [deferred tools](#deferred-tools) loaded before it, and the previous checkpoint's: the next tool round declares them up front. Absent when empty; at most 1,024 names. |
 
 The effective budget is at most `min(configured keep_recent_tokens,

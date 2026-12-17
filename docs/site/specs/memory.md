@@ -471,7 +471,11 @@ Root and delegated runs follow the same rules, each in its own session's
 log. A run appends a new `memory_loaded` when any of these holds:
 
 - memory is available and the session has no non-empty `memory_loaded` yet;
-- memory is available and a compaction finished after the latest one;
+- memory is available and a compaction finished after the latest one whose
+  checkpoint has no `memory_in_summary`, which only builds before 2026-12-16
+  wrote (a checkpoint written since leaves memory to its summary, so the run
+  after it takes a snapshot only for one of the other reasons; the user,
+  2026-12-16);
 - the set of the session's machines changed since the latest one;
 - the run's agent differs from the latest one's;
 - whether memory is available changed since the latest one: `global` was
@@ -486,21 +490,36 @@ one prompt-cache miss, just as detaching a runtime already does.
 
 Writes in the middle of a session change the files, never the current
 snapshot. Edits the user makes through `/memory` or the CLI do not refresh
-open sessions either; new sessions and the next compaction see them. Only the
+open sessions either; new sessions and the next snapshot see them. Only the
 points above ever change the snapshot.
 
 ### 7.3 Place in history
 
-History assembly renders the latest `memory_loaded` as one user turn. A
-checkpoint records `AGENTS.md` and a snapshot again just before it commits
-(since client protocol 1.90.0, [forever sessions](forever-sessions.md) section
-5.2); an older one pins the latest through compaction. A run's history starts:
+History assembly renders the latest `memory_loaded` as one user turn, unless
+a checkpoint whose summary carries memory came after it.
+
+**Since 2026-12-16 a compaction leaves memory to its summary** (the user,
+2026-12-16). The memory turn is ordinary context to the summarizer, which is
+no longer told to omit it (it is still told to omit `AGENTS.md`). The
+checkpoint takes no snapshot and records `memory_in_summary` (client protocol
+4.7.0). After it, no snapshot recorded before it reaches the model, through
+its summary or its provider window alike, so the model never reads the same
+memory twice; a snapshot recorded after it, for a reason of
+[section 7.2](#72-when-a-snapshot-is-taken), sits before the conversation as
+below. A machine's memories added in place within the checkpoint's kept
+range stay where they were recorded, as any kept turn does.
+
+Older checkpoints keep memory pinned: their summaries were told to leave it
+out. One with `context_fresh` (client protocol 1.90.0,
+[forever sessions](forever-sessions.md) section 5.2) recorded `AGENTS.md` and a
+snapshot again just before it committed; an older one pins the latest
+snapshot through compaction. A run's history starts:
 
 | Position | Role | Content | Changes when |
 |---|---|---|---|
 | 0 | system | Agent prompt, machines block ([section 3.4](#34-what-the-model-is-told)), tool instructions, skill listing | Every run recomposes it; it is stable while agent, attachments, and tools are |
 | 1 | user | `AGENTS.md` reminder, if any (root runs only) | A root run loads different files |
-| 2 | user | **Memory snapshot**, if the latest `memory_loaded` is not empty | Only at the points in [section 7.2](#72-when-a-snapshot-is-taken) |
+| 2 | user | **Memory snapshot**, if the latest `memory_loaded` is not empty and no checkpoint with `memory_in_summary` came after it | Only at the points in [section 7.2](#72-when-a-snapshot-is-taken), and at such a checkpoint, which drops it |
 | 3… | user | Loaded skills, pinned, only after a refresh that is not a checkpoint, or under a checkpoint without `context_fresh`; otherwise a skill is a turn where it was loaded | A skill is loaded |
 | … | | Compaction summary, then the conversation | Every turn |
 

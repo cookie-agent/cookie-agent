@@ -1964,6 +1964,7 @@ fn checkpoint_validation_allows_predictive_trigger_and_requires_shrink() {
     let mut commit = ContextCheckpointCommit {
         reason: None,
         context_fresh: false,
+        memory_in_summary: false,
         checkpoint: ContextCheckpoint::InternalSummary {
             checkpoint,
             native: None,
@@ -2006,6 +2007,7 @@ fn checkpoint_recent_tail_is_required_and_stays_within_source() {
     let commit = ContextCheckpointCommit {
         reason: None,
         context_fresh: false,
+        memory_in_summary: false,
         checkpoint: ContextCheckpoint::InternalSummary {
             checkpoint,
             native: None,
@@ -2076,6 +2078,7 @@ fn native_checkpoint_rejects_recent_tail_boundary_and_budget() {
     let mut commit = ContextCheckpointCommit {
         reason: None,
         context_fresh: false,
+        memory_in_summary: false,
         checkpoint: ContextCheckpoint::NativeWindow { window },
         boundaries: ContextCheckpointBoundaries {
             source_from_seq: 1,
@@ -2257,6 +2260,7 @@ fn a_checkpoint_says_whether_it_refreshed_the_context() {
     );
     let fresh = ContextCheckpointCommit {
         context_fresh: true,
+        memory_in_summary: false,
         ..summary_commit(None)
     };
     let written = serde_json::to_value(&fresh).unwrap();
@@ -2267,10 +2271,34 @@ fn a_checkpoint_says_whether_it_refreshed_the_context() {
     );
 }
 
+/// `memory_in_summary` is written only when set, and a commit written before
+/// it reads as one whose summary left memory out.
+#[test]
+fn a_checkpoint_says_whether_its_summary_carries_memory() {
+    let older = serde_json::to_value(summary_commit(None)).unwrap();
+    assert!(older.get("memory_in_summary").is_none());
+    assert!(
+        !serde_json::from_value::<ContextCheckpointCommit>(older)
+            .unwrap()
+            .memory_in_summary
+    );
+    let carried = ContextCheckpointCommit {
+        memory_in_summary: true,
+        ..summary_commit(None)
+    };
+    let written = serde_json::to_value(&carried).unwrap();
+    assert_eq!(written["memory_in_summary"], json!(true));
+    assert_eq!(
+        serde_json::from_value::<ContextCheckpointCommit>(written).unwrap(),
+        carried
+    );
+}
+
 fn summary_commit(native: Option<CheckpointNativeWindow>) -> ContextCheckpointCommit {
     ContextCheckpointCommit {
         reason: None,
         context_fresh: false,
+        memory_in_summary: false,
         checkpoint: ContextCheckpoint::InternalSummary {
             checkpoint: InternalSummaryCheckpoint::new(
                 "summary".into(),

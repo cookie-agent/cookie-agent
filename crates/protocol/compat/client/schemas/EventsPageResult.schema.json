@@ -5722,7 +5722,11 @@
               "$ref": "#/$defs/ContextCheckpoint"
             },
             "context_fresh": {
-              "description": "The context before the conversation was composed afresh for this\ncheckpoint: `AGENTS.md` and the memory snapshot were recorded again\njust before it, and nothing from before its kept range is pinned,\nloaded skills included (`docs/site/specs/forever-sessions.md` section\n5.2; client protocol 1.90.0). Absent in logs written before, whose\ncheckpoints keep pinning the latest `AGENTS.md`, memory, and every\nloaded skill.",
+              "description": "The context before the conversation was composed afresh for this\ncheckpoint: `AGENTS.md` and, unless `memory_in_summary` is set, the\nmemory snapshot were recorded again just before it, and nothing from\nbefore its kept range is pinned,\nloaded skills included (`docs/site/specs/forever-sessions.md` section\n5.2; client protocol 1.90.0). Absent in logs written before, whose\ncheckpoints keep pinning the latest `AGENTS.md`, memory, and every\nloaded skill.",
+              "type": "boolean"
+            },
+            "memory_in_summary": {
+              "description": "The checkpoint's summary carries the memory the model read before it:\nno memory snapshot recorded before it reaches the model after it, and\nit recorded none of its own (`docs/site/specs/memory.md` section 7.3;\nclient protocol 4.7.0). Absent in logs written before, whose\nsummaries were told to leave memory out and keep the latest snapshot\nbefore the conversation.",
               "type": "boolean"
             },
             "reason": {

@@ -507,8 +507,10 @@ a new tool round. **A native session's checkpoint** composes the whole
 context afresh in the run that compacts
 ([forever sessions](../specs/forever-sessions.md), section 5.2):
 
-- the AGENTS.md and memory turns, read as compaction starts and recorded just
-  before the checkpoint;
+- the AGENTS.md turn, read as compaction starts and recorded just before the
+  checkpoint. Memory is not read again: the summary carries it, and the
+  memory turn recorded before the checkpoint leaves the context (since
+  2026-12-16; [memory spec](../specs/memory.md) section 7.3);
 - the system prompt, right after the checkpoint, as the run's admission
   composes it: the agent's body as its document reads now, the runtimes,
   attachments, tool instructions, and skills blocks, and the plugins'
