@@ -1416,7 +1416,8 @@ targets, for `cron` every enabled `primary` or `all` agent (the ones a
 new-session job can run), each with its mode, description, presets, models,
 and the permission keys its document declares; the actions left to the
 daemon's defaults share one `defaults:` line, and the defaults are listed
-once at the end. See
+once at the end. It also lists the models its agents can take: the native
+models once, and each ACP agent's own model values. See
 [`list_agents`](../reference/tools.md#list_agents).
 
 ### Webhook permissions

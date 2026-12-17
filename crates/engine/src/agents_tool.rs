@@ -35,7 +35,7 @@ use crate::{Engine, runtime::Inner};
 pub(crate) const PROVIDER_ID: &str = "builtin.agents";
 pub(crate) const LIST_AGENTS: &str = "list_agents";
 
-const DESCRIPTION: &str = "List the agents you can pick: for `subagent` the subagents `delegate_subagent` can start from here, for `cron` and `webhook` the agents a new-session cron job or webhook can run. Each shows its mode, description, presets, models, and the permission rules its document declares, with the actions left to the daemon's defaults on one `defaults:` line; the defaults themselves are listed once at the end. An ACP agent (an external agent such as Claude Code, marked `acp`) shows the runtimes that offer it and whether it runs here, on the one attached runtime that offers it. Leave `for` out to list them all.";
+const DESCRIPTION: &str = "List the agents you can pick: for `subagent` the subagents `delegate_subagent` can start from here, for `cron` and `webhook` the agents a new-session cron job or webhook can run. It also lists the models these agents can take: every native model once, and each ACP agent's own model values. Each shows its mode, description, presets, models, and the permission rules its document declares, with the actions left to the daemon's defaults on one `defaults:` line; the defaults themselves are listed once at the end. An ACP agent (an external agent such as Claude Code, marked `acp`) shows the runtimes that offer it and whether it runs here, on the one attached runtime that offers it. Leave `for` out to list them all.";
 
 /// What an agent is listed for.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -312,6 +312,87 @@ fn acp_placement_line(
     }
 }
 
+/// The values of the model option an ACP agent offered on any runtime it
+/// has started on, in the order first seen, each once.
+fn acp_model_values(offers: &crate::runtime_snapshot::AcpOffers) -> Vec<String> {
+    let mut values = Vec::<String>::new();
+    for offer in &offers.offers {
+        let Some(option) = crate::runtime::acp::options::model_option(&offer.known.options) else {
+            continue;
+        };
+        for value in &option.values {
+            if !values.contains(&value.value) {
+                values.push(value.value.clone());
+            }
+        }
+    }
+    values
+}
+
+/// What the three model names point to now, then every available model of
+/// the runtime grouped by provider.
+fn native_models_text(
+    runtime: &crate::runtime_snapshot::PublishedRuntime,
+    config: &cookie_agent_config::EngineConfig,
+) -> String {
+    let variables = crate::runtime_snapshot::ModelVariables::of(config);
+    let names = cookie_agent_config::ModelField::ALL.map(|field| {
+        let models = variables
+            .expand(&runtime.models, field, None, &mut Vec::new())
+            .into_iter()
+            .map(|expanded| expanded.model.to_string())
+            .collect::<Vec<_>>();
+        (field.name(), models)
+    });
+    // The map is ordered by key, which sorts by provider, then model.
+    let available = runtime
+        .models
+        .models()
+        .iter()
+        .filter(|(_, model)| {
+            model.model.status == cookie_agent_models::compiler::CompiledModelStatus::Available
+        })
+        .map(|(key, _)| key.to_string());
+    format_native_models(&names, available)
+}
+
+/// The native models block: the names line, then one line per provider with
+/// its models, from `available` model keys sorted by provider, then model.
+/// A name with no models is not set.
+fn format_native_models(
+    names: &[(&str, Vec<String>)],
+    available: impl IntoIterator<Item = String>,
+) -> String {
+    let names = names
+        .iter()
+        .map(|(name, models)| {
+            if models.is_empty() {
+                format!("{name} = not set")
+            } else {
+                format!("{name} = {}", models.join(", "))
+            }
+        })
+        .collect::<Vec<_>>();
+    let mut text = format!(
+        "Native models, for any native agent here:\n  {}",
+        names.join("; ")
+    );
+    let mut providers = Vec::<(String, Vec<String>)>::new();
+    for key in available {
+        let Some((provider, model)) = key.split_once('/') else {
+            continue;
+        };
+        match providers.last_mut() {
+            Some((last, models)) if last == provider => models.push(model.to_owned()),
+            _ => providers.push((provider.to_owned(), vec![model.to_owned()])),
+        }
+    }
+    for (provider, models) in providers {
+        let _ = write!(text, "\n  {provider}/: {}", models.join(", "));
+    }
+    text
+}
+
 fn mode_name(mode: cookie_agent_config::AgentMode) -> String {
     serde_json::to_value(mode)
         .ok()
@@ -339,6 +420,7 @@ impl Engine {
             cookie_agent_protocol::SessionOrigin::Delegated { depth, .. } => depth,
             cookie_agent_protocol::SessionOrigin::Root => 0,
         };
+        let config = self.inner.config.load();
         let attached = self
             .session_runtime_ids(session)
             .map_err(|error| ToolError::execution(error.to_string()))?;
@@ -349,6 +431,7 @@ impl Engine {
             filter,
             &self.current_runtime(),
             &attached,
+            &config.runtime,
         ))
     }
 }
@@ -367,6 +450,7 @@ pub(crate) fn render_agent_list(
     filter: Option<Use>,
     runtime: &crate::runtime_snapshot::PublishedRuntime,
     attached: &[RuntimeId],
+    config: &cookie_agent_config::EngineConfig,
 ) -> String {
     let delegate_targets = policy.delegate_targets(depth);
     // A new-session webhook runs its agent as a root too
@@ -392,6 +476,7 @@ pub(crate) fn render_agent_list(
     };
     let mut output = String::new();
     let (mut shows_root, mut shows_subagent) = (false, false);
+    let mut lists_native = false;
     for (id, agent) in policy.registry.agents() {
         let frontmatter = &agent.document.frontmatter;
         if !frontmatter.enabled || frontmatter.mode == cookie_agent_config::AgentMode::Internal {
@@ -417,6 +502,7 @@ pub(crate) fn render_agent_list(
         if uses.is_empty() {
             continue;
         }
+        lists_native |= agent.acp.is_none();
         let mode = mode_name(frontmatter.mode);
         let tag = if agent.acp.is_some() { ", acp" } else { "" };
         let _ = writeln!(output, "{id} ({mode}{tag}) — {}", frontmatter.description);
@@ -454,7 +540,7 @@ pub(crate) fn render_agent_list(
                 }
             })
             .collect::<Vec<_>>();
-        if agent.acp.is_some() {
+        if let Some(offers) = &agent.acp {
             // An ACP agent's `models` are its own model and effort values.
             let models = frontmatter
                 .acp
@@ -473,6 +559,15 @@ pub(crate) fn render_agent_list(
                 let _ = writeln!(output, "  models: this agent chooses its own default model");
             } else {
                 let _ = writeln!(output, "  models: {}", models.join(", "));
+            }
+            let values = acp_model_values(offers);
+            if values.is_empty() {
+                let _ = writeln!(
+                    output,
+                    "  model values: none known yet (the agent has not started on any runtime)"
+                );
+            } else {
+                let _ = writeln!(output, "  model values: {}", values.join(", "));
             }
         } else if !models.is_empty() {
             let _ = writeln!(output, "  models: {}", models.join(", "));
@@ -503,6 +598,10 @@ pub(crate) fn render_agent_list(
         return "No agents are usable from here.".to_owned();
     }
     output.push('\n');
+    if lists_native {
+        output.push_str(&native_models_text(runtime, config));
+        output.push_str("\n\n");
+    }
     for line in defaults_section(shows_root, shows_subagent) {
         let _ = writeln!(output, "{line}");
     }
@@ -651,7 +750,7 @@ impl PreparedExecutor for AgentsExecutor {
 mod tests {
     use cookie_agent_protocol::{AgentId, RuntimeId};
 
-    use super::acp_placement_line;
+    use super::{acp_model_values, acp_placement_line, format_native_models};
     use crate::runtime_snapshot::{AcpOffers, RuntimeAgent};
 
     fn offers(runtimes: &[(&str, bool, bool)]) -> AcpOffers {
@@ -701,6 +800,63 @@ mod tests {
         assert_eq!(
             acp_placement_line(&away, &attached(&["local"])),
             "no — disabled on runtime local"
+        );
+    }
+
+    #[test]
+    fn the_native_models_are_grouped_by_provider_under_the_names_line() {
+        let names = [
+            ("default_model", vec!["anthropic/opus".to_owned()]),
+            (
+                "small_model",
+                vec!["openai/mini".to_owned(), "deepseek/flash".to_owned()],
+            ),
+            ("utility_model", Vec::new()),
+        ];
+        let available = [
+            "anthropic/haiku",
+            "anthropic/opus",
+            "custom.x/a/b",
+            "openai/mini",
+        ]
+        .map(str::to_owned);
+        assert_eq!(
+            format_native_models(&names, available),
+            "Native models, for any native agent here:\n  \
+             default_model = anthropic/opus; small_model = openai/mini, deepseek/flash; \
+             utility_model = not set\n  \
+             anthropic/: haiku, opus\n  \
+             custom.x/: a/b\n  \
+             openai/: mini"
+        );
+    }
+
+    #[test]
+    fn an_acp_agents_model_values_come_from_every_runtime_it_started_on() {
+        let option = |id: &str, category: Option<&str>, values: &[&str]| {
+            serde_json::from_value(serde_json::json!({
+                "id": id,
+                "name": id,
+                "category": category,
+                "current_value": values[0],
+                "values": values
+                    .iter()
+                    .map(|value| serde_json::json!({"value": value, "name": value}))
+                    .collect::<Vec<_>>(),
+            }))
+            .unwrap()
+        };
+        let mut offers = offers(&[("labpc", true, true), ("local", true, true)]);
+        // Nothing known yet: no values.
+        assert!(acp_model_values(&offers).is_empty());
+        offers.offers[0].known.options = vec![
+            option("effort", Some("thought_level"), &["low", "high"]),
+            option("model", Some("model"), &["default", "opus", "sonnet"]),
+        ];
+        offers.offers[1].known.options = vec![option("model", Some("model"), &["sonnet", "haiku"])];
+        assert_eq!(
+            acp_model_values(&offers),
+            ["default", "opus", "sonnet", "haiku"]
         );
     }
 }

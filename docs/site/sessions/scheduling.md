@@ -295,7 +295,8 @@ pass `--url wss://host/ws --token <token>`. See
 
 The `global` runtime offers the cron tools, `cron_create`, `cron_list`,
 `cron_update`, `cron_delete`, and `cron_run`, plus `list_agents`, which lists
-the agents a new-session job may run with their models and starting rules.
+the agents a new-session job may run with their models (every native model
+once, each ACP agent's own values) and starting rules.
 Their arguments and descriptions are in the
 [tools reference](../reference/tools.md#cron-tools). An agent's `target` is
 `"self"`, a subagent's handle, or `{"new": {…}}`.

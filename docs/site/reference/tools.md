@@ -2292,7 +2292,7 @@ list_agents(for?: "subagent" | "cron" | "webhook")
 Description sent to the model:
 
 ```text
-List the agents you can pick: for `subagent` the subagents `delegate_subagent` can start from here, for `cron` and `webhook` the agents a new-session cron job or webhook can run. Each shows its mode, description, presets, models, and the permission rules its document declares, with the actions left to the daemon's defaults on one `defaults:` line; the defaults themselves are listed once at the end. An ACP agent (an external agent such as Claude Code, marked `acp`) shows the runtimes that offer it and whether it runs here, on the one attached runtime that offers it. Leave `for` out to list them all.
+List the agents you can pick: for `subagent` the subagents `delegate_subagent` can start from here, for `cron` and `webhook` the agents a new-session cron job or webhook can run. It also lists the models these agents can take: every native model once, and each ACP agent's own model values. Each shows its mode, description, presets, models, and the permission rules its document declares, with the actions left to the daemon's defaults on one `defaults:` line; the defaults themselves are listed once at the end. An ACP agent (an external agent such as Claude Code, marked `acp`) shows the runtimes that offer it and whether it runs here, on the one attached runtime that offers it. Leave `for` out to list them all.
 ```
 
 Only when the session has the `global` runtime attached and the run is offered `delegate_subagent`, a cron tool, or a webhook tool. It has no permission of its own.
@@ -2343,6 +2343,16 @@ which ones only some modes get, and what `${session_machine}`,
 `${session_project}`, and `${workspace_dir}` stand for. The result ends
 with `Whatever no rule matches asks.` ([cron spec](../specs/cron.md)
 section 8.1).
+
+Whatever `for` says, a call also lists the models its agents can take. When
+it shows at least one native agent, a `Native models` block follows the
+agents, once: what `default_model`, `small_model`, and `utility_model` point
+to now (a field holding a fallback list shows its models joined by `, `; an
+unset one reads `not set`), then every available model of every connected
+provider, grouped by provider so each provider ID is written once. Any
+native agent can take any of them. An ACP agent adds a `model values:` line
+with every value its model option offers, or says none are known yet when it
+has not started on any runtime. Effort levels are not listed.
 
 ## Machine tools
 

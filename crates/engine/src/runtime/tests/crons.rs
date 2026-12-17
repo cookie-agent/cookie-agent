@@ -1301,6 +1301,50 @@ async fn agents_target_only_themselves_and_sessions_below_them() {
     }
 }
 
+/// The native models block of `list_agents`: once per call, for every `for`
+/// value and with none, grouped by provider under a line saying what the
+/// three names point to (set, a list, and unset).
+#[tokio::test]
+async fn list_agents_lists_the_native_models_once_for_every_for() {
+    use cookie_agent_config::{ConfiguredModel, ConfiguredModels};
+    let (endpoint, _responses, _captured) = scripted_channel_server(0).await;
+    let primary = "---\ndescription: Primary test agent\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  subagent:\n    worker: allow\n---\nPrimary prompt.\n";
+    let (fixture, selection) =
+        custom_fixture_with_endpoint_primary_and_internal(&endpoint, primary, None, None, false);
+    let policy = frozen_root_policy(&fixture, &selection);
+    let runtime = fixture.engine.current_runtime();
+    let overlay = cookie_agent_protocol::SessionPermissionOverlay::default();
+    let model = |key: &str| ConfiguredModel {
+        model: key.parse().expect("model key"),
+        variant: None,
+    };
+    let mut config = fixture.engine.inner.config.load().runtime.clone();
+    config.default_model = Some(ConfiguredModels::single(model("custom.test/group/model")));
+    config.small_model = ConfiguredModels::new(vec![
+        model("custom.test/group/fallback"),
+        model("custom.test/group/model"),
+    ]);
+    config.utility_model = None;
+    let list = |filter| {
+        crate::agents_tool::render_agent_list(&policy, &overlay, 0, filter, &runtime, &[], &config)
+    };
+    let block = "\
+Native models, for any native agent here:
+  default_model = custom.test/group/model; small_model = custom.test/group/fallback, custom.test/group/model; utility_model = not set
+  custom.test/: group/fallback, group/model
+";
+    for filter in [
+        None,
+        Some(crate::agents_tool::Use::Subagent),
+        Some(crate::agents_tool::Use::Cron),
+        Some(crate::agents_tool::Use::Webhook),
+    ] {
+        let text = list(filter);
+        assert_eq!(text.matches(block).count(), 1, "{filter:?}: {text}");
+        assert_eq!(text.matches("Native models").count(), 1, "{text}");
+    }
+}
+
 /// `list_agents` for a primary agent with declared keys, a `subagent`
 /// agent (delegation only: a new-session job cannot run it), and an `all`
 /// agent (both uses, so a root block and a subagent block): declared keys in
@@ -1321,8 +1365,17 @@ async fn list_agents_shows_declared_rules_and_collapses_the_defaults() {
     let policy = frozen_root_policy(&fixture, &selection);
     let runtime = fixture.engine.current_runtime();
     let overlay = cookie_agent_protocol::SessionPermissionOverlay::default();
-    let list =
-        |filter| crate::agents_tool::render_agent_list(&policy, &overlay, 0, filter, &runtime, &[]);
+    let list = |filter| {
+        crate::agents_tool::render_agent_list(
+            &policy,
+            &overlay,
+            0,
+            filter,
+            &runtime,
+            &[],
+            &fixture.engine.inner.config.load().runtime,
+        )
+    };
     assert_eq!(
         list(None),
         "\
@@ -1349,6 +1402,10 @@ worker (subagent) — Worker test agent
   usable for: subagent
   permissions:
     defaults: read, write, web_fetch, mcp, subagent, memory, memory_write, asset, share, forward, message
+
+Native models, for any native agent here:
+  default_model = not set; small_model = not set; utility_model = not set
+  custom.test/: group/fallback, group/model
 
 Defaults (for actions an agent document names no key for):
   as a root run:
@@ -1398,6 +1455,10 @@ worker (subagent) — Worker test agent
   usable for: subagent
   permissions:
     defaults: read, write, web_fetch, mcp, subagent, memory, memory_write, asset, share, forward, message
+
+Native models, for any native agent here:
+  default_model = not set; small_model = not set; utility_model = not set
+  custom.test/: group/fallback, group/model
 
 Defaults (for actions an agent document names no key for):
   as a subagent:
