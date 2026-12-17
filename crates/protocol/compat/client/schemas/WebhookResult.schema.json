@@ -81,28 +81,27 @@
       ],
       "type": "object"
     },
-    "ModelSelection": {
-      "description": "One exact base or named-variant model selection.",
+    "JobModel": {
+      "description": "The model choice of a new-session job's or webhook's sessions: a model and\nan effort, both optional, resolved at every fire (client protocol 5.0.0;\n`docs/site/specs/delegate-model-effort.md` section 8).",
       "properties": {
-        "model": {
-          "maxLength": 512,
-          "minLength": 3,
-          "pattern": "^[a-z0-9][a-z0-9._-]{0,127}/[^/\\s\\u0000-\\u001f\\u007f-\\u009f\\[\\]]+(?:/[^/\\s\\u0000-\\u001f\\u007f-\\u009f\\[\\]]+)*$",
-          "type": "string"
+        "effort": {
+          "description": "How much the sessions think, 0 (the model's least thinking) to 100\n(its most), laid over each model's own levels; each model's default\nlevel when omitted.",
+          "format": "int64",
+          "maximum": 100,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
-        "variant": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^(?!base$)[a-z0-9][a-z0-9._-]{0,63}$",
+        "model": {
+          "description": "A model key (`openai/gpt-6.2-sol`), `default_model`, `small_model`,\nor `utility_model`, or for an ACP agent one of its own model values;\nthe agent's own models when omitted.",
           "type": [
             "string",
             "null"
           ]
         }
       },
-      "required": [
-        "model"
-      ],
       "type": "object"
     },
     "PermissionEffect": {
@@ -783,13 +782,13 @@
         "model": {
           "anyOf": [
             {
-              "$ref": "#/$defs/ModelSelection"
+              "$ref": "#/$defs/JobModel"
             },
             {
               "type": "null"
             }
           ],
-          "description": "A model pin; the agent's own model chain when omitted. Only clients\nset it."
+          "description": "The model choice of each session, as a cron template's."
         },
         "permission_rules": {
           "description": "Rules added to each session as its permission overlay.",

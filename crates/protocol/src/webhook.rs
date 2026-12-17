@@ -13,9 +13,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{
-    AgentId, CronActor, CronRunEnd, CronThread, ModelSelection, Open, PermissionMode,
-    PermissionRule, ProducerDeliveryMode, ProjectId, ProjectRuntime, RunId, SessionId, TargetKind,
-    WebhookId,
+    AgentId, CronActor, CronRunEnd, CronThread, JobModel, Open, PermissionMode, PermissionRule,
+    ProducerDeliveryMode, ProjectId, ProjectRuntime, RunId, SessionId, TargetKind, WebhookId,
     agent::{AgentPresetNameSchema, deserialize_optional_preset},
 };
 
@@ -156,10 +155,9 @@ pub struct WebhookTemplate {
     )]
     #[schemars(with = "Option<AgentPresetNameSchema>")]
     pub preset: Option<String>,
-    /// A model pin; the agent's own model chain when omitted. Only clients
-    /// set it.
+    /// The model choice of each session, as a cron template's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model: Option<ModelSelection>,
+    pub model: Option<JobModel>,
     /// Rules added to each session as its permission overlay.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(length(max = 256))]

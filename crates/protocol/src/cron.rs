@@ -14,8 +14,8 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::{
-    AgentId, CronJobId, ModelSelection, Open, PermissionMode, PermissionRule, ProducerDeliveryMode,
-    ProjectId, ProjectRuntime, RunId, SessionId, SessionStatus,
+    AgentId, CronJobId, Open, PermissionMode, PermissionRule, ProducerDeliveryMode, ProjectId,
+    ProjectRuntime, RunId, SessionId, SessionStatus,
     agent::{AgentPresetNameSchema, deserialize_optional_preset},
 };
 
@@ -268,6 +268,24 @@ impl fmt::Display for TargetKind {
     }
 }
 
+/// The model choice of a new-session job's or webhook's sessions: a model and
+/// an effort, both optional, resolved at every fire (client protocol 5.0.0;
+/// `docs/site/specs/delegate-model-effort.md` section 8).
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct JobModel {
+    /// A model key (`openai/gpt-6.2-sol`), `default_model`, `small_model`,
+    /// or `utility_model`, or for an ACP agent one of its own model values;
+    /// the agent's own models when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// How much the sessions think, 0 (the model's least thinking) to 100
+    /// (its most), laid over each model's own levels; each model's default
+    /// level when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 0, max = 100))]
+    pub effort: Option<i64>,
+}
+
 /// What a new-session job's sessions start with. `runtimes`, `global`, and
 /// `cwd` have the shape of `session.create`'s members of the same names.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -282,10 +300,11 @@ pub struct CronTemplate {
     )]
     #[schemars(with = "Option<AgentPresetNameSchema>")]
     pub preset: Option<String>,
-    /// A model pin; the agent's own model chain when omitted. Only clients
-    /// set it.
+    /// The model choice of each run session, written by the user and by
+    /// agents alike (`docs/site/specs/delegate-model-effort.md` section
+    /// 8.4); the agent's own model chain when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model: Option<ModelSelection>,
+    pub model: Option<JobModel>,
     /// Rules added to each run session as its permission overlay.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(length(max = 256))]

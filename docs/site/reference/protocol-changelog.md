@@ -5,6 +5,24 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md)).
 
+## 5.0.0
+
+Breaking: peers of major 4 and major 5 do not connect, so a client older than
+the daemon must be updated with it.
+
+- `CronTemplate.model` and `WebhookTemplate.model`, the model of a
+  new-session job's or webhook's sessions, change from a model selection
+  (`{"model": "<key>", "variant": "<id>"}`) to one field the user and agents
+  both write: `{"model": "<model>", "effort": <0-100>}`, each member
+  optional. `model` is a model key, `default_model`, `small_model`,
+  `utility_model`, or an ACP agent's own model value, and is resolved at every
+  fire or request; `effort` is an integer from 0 to 100 laid over each model's
+  own levels, and `variant` is gone ([delegate_subagent's model and
+  effort](../specs/delegate-model-effort.md) section 8). The daemon stores both
+  in `crons.json` and `webhooks.json` version 3 and drops a stored pin's
+  `variant` when it first reads an older file. The event log carries no
+  template, so events and the plugin protocol are unchanged.
+
 ## 4.12.0
 
 - `AcpSessionMessage` adds `peer_session`, the cookie session of the peer
