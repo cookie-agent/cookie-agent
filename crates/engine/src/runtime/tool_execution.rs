@@ -1709,6 +1709,7 @@ impl Engine {
             }
             spec.output.validate().map_err(EngineError::ToolFailed)?;
             let mut parameters = spec.parameters.clone();
+            lift_top_level_alternatives(&mut parameters);
             if let Some(routes) = &routes {
                 add_machine_argument(&mut parameters, routes.default.as_deref());
             }
@@ -2217,6 +2218,53 @@ fn current_tool<'a>(
         .or_else(|| composition.tools.iter().find(same_source))
 }
 
+/// Removes `oneOf`, `anyOf` and `allOf` from the top level of a tool's
+/// `parameters`, which Anthropic's API refuses ("input_schema does not
+/// support oneOf, allOf, or anyOf at the top level"): the properties their
+/// branches name join the top level's, and `allOf`'s required members stay
+/// required. The tool still checks its arguments when it runs, so only the
+/// hint of which members go together is lost. An MCP server's tool, or a
+/// plugin's, may come with one.
+pub(crate) fn lift_top_level_alternatives(parameters: &mut Value) {
+    let Some(object) = parameters.as_object_mut() else {
+        return;
+    };
+    for keyword in ["allOf", "anyOf", "oneOf"] {
+        let Some(Value::Array(branches)) = object.remove(keyword) else {
+            continue;
+        };
+        for branch in branches {
+            let Value::Object(mut branch) = branch else {
+                continue;
+            };
+            if let Some(Value::Object(branch_properties)) = branch.remove("properties") {
+                let properties = object
+                    .entry("properties")
+                    .or_insert_with(|| Value::Object(serde_json::Map::new()));
+                if let Some(properties) = properties.as_object_mut() {
+                    for (name, schema) in branch_properties {
+                        properties.entry(name).or_insert(schema);
+                    }
+                }
+            }
+            if keyword == "allOf"
+                && let Some(Value::Array(branch_required)) = branch.remove("required")
+            {
+                let required = object
+                    .entry("required")
+                    .or_insert_with(|| Value::Array(Vec::new()));
+                if let Some(required) = required.as_array_mut() {
+                    for name in branch_required {
+                        if !required.contains(&name) {
+                            required.push(name);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The host-owned argument a routed tool takes
 /// (`docs/site/specs/machines-on-demand.md` section 5.1).
 pub(crate) const MACHINE_ARGUMENT: &str = "machine";
@@ -2627,6 +2675,45 @@ const fn effect_rank(effect: cookie_agent_protocol::PermissionEffect) -> u8 {
 #[cfg(test)]
 mod tests {
     use cookie_agent_protocol::ToolCallId;
+    use serde_json::json;
+
+    /// A schema with alternatives at its top level keeps its properties and
+    /// gains the branches', with `allOf`'s required members, and loses the
+    /// alternatives; one without any is left as it is.
+    #[test]
+    fn top_level_alternatives_are_lifted_into_the_properties() {
+        let mut schema = json!({
+            "type": "object",
+            "properties": {"a": {"type": "string"}},
+            "required": [],
+            "anyOf": [
+                {"required": ["a"]},
+                {"properties": {"b": {"type": "integer"}}, "required": ["b"]}
+            ],
+            "allOf": [{"properties": {"c": {"type": "boolean"}}, "required": ["c"]}],
+            "oneOf": [{"properties": {"a": {"type": "number"}}}]
+        });
+        super::lift_top_level_alternatives(&mut schema);
+        assert_eq!(
+            schema,
+            json!({
+                "type": "object",
+                "properties": {
+                    "a": {"type": "string"},
+                    "b": {"type": "integer"},
+                    "c": {"type": "boolean"}
+                },
+                "required": ["c"]
+            })
+        );
+        let nested = json!({
+            "type": "object",
+            "properties": {"k": {"anyOf": [{"type": "string"}, {"type": "array"}]}}
+        });
+        let mut unchanged = nested.clone();
+        super::lift_top_level_alternatives(&mut unchanged);
+        assert_eq!(unchanged, nested);
+    }
 
     use super::{ToolCall, fallback_operation_fingerprint};
 

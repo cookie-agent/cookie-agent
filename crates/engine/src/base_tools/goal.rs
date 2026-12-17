@@ -403,11 +403,11 @@ fn goal_update_schema() -> Value {
     parameters["properties"]["status"]["description"] = json!(
         "completed: the objective and every requirement are verified. blocked: no meaningful work can continue without outside intervention. Omit for a progress update."
     );
+    // Which members go together is said in the descriptions and checked
+    // when the call is parsed: a top-level `anyOf` is refused by Anthropic's
+    // API ("input_schema does not support oneOf, allOf, or anyOf at the top
+    // level").
     parameters["required"] = json!([]);
-    parameters["anyOf"] = json!([
-        {"required": ["requirements"], "not": {"anyOf": [{"required": ["status"]}, {"required": ["reason"]}]}},
-        {"required": ["status", "reason"]}
-    ]);
     parameters
 }
 
@@ -754,14 +754,6 @@ mod tests {
             json!(["completed", "blocked"])
         );
         assert_eq!(update.parameters["properties"]["reason"]["pattern"], r"\S");
-        assert_eq!(
-            update.parameters["anyOf"][0]["required"],
-            json!(["requirements"])
-        );
-        assert_eq!(
-            update.parameters["anyOf"][1]["required"],
-            json!(["status", "reason"])
-        );
     }
 
     #[test]
