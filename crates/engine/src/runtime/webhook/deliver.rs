@@ -461,7 +461,7 @@ impl Engine {
     ) -> Result<SessionId, EngineError> {
         let template = &target.template;
         self.check_cron_template(template)?;
-        let selection = self.template_selection(template)?;
+        let choice = self.template_choice(template)?;
         let runtimes = crate::runtime::attachments::SessionRuntimes {
             runtimes: template.runtimes.as_ref().map(|requests| {
                 requests
@@ -489,7 +489,7 @@ impl Engine {
             session_title(webhook, template, event, generated).map_err(EngineError::ToolFailed)?;
         let meta = self
             .create_root_session(
-                selection,
+                choice.selection.clone(),
                 Some(
                     webhook
                         .permission_mode
@@ -507,8 +507,10 @@ impl Engine {
                     title,
                 }),
                 None,
+                choice.chain.clone(),
             )
             .await?;
+        self.finish_job_session(meta.session_id, &choice).await;
         Ok(meta.session_id)
     }
 

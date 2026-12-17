@@ -48,6 +48,10 @@ use crate::{
 pub(super) const DELEGATION_RECOVERY_SETTLE_BOUND: std::time::Duration =
     std::time::Duration::from_secs(5);
 
+/// The `model` and `effort` a job's or webhook's template asks of an ACP
+/// agent.
+pub(crate) type JobAcpChoice = (Option<String>, Option<i64>);
+
 /// Delegation runtime state owned by [`super::Inner`].
 pub(crate) struct DelegationRuntimeState {
     pub(super) inflight: Mutex<HashMap<InvocationId, HashMap<u64, InflightDelegation>>>,
@@ -62,6 +66,10 @@ pub(crate) struct DelegationRuntimeState {
     /// call, by child session, for the result that reports it
     /// ([`model_choice`]); kept in memory, for the call that waits.
     pub(crate) acp_choices: Mutex<HashMap<SessionId, String>>,
+    /// The `model` and `effort` of the cron job or webhook that made an ACP
+    /// session, by session, until the agent starts and applies them
+    /// (`docs/site/specs/delegate-model-effort.md` section 8.2).
+    pub(crate) job_acp_choices: Mutex<HashMap<SessionId, JobAcpChoice>>,
     pub(crate) admission_tasks: Mutex<Vec<JoinHandle<()>>>,
     pub(crate) admission_blocking_tasks: Mutex<Vec<JoinHandle<()>>>,
     pub(crate) admission_tasks_closing: AtomicBool,
@@ -148,6 +156,7 @@ impl Default for DelegationRuntimeState {
         Self {
             inflight: Mutex::new(HashMap::new()),
             acp_choices: Mutex::new(HashMap::new()),
+            job_acp_choices: Mutex::new(HashMap::new()),
             by_session: Mutex::new(HashMap::new()),
             queue: Mutex::new(VecDeque::new()),
             admission: tokio::sync::Mutex::new(()),

@@ -403,8 +403,9 @@ This amends [cron](cron.md) sections 3, 4.3, and 8.
   endpoint; delegated and internal runs none (the tools are hidden).
 - **Targets an agent may name:** its own session, sessions below it, or
   `new`, as for cron. The user can target any session.
-- **Agents cannot set** `permission_mode` or a model pin, and cannot read or
-  rotate a secret after creation.
+- **Agents cannot set** `permission_mode`, and cannot read or rotate a
+  secret after creation. They may name a template's `model` and `effort`
+  ([delegate-model-effort](delegate-model-effort.md) section 8).
 
 ### 9.2 The `webhooks` tool group
 

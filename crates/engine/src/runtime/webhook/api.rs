@@ -4,7 +4,7 @@
 //! webhook tools, and the checks every definition passes.
 //!
 //! A client may set anything. An agent's request never names a permission
-//! mode or a model, and never reads or rotates a secret after it created
+//! mode, and never reads or rotates a secret after it created
 //! the webhook; its targets are checked by the tools before they reach
 //! here.
 
@@ -14,11 +14,12 @@ use base64::Engine as _;
 use cookie_agent_protocol::{
     PermissionMode, ProducerDeliveryMode, ProjectId, SessionId, SessionOrigin, WebhookCondition,
     WebhookCreateParams, WebhookEventParams, WebhookEventResult, WebhookId, WebhookResult,
-    WebhookRotate, WebhookSignatureEncoding, WebhookTarget, WebhookTestParams, WebhookTestResult,
+    WebhookRotate, WebhookSignatureEncoding, WebhookTestParams, WebhookTestResult,
     WebhookUpdateParams, WebhookVerify, WebhookVerifyKind, WebhooksListResult,
 };
 use jiff::Timestamp;
 
+use crate::crons::StoredTemplate;
 use crate::runtime::{Engine, EngineError, cron::api::CronRequester};
 use crate::webhooks::{
     filter,
@@ -43,6 +44,9 @@ struct Definition {
     max_concurrent: Option<i64>,
     permission_mode: Option<PermissionMode>,
     max_consecutive_failures: Option<i64>,
+    /// The webhook's template before this change, for an update: its model
+    /// is checked only when the change sets it.
+    kept: Option<StoredTemplate>,
 }
 
 fn check_name(name: Option<String>) -> Result<Option<String>, WebhookError> {
@@ -198,23 +202,12 @@ fn new_token(webhooks: &[StoredWebhook]) -> Result<String, WebhookError> {
 }
 
 /// Refuses what only a client may set in an agent's request: a permission
-/// mode, or a model pin.
-fn refuse_client_fields(
-    permission_mode: bool,
-    target: Option<&WebhookTarget>,
-) -> Result<(), WebhookError> {
+/// mode.
+fn refuse_client_fields(permission_mode: bool) -> Result<(), WebhookError> {
     if permission_mode {
         return Err(WebhookError::invalid(
             "permission_mode",
             "only a client can set a webhook's permission mode",
-        ));
-    }
-    if let Some(WebhookTarget::New(template)) = target
-        && template.model.is_some()
-    {
-        return Err(WebhookError::invalid(
-            "target",
-            "only a client can pin a webhook's model",
         ));
     }
     Ok(())
@@ -255,6 +248,14 @@ impl Engine {
                         }
                         other => WebhookError::Store(other.to_string()),
                     })?;
+                if definition.kept.as_ref().is_none_or(|old| {
+                    old.model != target.template.model
+                        || old.agent != target.template.agent
+                        || old.preset != target.template.preset
+                }) {
+                    self.check_job_model(&target.template)
+                        .map_err(|reason| WebhookError::invalid("target", reason))?;
+                }
                 if let Some(key) = &target.thread_key {
                     source(key)
                         .ok_or_else(|| {
@@ -549,7 +550,7 @@ impl Engine {
     ) -> Result<WebhookResult, EngineError> {
         self.ensure_not_shutting_down()?;
         if matches!(requester, CronRequester::Agent(_)) {
-            refuse_client_fields(params.permission_mode.is_some(), Some(&params.target))?;
+            refuse_client_fields(params.permission_mode.is_some())?;
         }
         let now = Timestamp::now();
         let (webhook, secret) = self
@@ -565,6 +566,7 @@ impl Engine {
                     max_concurrent: params.max_concurrent,
                     permission_mode: params.permission_mode,
                     max_consecutive_failures: params.max_consecutive_failures,
+                    kept: None,
                 })?;
                 let verify = params
                     .verify
@@ -626,7 +628,7 @@ impl Engine {
     ) -> Result<WebhookResult, EngineError> {
         self.ensure_not_shutting_down()?;
         if matches!(requester, CronRequester::Agent(_)) {
-            refuse_client_fields(params.permission_mode.is_some(), params.target.as_ref())?;
+            refuse_client_fields(params.permission_mode.is_some())?;
         }
         let id = params.webhook.clone();
         let (webhook, secret) = self
@@ -693,6 +695,10 @@ impl Engine {
                         Some(limit) => limit,
                         None => webhook.max_consecutive_failures,
                     },
+                    kept: webhook
+                        .target
+                        .new_target()
+                        .map(|target| target.template.clone()),
                 })?;
                 let mut secret = None;
                 match params.verify.clone() {

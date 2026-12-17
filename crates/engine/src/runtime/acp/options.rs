@@ -530,22 +530,34 @@ impl crate::runtime::Engine {
         live: &mut super::runner::LiveSession,
     ) {
         use crate::runtime::delegation::model_choice::acp_effort_value;
-        let Ok(projection) = self.inner.store.get(session) else {
-            return;
+        let job_choice = self
+            .inner
+            .delegation
+            .job_acp_choices
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&session);
+        let from_job = job_choice.is_some();
+        let (model, effort) = if let Some((model, effort)) = job_choice {
+            (model, effort.filter(|effort| *effort >= 0))
+        } else {
+            let Ok(projection) = self.inner.store.get(session) else {
+                return;
+            };
+            let cookie_agent_protocol::SessionOrigin::Delegated { invocation_id, .. } =
+                projection.meta.origin
+            else {
+                return;
+            };
+            drop(projection);
+            let Ok(Some(entry)) = self.delegation_event_get(invocation_id).await else {
+                return;
+            };
+            (
+                entry.request.model.clone(),
+                entry.request.effort.filter(|effort| *effort >= 0),
+            )
         };
-        let cookie_agent_protocol::SessionOrigin::Delegated { invocation_id, .. } =
-            projection.meta.origin
-        else {
-            return;
-        };
-        drop(projection);
-        let Ok(Some(entry)) = self.delegation_event_get(invocation_id).await else {
-            return;
-        };
-        let (model, effort) = (
-            entry.request.model.clone(),
-            entry.request.effort.filter(|effort| *effort >= 0),
-        );
         if model.is_none() && effort.is_none() {
             return;
         }
@@ -611,18 +623,20 @@ impl crate::runtime::Engine {
                 session,
                 run,
                 format!(
-                    "The delegation's starting model or effort was skipped: {}",
+                    "The starting model or effort was skipped: {}",
                     skipped.join("; ")
                 ),
             )
             .await;
         }
-        self.inner
-            .delegation
-            .acp_choices
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(session, message);
+        if !from_job {
+            self.inner
+                .delegation
+                .acp_choices
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .insert(session, message);
+        }
     }
 
     /// `session.create` with starting values for the options of its ACP
@@ -655,7 +669,9 @@ impl crate::runtime::Engine {
             }
         }
         let meta = self
-            .create_root_session(selection, mode, rules, runtimes, project, None, exposure)
+            .create_root_session(
+                selection, mode, rules, runtimes, project, None, exposure, None,
+            )
             .await?;
         if !agent_options.is_empty() {
             self.append(

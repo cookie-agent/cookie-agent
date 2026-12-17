@@ -4,10 +4,10 @@
 //! offers, what a run session's clock mark says, and the browser's local
 //! time.
 
-use cookie_agent_client_state::cron::{bare_template, job_title, model_pin_text};
+use cookie_agent_client_state::cron::{bare_template, job_title};
 use cookie_agent_protocol::{
-    AgentId, AvailableModelDescriptor, CronJob, CronTemplate, ModelKey, ModelSelection, ProjectId,
-    SessionCron, SessionId, SessionMeta, SessionOrigin, VariantId,
+    AgentId, AvailableModelDescriptor, CronJob, CronTemplate, ModelKey, ProjectId, SessionCron,
+    SessionId, SessionMeta, SessionOrigin,
 };
 use jiff::{Timestamp, tz::TimeZone};
 
@@ -58,32 +58,13 @@ pub fn new_template(
     }
 }
 
-/// The model pins the form offers, as [`model_pin_text`] writes them: each
-/// model's base, then its variants.
+/// The models the form offers: each model's key.
 pub fn model_pins(models: &[AvailableModelDescriptor]) -> Vec<String> {
-    pins_of(models.iter().map(|model| {
-        (
-            &model.key,
-            model.variants.iter().map(|variant| &variant.id).collect(),
-        )
-    }))
+    pins_of(models.iter().map(|model| &model.key))
 }
 
-fn pins_of<'a>(models: impl Iterator<Item = (&'a ModelKey, Vec<&'a VariantId>)>) -> Vec<String> {
-    let mut pins = Vec::new();
-    for (key, variants) in models {
-        pins.push(model_pin_text(&ModelSelection {
-            model: key.clone(),
-            variant: None,
-        }));
-        for variant in variants {
-            pins.push(model_pin_text(&ModelSelection {
-                model: key.clone(),
-                variant: Some(variant.clone()),
-            }));
-        }
-    }
-    pins
+fn pins_of<'a>(models: impl Iterator<Item = &'a ModelKey>) -> Vec<String> {
+    models.map(ToString::to_string).collect()
 }
 
 /// What a run session's clock mark says: the job that started it, by its
@@ -216,14 +197,10 @@ mod tests {
     }
 
     #[test]
-    fn pins_list_each_base_then_its_variants() {
+    fn pins_list_each_model_key() {
         let key: cookie_agent_protocol::ModelKey =
             "deepseek/deepseek-flash".parse().expect("model key");
-        let high = cookie_agent_protocol::VariantId::new("high").expect("variant");
-        assert_eq!(
-            pins_of([(&key, vec![&high])].into_iter()),
-            ["deepseek/deepseek-flash", "deepseek/deepseek-flash[high]"]
-        );
+        assert_eq!(pins_of([&key].into_iter()), ["deepseek/deepseek-flash"]);
         assert!(model_pins(&[]).is_empty());
     }
 

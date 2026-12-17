@@ -6,7 +6,7 @@
 
 use cookie_agent_protocol::{
     AgentId, CronCreateParams, CronDisabledReason, CronFire, CronFireOutcome, CronJob, CronMaxRuns,
-    CronSchedule, CronSkipReason, CronTarget, CronTemplate, CronUpdateParams, ModelSelection, Open,
+    CronSchedule, CronSkipReason, CronTarget, CronTemplate, CronUpdateParams, JobModel, Open,
     PermissionMode, ProducerDeliveryMode, ProjectId, ProjectInfo, SessionId, SessionStatus,
 };
 use jiff::{Timestamp, tz::TimeZone};
@@ -513,7 +513,7 @@ pub fn detail_lines(
     if let CronTarget::New(template) = &job.target {
         lines.push(CronDetail::new("agent", template_agent(template)));
         if let Some(model) = &template.model {
-            lines.push(CronDetail::new("model", model.to_string()));
+            lines.push(CronDetail::new("model", model_pin_text(model)));
         }
         lines.push(CronDetail::new(
             "project",
@@ -699,21 +699,30 @@ pub fn parse_title_auto(text: &str) -> Result<bool, String> {
     }
 }
 
-/// Reads a model pin as typed: empty for none, `provider/model`, or
-/// `provider/model[variant]`.
-pub fn parse_model_pin(text: &str) -> Result<Option<ModelSelection>, String> {
+/// Reads a model as typed: empty for none, else a model key, a default-model
+/// name, or an ACP agent's model value. `previous` is what the template had:
+/// its effort stays while the model is the same one
+/// (`docs/site/specs/delegate-model-effort.md` section 8.4).
+pub fn parse_model_pin(
+    text: &str,
+    previous: Option<&JobModel>,
+) -> Result<Option<JobModel>, String> {
     let text = text.trim();
     if text.is_empty() {
         return Ok(None);
     }
-    let (model, variant) = match text.strip_suffix(']').and_then(|rest| rest.split_once('[')) {
-        Some((model, "base")) => (model, None),
-        Some((model, variant)) => (model, Some(variant)),
-        None => (text, None),
-    };
-    serde_json::from_value(serde_json::json!({"model": model, "variant": variant}))
-        .map(Some)
-        .map_err(|_| "a model is `provider/model` or `provider/model[variant]`".to_owned())
+    if text.chars().any(char::is_whitespace) {
+        return Err(
+            "a model is a model key, a default-model name, or an agent's model value".to_owned(),
+        );
+    }
+    let effort = previous
+        .filter(|previous| previous.model.as_deref() == Some(text))
+        .and_then(|previous| previous.effort);
+    Ok(Some(JobModel {
+        model: Some(text.to_owned()),
+        effort,
+    }))
 }
 
 /// Where a form's job fires.
@@ -945,7 +954,7 @@ impl CronDraft {
                 };
                 let mut template = template.clone();
                 template.agent = agent;
-                template.model = parse_model_pin(&self.model)?;
+                template.model = parse_model_pin(&self.model, template.model.as_ref())?;
                 let thread_key = self.thread_key.trim();
                 template.thread_key = (!thread_key.is_empty()).then(|| thread_key.to_owned());
                 template.thread_prompt = (!self.thread_prompt.trim().is_empty())
@@ -1039,12 +1048,9 @@ impl CronDraft {
     }
 }
 
-/// A model pin as [`parse_model_pin`] reads it back.
-pub fn model_pin_text(model: &ModelSelection) -> String {
-    match &model.variant {
-        Some(variant) => format!("{}[{variant}]", model.model),
-        None => model.model.to_string(),
-    }
+/// A template's model as [`parse_model_pin`] reads it back.
+pub fn model_pin_text(model: &JobModel) -> String {
+    model.model.clone().unwrap_or_default()
 }
 
 /// Whether `update` changes anything.

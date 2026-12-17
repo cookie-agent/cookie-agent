@@ -144,7 +144,7 @@ triggers.
 | Field | Meaning | When an agent creates the job | When you create it |
 |---|---|---|---|
 | `agent` | The agent, and optionally its preset | Any agent; default the creating run's agent | Any; default the current session's |
-| `model` | A model selection | Not settable: the agent's own model chain | Optional pin |
+| `model` | A model and an effort, one field the user and the agent both write ([delegate-model-effort](delegate-model-effort.md) section 8) | Optional | Optional |
 | `permission_rules` | Rules added to the run, as a session overlay | Any | Any |
 | `runtimes`, `global`, `cwd` | Attachments, as `session.create` takes them | Default the creating session's | Default the current session's, or the project's |
 | `project` | The project the run sessions belong to | Default the creating session's | Default the current session's |
@@ -630,9 +630,10 @@ Decisions taken where the spec left room, and deviations:
   `next_fire` from now. A template's runtimes must be known to the daemon
   (a template or a remembered dial-in runtime); they are started only at a
   fire.
-- **Agents' requests.** The tools never pass a mode or a model, and the
-  engine refuses an agent's request that names either; an agent's update may
-  keep a mode or a pin you set. `created_by` and `disabled by` name the
+- **Agents' requests.** The tools never pass a mode, and the engine refuses
+  an agent's request that names one; an agent may name a model and an effort
+  ([delegate-model-effort](delegate-model-effort.md) section 8), and an
+  update that names neither keeps the template's. `created_by` and `disabled by` name the
   calling run's agent and session.
 - **Template defaults (section 3.1).** An agent's `{new: {}}` takes the
   calling run's agent, the calling session's preset, its attachments as
@@ -666,8 +667,9 @@ Decisions taken where the spec left room, and deviations:
   delegation depth (or `[delegation] max_depth` when the caller delegates to
   nothing), attaches the template's runtimes, and writes the template's
   rules as the child's overlay with its creation. The child counts against
-  depth and residency like any child. The model pin is not applied: the
-  child takes the agent's own chain, as every delegated child does. The
+  depth and residency like any child. The template's model and effort are
+  applied as `delegate_subagent`'s `model` and `effort` are
+  ([delegate-model-effort](delegate-model-effort.md) section 8.5). The
   agent is resolved in the caller's preset. Recovery treats a pending
   `cron_run` like a pending `delegate_subagent`; a `cron_run` interrupted by
   a restart is not redelivered. `get_subagent_result` exists only for a
@@ -741,7 +743,7 @@ only, and each refetching `crons.list` on `crons.changed`. No wire change.
   current session's selection (else the preset's first root agent), its
   project (a delegated session's root's), and no `runtimes`, so a fire
   attaches what `session.create` would; the TUI also sets `cwd` to its own
-  directory. A model pin and a permission mode are the user's to add.
+  directory. A model and a permission mode are the user's to add.
 - **`cookie cron`** (`crates/cookie_agent/src/cron_command.rs`): `create`
   takes `--session` (root or delegated, read from `session.get`) or
   `--agent` for a new session per fire, with `--model`, `--permission-mode`,

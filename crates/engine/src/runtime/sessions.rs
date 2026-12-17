@@ -101,6 +101,22 @@ impl Engine {
         ),
         EngineError,
     > {
+        self.freeze_selection_policy_on(selection, None)
+    }
+
+    /// [`Self::freeze_selection_policy`] on `chain`, when given: the models
+    /// the first run tries, each at its level, first `selection`'s model.
+    pub(crate) fn freeze_selection_policy_on(
+        &self,
+        selection: &RunSelection,
+        chain: Option<&[cookie_agent_protocol::ModelSelection]>,
+    ) -> Result<
+        (
+            Arc<crate::runtime_snapshot::PublishedRuntime>,
+            policy::FrozenRunPolicy,
+        ),
+        EngineError,
+    > {
         let runtime = self.current_runtime();
         let agents = runtime.agents_for_preset(selection.preset.as_deref())?;
         let acp = agents
@@ -138,7 +154,7 @@ impl Engine {
             agents,
             Arc::clone(&runtime),
             &selection.model,
-            None,
+            chain,
             self.inner.config.load().runtime.delegation.max_depth,
             policy::ResultLimits::from_config(&self.inner.config.load().runtime),
             self.inner.config.load().runtime.model_retry,
@@ -179,7 +195,7 @@ impl Engine {
         runtimes: super::attachments::SessionRuntimes,
         project: Option<cookie_agent_protocol::ProjectId>,
     ) -> Result<SessionMeta, EngineError> {
-        self.create_root_session(selection, mode, rules, runtimes, project, None, None)
+        self.create_root_session(selection, mode, rules, runtimes, project, None, None, None)
             .await
     }
 
@@ -199,6 +215,7 @@ impl Engine {
         project: Option<cookie_agent_protocol::ProjectId>,
         creator: Option<SessionCreator>,
         exposure: Option<cookie_agent_protocol::ToolExposure>,
+        chain: Option<Vec<cookie_agent_protocol::ModelSelection>>,
     ) -> Result<SessionMeta, EngineError> {
         crate::permissions::check_rule_selectors(&rules).map_err(EngineError::Permission)?;
         let overlay = SessionPermissionOverlay {
@@ -253,7 +270,15 @@ impl Engine {
             .as_deref()
             .unwrap_or_else(|| self.inner.store.cwd());
         self.reconcile_provider_store_off_worker().await?;
-        let meta = self.create_session_in(id, selection, &attachments, cwd, project, creator)?;
+        let meta = self.create_session_in(
+            id,
+            selection,
+            &attachments,
+            cwd,
+            project,
+            creator,
+            chain.as_deref(),
+        )?;
         let session_id = meta.session_id;
         self.connect_session(session_id).await;
         if !overlay.rules.is_empty() {
@@ -312,6 +337,7 @@ impl Engine {
             self.inner.store.cwd(),
             None,
             None,
+            None,
         )
     }
 
@@ -319,6 +345,7 @@ impl Engine {
     /// also records `attachments`, which are open. Its `cwd_identity` is the
     /// first workspace among them, else `cwd` ([`session_cwd_identity`]).
     /// A session in `project` records it with its creation.
+    #[allow(clippy::too_many_arguments)]
     fn create_session_in(
         &self,
         id: SessionId,
@@ -327,8 +354,9 @@ impl Engine {
         cwd: &std::path::Path,
         project: Option<cookie_agent_protocol::ProjectId>,
         creator: Option<SessionCreator>,
+        chain: Option<&[cookie_agent_protocol::ModelSelection]>,
     ) -> Result<SessionMeta, EngineError> {
-        let (runtime, policy) = self.freeze_selection_policy(&selection)?;
+        let (runtime, policy) = self.freeze_selection_policy_on(&selection, chain)?;
         // An ACP agent runs on the runtime chosen for it, else the first
         // attached that offers it.
         if let Some(offers) = policy.acp_agent() {

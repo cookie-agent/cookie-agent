@@ -74,7 +74,7 @@ A webhook delivers into one of:
   after the running turn if there is one; `steer` puts it into the running
   turn.
 - **new sessions:** the daemon creates a root session from the webhook's
-  template, the agent, a model pin, the project, permission rules and
+  template, the agent, a model and effort, the project, permission rules and
   attachments, for each event, or for each thread (below). Their permission
   mode is `auto_approve_n` unless you set another; only you can set it.
   Each session's title is the webhook's name and its thread key, or the time
@@ -307,8 +307,11 @@ sessions go in it.
 Agents manage webhooks with `webhook_create`, `webhook_list`,
 `webhook_update`, and `webhook_delete`, the deferred `webhooks` tool group
 of the `global` runtime. An agent may target its own session, a session
-below it, or new sessions; it cannot set a permission mode or a model pin,
-and it cannot read or rotate a secret after the call that created it.
+below it, or new sessions, and may name a `model` and an `effort` for new
+sessions, as `delegate_subagent` takes them (the template's one model field,
+resolved at every event; a model that is gone runs the agent's own models and
+the session says so). It cannot set a permission mode, and it cannot read or
+rotate a secret after the call that created it.
 
 ### Permissions
 

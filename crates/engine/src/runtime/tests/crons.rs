@@ -28,7 +28,7 @@ fn listed_waiting(engine: &Engine, session: SessionId) -> Vec<WaitingOn> {
         .waiting_on
 }
 
-fn params(prompt: &str, schedule: CronSchedule, target: CronTarget) -> CronCreateParams {
+pub(super) fn params(prompt: &str, schedule: CronSchedule, target: CronTarget) -> CronCreateParams {
     CronCreateParams {
         title: None,
         prompt: prompt.into(),
@@ -42,12 +42,12 @@ fn params(prompt: &str, schedule: CronSchedule, target: CronTarget) -> CronCreat
     }
 }
 
-fn daily() -> CronSchedule {
+pub(super) fn daily() -> CronSchedule {
     CronSchedule::Cron("0 3 * * *".into())
 }
 
 /// Waits until job `id` satisfies `predicate`.
-async fn await_job(
+pub(super) async fn await_job(
     engine: &Engine,
     id: &CronJobId,
     description: &str,
@@ -67,7 +67,7 @@ async fn await_job(
 }
 
 /// Makes job `id` due now and fires what is due.
-async fn fire_now(engine: &Engine, id: &CronJobId) {
+pub(super) async fn fire_now(engine: &Engine, id: &CronJobId) {
     let now = Timestamp::now();
     let target = id.clone();
     engine
@@ -906,7 +906,7 @@ async fn a_new_session_fire_creates_a_run_session_that_records_its_job() {
 }
 
 #[tokio::test]
-async fn agents_cannot_set_a_mode_or_a_model_and_new_sessions_need_a_root_agent() {
+async fn agents_cannot_set_a_mode_and_new_sessions_need_a_root_agent() {
     let (endpoint, _responses, _captured) = scripted_channel_server(0).await;
     let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
     let engine = &fixture.engine;
@@ -937,16 +937,19 @@ async fn agents_cannot_set_a_mode_or_a_model_and_new_sessions_need_a_root_agent(
         .await
         .expect_err("an agent's mode");
     assert!(refused.to_string().contains("permission_mode"), "{refused}");
-    let mut pinned = template.clone();
-    pinned.model = Some(selection.model.clone());
-    let refused = engine
+    // An agent may name a model the agent takes, and not one it does not.
+    let mut named = template.clone();
+    named.model = Some(cookie_agent_protocol::JobModel {
+        model: Some(selection.model.model.to_string()),
+        effort: None,
+    });
+    engine
         .create_cron_as(
             agent.clone(),
-            params("Run.", daily(), CronTarget::New(pinned)),
+            params("Run.", daily(), CronTarget::New(named)),
         )
         .await
-        .expect_err("an agent's model");
-    assert!(refused.to_string().contains("model"), "{refused}");
+        .expect("an agent's model");
 
     // Its job runs in auto_approve_n; a subagent-mode agent cannot be a
     // new session's agent.

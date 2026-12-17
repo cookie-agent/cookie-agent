@@ -583,8 +583,7 @@ says jobs do not fire.
 #### `cookie cron show`
 
 `cookie cron show <ID>` prints a job: its schedule and its plain reading,
-target, state, next fire, runs against its limit, delivery or agent, model
-pin, and permission mode, failures in a row, who created it and when, and
+target, state, next fire, runs against its limit, delivery or agent, model, and permission mode, failures in a row, who created it and when, and
 the session an agent created it in; the target and that session are named
 by title with their session IDs; then
 its prompt, its thread prompt and threads when it has them, and its history,
@@ -612,7 +611,7 @@ Creates a job and prints its ID and next fire.
 | `--session <SESSION_ID>` | Fire into this session, a root or a delegated one. |
 | `--delivery <MODE>` | With `--session` or `--thread-key`: `queue` (after the running turn, the default) or `steer` (into it). |
 | `--agent <AGENT>` | Start a new session with this agent per fire instead. |
-| `--model <MODEL>` | With `--agent`: pin `provider/model` or `provider/model[variant]`; the agent's own models otherwise. |
+| `--model <MODEL>` | With `--agent`: a model key, `default_model`, `small_model`, `utility_model`, or an ACP agent's model value; the agent's own models otherwise. An effort set by an agent stays while the model does. |
 | `--permission-mode <MODE>` | With `--agent`: the run sessions' mode, spelled as for `cookie run`; `auto-approve-n` when omitted. |
 | `--project <NAME>` | With `--agent`: the project the run sessions belong to. |
 | `--thread-key <FORMAT>` | With `--agent`: a time format of each fire's local time, such as `%Y-%m-%d`; fires with the same key go into one session, which the first creates. A format without `%` is one session for every fire. |
@@ -628,7 +627,7 @@ changes, and an edit that changes nothing says so. It takes `--prompt`,
 `--schedule`, `--name` (empty removes the name), `--max-runs`, `--session`
 (fire into that session instead), `--delivery`, `--agent` (start a new
 session with that agent per fire, or change a new-session job's agent),
-`--model` (empty removes the pin), `--permission-mode`, `--thread-key`
+`--model` (empty removes it), `--permission-mode`, `--thread-key`
 (empty starts a session at every fire again), `--thread-prompt` (empty
 removes it), `--title` (empty gives the sessions the job's name again), and
 `--title-auto` (`--title-auto=false` to stop). A new schedule computes the next fire from now.
@@ -680,7 +679,7 @@ URL answers 404.
 #### `cookie webhook show`
 
 `cookie webhook show <ID>` prints a webhook: its URL, target, state, check,
-delivery or agent, model pin, project, thread key, filter, extra headers,
+delivery or agent, model, project, thread key, filter, extra headers,
 limits, permission mode, failures in a row, request counts, and who created
 it and when; then its prompt, its thread prompt, its threads, and its
 events, newest first, with each one's outcome, thread, and session.
@@ -708,7 +707,7 @@ again).
 | `--session <SESSION_ID>` | Deliver into this session, a root or a delegated one. |
 | `--delivery <MODE>` | With `--session` or `--thread-key`: `queue` (after the running turn, the default) or `steer` (into it). |
 | `--agent <AGENT>` | Start new sessions with this agent instead: one per event, or one per thread. |
-| `--model <MODEL>` | With `--agent`: pin `provider/model` or `provider/model[variant]`. |
+| `--model <MODEL>` | With `--agent`: a model key, `default_model`, `small_model`, `utility_model`, or an ACP agent's model value. An effort set by an agent stays while the model does. |
 | `--permission-mode <MODE>` | With `--agent`: the sessions' mode, spelled as for `cookie run`; `auto-approve-n` when omitted. |
 | `--project <NAME>` | With `--agent`: the project the sessions belong to. |
 | `--thread-key <SOURCE>` | With `--agent`: `json:/pointer` or `header:Name`; events with the same value go into one session, which the first creates. |
@@ -731,7 +730,7 @@ options give changes, and an edit that changes nothing says so. It takes
 the options of `create` but `--project` and `--disabled`: `--name` and
 `--prompt` (empty removes them), `--session` (deliver into that session
 instead), `--agent` (start new sessions with that agent, or change it),
-`--delivery`, `--model` (empty removes the pin), `--permission-mode`,
+`--delivery`, `--model` (empty removes it), `--permission-mode`,
 `--thread-key` (empty makes every event start a session again),
 `--thread-prompt` (empty removes it), `--title` (empty gives the sessions
 the webhook's name again), `--title-auto` (`--title-auto=false` to stop),

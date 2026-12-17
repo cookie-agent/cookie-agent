@@ -3,4 +3,5 @@
 
 pub(crate) mod api;
 pub(super) mod fire;
+pub(crate) mod job_model;
 pub(super) mod run;

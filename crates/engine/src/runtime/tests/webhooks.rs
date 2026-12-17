@@ -762,7 +762,7 @@ fn delegated_and_internal_runs_get_no_webhook_rule() {
 }
 
 #[tokio::test]
-async fn agents_cannot_set_a_mode_or_a_model_and_target_only_their_tree() {
+async fn agents_cannot_set_a_mode_and_target_only_their_tree() {
     use cookie_agent_protocol::{CronAgentActor, PermissionMode};
 
     use crate::runtime::cron::api::CronRequester;
@@ -783,17 +783,18 @@ async fn agents_cannot_set_a_mode_or_a_model_and_target_only_their_tree() {
         .await
         .expect_err("an agent's mode");
     assert!(refused.to_string().contains("permission_mode"), "{refused}");
-    let mut pinned = template(&selection);
-    pinned.model = Some(selection.model.clone());
-    assert!(
-        engine
-            .create_webhook_as(
-                agent.clone(),
-                WebhookCreateParams::new(WebhookTarget::New(pinned))
-            )
-            .await
-            .is_err()
-    );
+    let mut named = template(&selection);
+    named.model = Some(cookie_agent_protocol::JobModel {
+        model: Some(selection.model.model.to_string()),
+        effort: None,
+    });
+    engine
+        .create_webhook_as(
+            agent.clone(),
+            WebhookCreateParams::new(WebhookTarget::New(named)),
+        )
+        .await
+        .expect("an agent's model");
     let made = engine
         .create_webhook_as(
             agent.clone(),

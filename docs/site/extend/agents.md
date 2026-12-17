@@ -1398,10 +1398,11 @@ action: `cron: deny` in `/permissions` hides the cron tools for that session.
 - an agent's job may target only its own session or a session below it in
   its tree; any other session is refused in the tool result, whatever the
   rules say (you can target any session from a client);
-- the tools have no permission-mode or model parameter: a new-session job an
-  agent creates runs in `auto-approve-n` with its agent's own models, and
-  only a client can set another mode or pin a model (an agent's update keeps
-  what you set);
+- the tools have no permission-mode parameter: a new-session job an agent
+  creates runs in `auto-approve-n`, and only a client can set another mode
+  (an agent's update keeps what you set). A `new` target takes the same
+  `model` and `effort` as `delegate_subagent`, one field the user and the
+  agent both write;
 - a new-session job's agent must be one that can run as a root (`primary` or
   `all`).
 

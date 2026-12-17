@@ -61,11 +61,11 @@ struct DelegateArgs {
 }
 
 /// An `effort` that names no level: each model's default level.
-const fn no_effort() -> i64 {
+pub(crate) const fn no_effort() -> i64 {
     -1
 }
 
-const fn is_no_effort(effort: &i64) -> bool {
+pub(crate) const fn is_no_effort(effort: &i64) -> bool {
     *effort == -1
 }
 

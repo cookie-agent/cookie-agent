@@ -3,8 +3,8 @@
 //! cron tools, and the checks every definition passes.
 //!
 //! A client may set anything. An agent's request never names a permission
-//! mode or a model (section 7), and its targets are checked by the tools
-//! before they reach here.
+//! mode (section 7), and its targets are checked by the tools before they
+//! reach here.
 
 use std::collections::HashSet;
 
@@ -136,23 +136,12 @@ pub(crate) fn resolve_schedule(
 }
 
 /// Refuses what only a client may set in an agent's request: a permission
-/// mode, or a model pin in a new-session template.
-fn refuse_client_fields(
-    permission_mode: bool,
-    target: Option<&cookie_agent_protocol::CronTarget>,
-) -> Result<(), CronError> {
+/// mode.
+fn refuse_client_fields(permission_mode: bool) -> Result<(), CronError> {
     if permission_mode {
         return Err(CronError::invalid(
             "permission_mode",
             "only a client can set a job's permission mode",
-        ));
-    }
-    if let Some(cookie_agent_protocol::CronTarget::New(template)) = target
-        && template.model.is_some()
-    {
-        return Err(CronError::invalid(
-            "target",
-            "only a client can pin a job's model",
         ));
     }
     Ok(())
@@ -185,7 +174,7 @@ fn check_session_target(engine: &Engine, target: &StoredTarget) -> Result<(), Cr
 impl Engine {
     /// Checks a new-session template as `session.create` would check it:
     /// the agent exists in its preset, is enabled, and can run as a root;
-    /// a pinned model is available; the runtimes are known; the project
+    /// the runtimes are known; the project
     /// exists; the rules are valid.
     pub(crate) fn check_cron_template(&self, template: &StoredTemplate) -> Result<(), CronError> {
         let refused = |reason: String| CronError::invalid("target", reason);
@@ -207,11 +196,6 @@ impl Engine {
                 "agent `{}` cannot run as a root session (a new-session job's agent must be `primary` or `all`)",
                 template.agent
             )));
-        }
-        if let Some(model) = &template.model
-            && !crate::runtime_snapshot::selection_available(&runtime.models, model)
-        {
-            return Err(refused(format!("model `{}` is not available", model.model)));
         }
         for request in template.runtimes.iter().flatten() {
             let id = request.runtime_id.as_str();
@@ -263,6 +247,7 @@ impl Engine {
         delivery: Option<ProducerDeliveryMode>,
         permission_mode: Option<PermissionMode>,
         max_consecutive_failures: Option<u32>,
+        kept: Option<&StoredTemplate>,
     ) -> Result<Definition, CronError> {
         let max_runs = match (&schedule, max_runs) {
             (StoredSchedule::At(_), Some(max_runs)) if max_runs != CronMaxRuns::Count(1) => {
@@ -283,6 +268,16 @@ impl Engine {
         let (delivery, permission_mode) = match &target {
             StoredTarget::New(template) => {
                 self.check_cron_template(template)?;
+                // A model that was taken once and is gone is for a fire to
+                // handle; only a model a call sets is checked.
+                if kept.is_none_or(|old| {
+                    old.model != template.model
+                        || old.agent != template.agent
+                        || old.preset != template.preset
+                }) {
+                    self.check_job_model(template)
+                        .map_err(|reason| CronError::invalid("target", reason))?;
+                }
                 // A thread's later fires go into its session
                 // (`docs/site/specs/webhooks.md` section 8).
                 let delivery = if template.thread_key.is_some() {
@@ -442,7 +437,7 @@ impl Engine {
         let now = Timestamp::now();
         let schedule = resolve_schedule(params.schedule, now)?;
         if matches!(requester, CronRequester::Agent(_)) {
-            refuse_client_fields(params.permission_mode.is_some(), Some(&params.target))?;
+            refuse_client_fields(params.permission_mode.is_some())?;
         }
         self.crons_blocking(move |engine, jobs| {
             let definition = engine.check_definition(
@@ -454,6 +449,7 @@ impl Engine {
                 params.mode,
                 params.permission_mode,
                 params.max_consecutive_failures,
+                None,
             )?;
             let enabled = params.enabled.unwrap_or(true);
             let next_fire = definition.schedule.next_after(now, &host_zone());
@@ -508,10 +504,9 @@ impl Engine {
             .clone()
             .map(|schedule| resolve_schedule(schedule, now))
             .transpose()?;
-        // An agent may keep a mode or a model pin you set; it may not set
-        // one.
+        // An agent may keep a mode you set; it may not set one.
         if matches!(requester, CronRequester::Agent(_)) {
-            refuse_client_fields(params.permission_mode.is_some(), params.target.as_ref())?;
+            refuse_client_fields(params.permission_mode.is_some())?;
         }
         self.crons_blocking(move |engine, jobs| {
             let job = jobs
@@ -568,6 +563,7 @@ impl Engine {
                     Some(limit) => limit,
                     None => job.max_consecutive_failures,
                 },
+                job.target.template(),
             )?;
             let target_changed = definition.target != job.target;
             job.name = definition.name;

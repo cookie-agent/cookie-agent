@@ -127,8 +127,8 @@ pub(crate) struct WebhookCreateArgs {
     /// `queue` after it; `queue` when omitted.
     #[arg(long, value_enum, requires = "delivered_into")]
     delivery: Option<DeliveryArg>,
-    /// New sessions: a model pin, `provider/model` or
-    /// `provider/model[variant]`.
+    /// New sessions: the model: a model key, `default_model`,
+    /// `small_model`, `utility_model`, or an ACP agent's model value.
     #[arg(long, conflicts_with = "session")]
     model: Option<String>,
     /// New sessions: their permission mode; `auto-approve-n` when omitted.
@@ -203,7 +203,7 @@ pub(crate) struct WebhookEditArgs {
     /// Session targets and thread keys: `steer` or `queue`.
     #[arg(long, value_enum)]
     delivery: Option<DeliveryArg>,
-    /// New sessions: a model pin; an empty one removes it.
+    /// New sessions: the model, as `create` takes it; an empty one removes it.
     #[arg(long)]
     model: Option<String>,
     /// New sessions: their permission mode.

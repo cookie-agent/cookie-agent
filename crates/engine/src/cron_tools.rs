@@ -9,7 +9,8 @@
 //! or ask for. Targets are resolved at preparation, against the calling
 //! session: `"self"`, a session handle below it, or a new-session template
 //! whose defaults are the calling session's. An agent never names a
-//! permission mode or a model.
+//! permission mode; it may name the model and effort of a new-session
+//! target (`docs/site/specs/delegate-model-effort.md` section 8).
 //!
 //! Like the memory tools, the provider is built with the `global` runtime,
 //! before the engine exists, and holds the engine through a handle bound
@@ -39,6 +40,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Engine,
+    base_tools::delegate::{is_no_effort, no_effort},
     runtime::{Inner, cron::api::CronRequester, delegation::runtimes::CapabilityArg},
 };
 
@@ -55,7 +57,7 @@ const SCHEDULE_NOTES: &str = "Schedules are in the daemon host's local time. Eac
 
 const CREATE_NOTES: &str = "Prefer `cron_update` on an existing job to creating a near duplicate. `max_runs` defaults to 1, so a job fires once unless told otherwise; 0 runs until the job is deleted or disabled.";
 
-const TARGET_NOTES: &str = "`target`: \"self\" (the default) fires into this session; a subagent's session ID, such as `explore_1a2b3c4d`, fires into that subagent's session, which must be below this one; {\"new\": {...}} starts a new root session per fire, whose agent, capabilities, and project default to this session's. With `new.thread_key` (a strftime format of the fire's local time, such as `%Y-%m-%d`), fires with the same key share one session: the first creates it, later ones go into it with `mode`. Give `new.title` for what the sessions will be about (they are called it, then \" · \" and the key or the time), or `new.title_auto: true` to let the automatic title name each. A new session's agent must be able to run as a root (call `list_agents` with `for: \"cron\"`).";
+const TARGET_NOTES: &str = "`target`: \"self\" (the default) fires into this session; a subagent's session ID, such as `explore_1a2b3c4d`, fires into that subagent's session, which must be below this one; {\"new\": {...}} starts a new root session per fire, whose agent, capabilities, and project default to this session's. With `new.thread_key` (a strftime format of the fire's local time, such as `%Y-%m-%d`), fires with the same key share one session: the first creates it, later ones go into it with `mode`. Give `new.title` for what the sessions will be about (they are called it, then \" · \" and the key or the time), or `new.title_auto: true` to let the automatic title name each. A new session's agent must be able to run as a root (call `list_agents` with `for: \"cron\"`). `new.model` and `new.effort` choose the new sessions' model and level as `delegate_subagent` does, and are resolved at every fire; a model that is gone by then runs the agent's own models. They go inside `new`, since a target that runs in an existing session uses that session's model. `cron_update` and `webhook_update` with a `new` target keep the stored model and effort when it names neither, replace both when it names `model` (a missing `effort` then means each model's default level), and replace only the effort when it names only `effort`.";
 
 fn create_description() -> String {
     format!(
@@ -114,6 +116,7 @@ impl From<ScheduleArg> for CronSchedule {
 /// `target` as a tool takes it.
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(untagged)]
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum TargetArg {
     /// `"self"` or a subagent's session ID, such as `explore_1a2b3c4d`.
     Session(String),
@@ -132,12 +135,19 @@ impl TargetArg {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize, JsonSchema, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NewArg {
     /// The agent each new session runs; this session's agent when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) agent: Option<AgentId>,
+    /// The model each new session runs on, in place of its agent's own: for a native agent a model key such as `openai/gpt-6.2-sol`, or `default_model`, `small_model`, or `utility_model`; for an ACP agent one of its own model values. `list_agents` lists them. Leave it out to run the agent's own models.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) model: Option<String>,
+    /// How much each new session thinks: 0 is its model's least thinking, 100 its most, laid over that model's own levels. A negative number runs each model's default level.
+    #[serde(default = "no_effort", skip_serializing_if = "is_no_effort")]
+    #[schemars(extend("default" = -1))]
+    pub(crate) effort: i64,
     /// Rules added to each new session, such as `{"action": "bash",
     /// "resource": "git *", "effect": "allow"}`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -287,6 +297,71 @@ struct ListArgs {
     /// as those a root created with target `"self"`), `subagent`, or `new`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     target: Option<TargetKind>,
+}
+
+/// The model choice a tool's `model` and `effort` write: none when neither
+/// is named (an `effort` of -1, or any negative one, names the default
+/// level). An `effort` above 100 is refused.
+pub(crate) fn job_model(
+    model: Option<String>,
+    effort: i64,
+) -> Result<Option<cookie_agent_protocol::JobModel>, ToolError> {
+    if effort > cookie_agent_protocol::EFFORT_MAX {
+        return Err(refused(format!(
+            "effort {effort} is out of range: pass 0 to {max} (0 the model's least thinking, {max} its most), or a negative number for each model's default level",
+            max = cookie_agent_protocol::EFFORT_MAX
+        )));
+    }
+    let model = model
+        .map(|model| model.trim().to_owned())
+        .filter(|model| !model.is_empty());
+    let effort = (effort >= 0).then_some(effort);
+    Ok((model.is_some() || effort.is_some())
+        .then_some(cookie_agent_protocol::JobModel { model, effort }))
+}
+
+/// What an update that gave a `new` target writes into the template's model
+/// field (section 8.4): `built`, what the target names, when it names a
+/// model; the stored model with the new effort when it names only an
+/// effort; the stored field as it is when it names neither.
+pub(crate) fn merged_job_model(
+    named_model: bool,
+    named_effort: bool,
+    built: Option<cookie_agent_protocol::JobModel>,
+    stored: Option<cookie_agent_protocol::JobModel>,
+) -> Option<cookie_agent_protocol::JobModel> {
+    match (named_model, named_effort) {
+        (true, _) => built,
+        (false, true) => {
+            let model = stored.and_then(|stored| stored.model);
+            let effort = built.and_then(|built| built.effort);
+            (model.is_some() || effort.is_some())
+                .then_some(cookie_agent_protocol::JobModel { model, effort })
+        }
+        (false, false) => stored,
+    }
+}
+
+/// The refusal for a `model` or `effort` written beside `target` instead of
+/// inside a `new` target. `what` is `job` or `webhook`.
+pub(crate) fn refuse_loose_model(
+    arguments: &serde_json::Value,
+    what: &str,
+) -> Result<(), ToolError> {
+    if arguments.get("model").is_none() && arguments.get("effort").is_none() {
+        return Ok(());
+    }
+    if arguments
+        .get("target")
+        .is_some_and(|target| target.get("new").is_some())
+    {
+        return Err(refused(
+            "`model` and `effort` go inside the `new` target, next to its `agent`, not beside `target`",
+        ));
+    }
+    Err(refused(format!(
+        "a {what} that runs in an existing session uses that session's model; give a `new` target to choose one: {{\"target\": {{\"new\": {{\"model\": ..., \"effort\": ...}}}}}}"
+    )))
 }
 
 /// A tool's `max_runs`: 0 or less is no limit.
@@ -512,7 +587,7 @@ impl Engine {
                 Ok(CronTarget::New(CronTemplate {
                     agent: new.agent.unwrap_or_else(|| caller.agent.clone()),
                     preset: projection.meta.creation_selection.preset.clone(),
-                    model: None,
+                    model: job_model(new.model, new.effort)?,
                     permission_rules: new.permission_rules.unwrap_or_default(),
                     runtimes: Some(runtimes),
                     global,
@@ -646,6 +721,17 @@ impl Engine {
                         .collect::<Vec<_>>()
                         .join("; ");
                     text.push_str(&format!(", capabilities {capabilities}"));
+                }
+                if let Some(model) = &template.model {
+                    text.push_str(&format!(
+                        ", model {}",
+                        self.job_model_text(
+                            &template.agent,
+                            template.preset.as_deref(),
+                            template.acp_runtime.as_ref(),
+                            model
+                        )
+                    ));
                 }
                 if let Some(format) = &template.thread_key {
                     text.push_str(&format!(", thread key {format}"));
@@ -966,6 +1052,7 @@ impl ToolProvider for CronTools {
         permission_name(&call.name)?;
         let (call_kind, kinds) = match call.name.as_str() {
             CREATE => {
+                refuse_loose_model(&call.arguments, "job")?;
                 let args: CreateArgs = parse_args_strict(CREATE, call.arguments.clone())?;
                 let caller = engine.cron_agent(ctx.session, ctx.run)?;
                 let target = engine.resolve_tool_target(&caller, args.target)?;
@@ -990,13 +1077,26 @@ impl ToolProvider for CronTools {
                 (CronCall::List(args.target), Vec::new())
             }
             UPDATE => {
+                refuse_loose_model(&call.arguments, "job")?;
                 let args: UpdateArgs = parse_args_strict(UPDATE, call.arguments.clone())?;
                 let job = engine.tool_cron_job(ctx.session, ctx.run, &args.cron)?;
                 let mut kinds = vec![job.target.kind()];
                 let target = match args.target {
                     Some(target) => {
                         let caller = engine.cron_agent(ctx.session, ctx.run)?;
-                        let target = engine.resolve_tool_target(&caller, target)?;
+                        let named = match &target {
+                            TargetArg::New { new } => (new.model.is_some(), new.effort != -1),
+                            TargetArg::Session(_) => (false, false),
+                        };
+                        let mut target = engine.resolve_tool_target(&caller, target)?;
+                        if let CronTarget::New(template) = &mut target {
+                            template.model = merged_job_model(
+                                named.0,
+                                named.1,
+                                template.model.take(),
+                                job.target.template().and_then(|old| old.model.clone()),
+                            );
+                        }
                         if target.kind() != kinds[0] {
                             kinds.push(target.kind());
                         }

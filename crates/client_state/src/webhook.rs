@@ -428,7 +428,7 @@ pub fn detail_lines(
             },
         ));
         if let Some(model) = &template.model {
-            lines.push(detail("model", model.to_string()));
+            lines.push(detail("model", crate::cron::model_pin_text(model)));
         }
         lines.push(detail("project", template_project(template, projects)));
         if let Some(source) = &template.thread_key {
@@ -728,7 +728,7 @@ impl WebhookDraft {
         };
         let mut template = template.clone();
         template.agent = agent;
-        template.model = crate::cron::parse_model_pin(&self.model)?;
+        template.model = crate::cron::parse_model_pin(&self.model, template.model.as_ref())?;
         let thread_key = self.thread_key.trim();
         template.thread_key = if thread_key.is_empty() {
             None

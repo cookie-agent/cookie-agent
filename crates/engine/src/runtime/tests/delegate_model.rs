@@ -19,9 +19,9 @@ const C_MODEL: &str = "\n[providers.\"custom.test\".models.\"c-model\"]\ndisplay
 /// Titles come from a model request of their own; the scripts count requests.
 const NO_TITLES: &str = "\n[session_title]\ngenerate_on_first_turn = false\n";
 
-const A: &str = "custom.test/a-model";
-const C: &str = "custom.test/c-model";
-const Z: &str = "custom.test/z-model";
+pub(super) const A: &str = "custom.test/a-model";
+pub(super) const C: &str = "custom.test/c-model";
+pub(super) const Z: &str = "custom.test/z-model";
 
 const PRIMARY: &str = "---\ndescription: Lead\nmode: primary\nmodels:\n  - custom.test/a-model\n  - custom.test/z-model\npermissions:\n  subagent:\n    worker: allow\n    plain: allow\n---\nLead.\n";
 /// Models of its own: a, then c.
@@ -30,7 +30,7 @@ const WORKER: &str = "---\ndescription: Worker\nmode: subagent\nmodels:\n  - cus
 const PLAIN: &str =
     "---\ndescription: Plain\nmode: subagent\nmodels: []\npermissions: {}\n---\nWork.\n";
 
-async fn fixture(endpoint: &str) -> Fixture {
+pub(super) async fn fixture(endpoint: &str) -> Fixture {
     let fixture = synthetic_default_fixture_with_config(
         Some(PRIMARY),
         endpoint,
@@ -48,7 +48,7 @@ async fn fixture(endpoint: &str) -> Fixture {
     fixture
 }
 
-fn selection(model: &str) -> RunSelection {
+pub(super) fn selection(model: &str) -> RunSelection {
     RunSelection {
         agent: AgentId::new("primary").expect("agent"),
         model: ModelSelection {
@@ -60,7 +60,7 @@ fn selection(model: &str) -> RunSelection {
     }
 }
 
-async fn set_field(fixture: &Fixture, key: &str, value: serde_json::Value) {
+pub(super) async fn set_field(fixture: &Fixture, key: &str, value: serde_json::Value) {
     let revision = fixture
         .engine
         .configuration_documents()
@@ -304,7 +304,7 @@ async fn delegate(
     (chain, read_back, listing)
 }
 
-fn frozen_chain(fixture: &Fixture, child: SessionId) -> Vec<String> {
+pub(super) fn frozen_chain(fixture: &Fixture, child: SessionId) -> Vec<String> {
     let projection = fixture.engine.inner.store.get(child).expect("child");
     projection
         .creation_agent
@@ -319,7 +319,7 @@ fn frozen_chain(fixture: &Fixture, child: SessionId) -> Vec<String> {
 
 /// The levels of `a-model` and `c-model`, least thinking first, as the
 /// engine lists them.
-async fn levels() -> (Vec<String>, Vec<String>) {
+pub(super) async fn levels() -> (Vec<String>, Vec<String>) {
     let fixture = fixture("http://127.0.0.1:9/v1").await;
     let runtime = fixture.engine.current_runtime();
     let of = |model: &str| level_names(&runtime, &model.parse().unwrap());

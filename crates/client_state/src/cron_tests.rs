@@ -1,5 +1,6 @@
 use cookie_agent_protocol::{
-    CronJob, CronMaxRuns, CronSchedule, CronTarget, ProducerDeliveryMode, ProjectInfo, SessionId,
+    CronJob, CronMaxRuns, CronSchedule, CronTarget, JobModel, ProducerDeliveryMode, ProjectInfo,
+    SessionId,
 };
 use jiff::{Timestamp, tz::TimeZone};
 
@@ -302,20 +303,26 @@ fn typed_schedules_runs_and_model_pins_parse() {
     assert!(parse_max_runs("4294967296").is_err());
     assert!(parse_max_runs("many").is_err());
 
-    assert_eq!(parse_model_pin(""), Ok(None));
-    let pin = parse_model_pin("deepseek/deepseek-flash[high]")
+    assert_eq!(parse_model_pin("", None), Ok(None));
+    let pin = parse_model_pin("deepseek/deepseek-flash", None)
         .expect("pin")
         .expect("some");
-    assert_eq!(pin.model.to_string(), "deepseek/deepseek-flash");
-    assert_eq!(
-        pin.variant.map(|variant| variant.to_string()).as_deref(),
-        Some("high")
-    );
-    let base = parse_model_pin("openai/gpt-5[base]")
+    assert_eq!(pin.model.as_deref(), Some("deepseek/deepseek-flash"));
+    assert_eq!(pin.effort, None);
+    // The effort stays while the model does, and goes with another.
+    let had = JobModel {
+        model: Some("small_model".to_owned()),
+        effort: Some(25),
+    };
+    let same = parse_model_pin("small_model", Some(&had))
         .expect("pin")
         .expect("some");
-    assert_eq!(base.variant, None);
-    assert!(parse_model_pin("no-provider").is_err());
+    assert_eq!(same.effort, Some(25));
+    let other = parse_model_pin("utility_model", Some(&had))
+        .expect("pin")
+        .expect("some");
+    assert_eq!(other.effort, None);
+    assert!(parse_model_pin("two words", None).is_err());
 }
 
 #[test]
@@ -357,8 +364,11 @@ fn a_new_session_form_sends_its_mode_agent_and_pin() {
     };
     assert_eq!(template.agent.as_str(), "reviewer");
     assert_eq!(
-        template.model.as_ref().map(ToString::to_string).as_deref(),
-        Some("deepseek/deepseek-flash[base]")
+        template
+            .model
+            .as_ref()
+            .and_then(|model| model.model.as_deref()),
+        Some("deepseek/deepseek-flash")
     );
     assert_eq!(params.title.as_deref(), Some("Nightly"));
     assert_eq!(params.max_runs, Some(CronMaxRuns::Unlimited));

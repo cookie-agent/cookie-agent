@@ -329,7 +329,7 @@ async fn a_new_session_job_takes_its_agent_model_pin_and_mode_from_the_form() {
     let form = with_field(&form, "schedule", "0 3 * * *");
     let form = with_field(&form, "max_runs", "0");
     let form = with_field(&form, "agent", "builder");
-    let form = with_field(&form, "model", "deepseek/deepseek-flash[high]");
+    let form = with_field(&form, "model", "deepseek/deepseek-flash");
     let form = with_field(&form, "permission_mode", "ask");
     let form = with_prompt(&form, "Check for outdated dependencies.\nOpen a summary.");
     app.finish_cron_edit(request, Ok(form));
@@ -338,7 +338,7 @@ async fn a_new_session_job_takes_its_agent_model_pin_and_mode_from_the_form() {
     assert_eq!(params["target"]["new"]["agent"], "builder");
     assert_eq!(
         params["target"]["new"]["model"],
-        json!({"model": "deepseek/deepseek-flash", "variant": "high"})
+        json!({"model": "deepseek/deepseek-flash"})
     );
     assert_eq!(params["permission_mode"], "ask");
     assert_eq!(params["max_runs"], "unlimited");

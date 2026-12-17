@@ -107,9 +107,10 @@ with (and its preset), the permission rules added to it as a
 runtime attachments and working directory, and its project. When you create
 the job from the TUI or the web, the agent, its preset, and the project start
 as the current session's, and the attachments are what a new session gets
-(`global` and the daemon's default runtimes); a model pin and a permission
+(`global` and the daemon's default runtimes); a model and a permission
 mode are yours to add. An agent's job takes the creating run's agent and the
-creating session's attachments and project. The
+creating session's attachments and project, and may name a model and an
+effort (below). The
 template is checked when the job is saved, as `session.create` would check
 it, and again at each fire.
 
@@ -121,8 +122,18 @@ Each run session:
   to you is rejected, so an unattended run never waits on you. Only you can
   set a job's mode, from a client; agents cannot, and the tools have no mode
   parameter;
-- runs the agent's own models unless you pinned a model; only you can pin
-  one;
+- runs the agent's own models unless the template names a model. The
+  template has one model field, a model (a model key, `default_model`,
+  `small_model`, `utility_model`, or an ACP agent's own model value) and an
+  optional effort from 0 to 100 laid over the model's own levels; you set it
+  from a client and an agent sets it with `model` and `effort` in a `new`
+  target of `cron_create` or `cron_update`, as `delegate_subagent` takes
+  them. Whoever writes it last decides. It is checked when it is set, and
+  resolved at every fire, so `small_model` follows `config.toml` and the
+  effort lands on the model's levels as they are then. A model that is gone
+  by a fire runs the agent's own models, and the run session says so. A job
+  that runs in an existing session uses that session's model and takes
+  neither argument;
 - is titled `<name or the prompt's start> · <local time of the fire>`, which
   you can rename as usual;
 - appears in the session list with a clock mark, and records the job and the

@@ -21,9 +21,9 @@ use std::{
 
 use cookie_agent_protocol::{
     AgentId, CronActor, CronDisabledReason, CronFire, CronFireOutcome, CronJob, CronJobId,
-    CronMaxRuns, CronRunEnd, CronSchedule, CronSkipReason, CronTarget, CronTemplate,
-    ModelSelection, PermissionMode, PermissionRule, ProducerDeliveryMode, ProducerMessageId,
-    ProjectId, ProjectRuntime, RunId, SessionId, SessionStatus, TargetKind,
+    CronMaxRuns, CronRunEnd, CronSchedule, CronSkipReason, CronTarget, CronTemplate, JobModel,
+    PermissionMode, PermissionRule, ProducerDeliveryMode, ProducerMessageId, ProjectId,
+    ProjectRuntime, RunId, SessionId, SessionStatus, TargetKind,
 };
 use jiff::{Timestamp, tz::TimeZone};
 use serde::{Deserialize, Serialize};
@@ -35,9 +35,12 @@ use crate::threads::{ThreadMap, ThreadOwner};
 pub(crate) const CRONS_FILE: &str = "crons.json";
 /// The format this build writes. Version 2 stores job IDs with their
 /// `cron_` prefix (`docs/site/specs/tool-naming.md` section 6.1.1); a
-/// version-1 file is read with its bare IDs prefixed, and written as
-/// version 2 at its next change.
-const CRONS_VERSION: u32 = 2;
+/// version-1 file is read with its bare IDs prefixed. Version 3 stores a
+/// template's model as one field, `{model, effort}`
+/// (`docs/site/specs/delegate-model-effort.md` section 10); an older file is
+/// read with each pin's `variant` dropped, and written as version 3 at its
+/// next change.
+const CRONS_VERSION: u32 = 3;
 
 /// Why a cron request was refused or failed.
 #[derive(Debug, thiserror::Error)]
@@ -179,7 +182,7 @@ pub(crate) struct StoredTemplate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) preset: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) model: Option<ModelSelection>,
+    pub(crate) model: Option<JobModel>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) permission_rules: Vec<PermissionRule>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -823,6 +826,11 @@ fn read(path: &Path) -> Result<CronFile, CronError> {
     match value.get("version").and_then(serde_json::Value::as_u64) {
         Some(1) => {
             crate::webhooks::store::prefix_stored_ids(&mut value, "jobs", CronJobId::PREFIX);
+            crate::webhooks::store::drop_pin_variants(&mut value, "jobs");
+            value["version"] = serde_json::Value::from(CRONS_VERSION);
+        }
+        Some(2) => {
+            crate::webhooks::store::drop_pin_variants(&mut value, "jobs");
             value["version"] = serde_json::Value::from(CRONS_VERSION);
         }
         Some(version) if version == u64::from(CRONS_VERSION) => {}

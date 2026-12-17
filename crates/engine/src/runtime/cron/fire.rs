@@ -14,9 +14,9 @@
 use std::{sync::Mutex, time::Duration};
 
 use cookie_agent_protocol::{
-    CronJobId, CronRunResult, ModelSelection, PermissionMode, ProducerDeliveryMode,
-    ProducerIdempotencyKey, ProducerMessageId, ProducerName, ProducerOwner, ProducerSendParams,
-    ProducerSource, RunId, RunSelection, SessionCron, SessionId, SessionStatus, SessionTitle,
+    CronJobId, CronRunResult, PermissionMode, ProducerDeliveryMode, ProducerIdempotencyKey,
+    ProducerMessageId, ProducerName, ProducerOwner, ProducerSendParams, ProducerSource, RunId,
+    SessionCron, SessionId, SessionStatus, SessionTitle,
 };
 use jiff::Timestamp;
 use tokio::task::JoinHandle;
@@ -902,57 +902,6 @@ impl Engine {
             .map_err(|error| error.to_string())
     }
 
-    /// The model selection a run of `template`'s agent starts with: its
-    /// pin, else the first available model of the agent's chain.
-    pub(crate) fn template_selection(
-        &self,
-        template: &StoredTemplate,
-    ) -> Result<RunSelection, EngineError> {
-        let runtime = self.current_runtime();
-        let agents = runtime.agents_for_preset(template.preset.as_deref())?;
-        let agent = crate::policy::resolve_agent(&agents, &template.agent)?;
-        if !agent.runnable_as_root {
-            return Err(EngineError::DisabledAgent(template.agent.clone()));
-        }
-        // An ACP agent chooses its own model.
-        if agent.acp.is_some() {
-            return Ok(RunSelection {
-                agent: template.agent.clone(),
-                model: cookie_agent_protocol::acp_model_selection(&template.agent),
-                preset: template.preset.clone(),
-                acp_runtime: template.acp_runtime.clone(),
-            });
-        }
-        let model = match &template.model {
-            Some(model) => model.clone(),
-            None => agent
-                .resolved_fallback
-                .iter()
-                .find_map(|fallback| match fallback {
-                    crate::runtime_snapshot::ResolvedAgentFallback::Selection {
-                        selection, ..
-                    } if crate::runtime_snapshot::selection_available(
-                        &runtime.models,
-                        selection,
-                    ) =>
-                    {
-                        Some(selection.clone())
-                    }
-                    _ => None,
-                })
-                .ok_or(EngineError::NoRunnableModel)?,
-        };
-        Ok(RunSelection {
-            agent: template.agent.clone(),
-            model: ModelSelection {
-                model: model.model,
-                variant: model.variant,
-            },
-            preset: template.preset.clone(),
-            acp_runtime: None,
-        })
-    }
-
     /// Creates the root session a new-session fire runs in (section 4.3):
     /// from the template, in its project, with the job's permission mode
     /// and the template's rules as its overlay, titled for the fire, and
@@ -965,7 +914,7 @@ impl Engine {
         thread_key: Option<&str>,
     ) -> Result<SessionId, EngineError> {
         self.check_cron_template(template)?;
-        let selection = self.template_selection(template)?;
+        let choice = self.template_choice(template)?;
         let runtimes = crate::runtime::attachments::SessionRuntimes {
             runtimes: template.runtimes.as_ref().map(|requests| {
                 requests
@@ -993,7 +942,7 @@ impl Engine {
             .map_err(EngineError::ToolFailed)?;
         let meta = self
             .create_root_session(
-                selection,
+                choice.selection.clone(),
                 Some(job.permission_mode.unwrap_or(PermissionMode::AutoApproveN)),
                 template.permission_rules.clone(),
                 runtimes,
@@ -1007,8 +956,10 @@ impl Engine {
                     title,
                 }),
                 None,
+                choice.chain.clone(),
             )
             .await?;
+        self.finish_job_session(meta.session_id, &choice).await;
         Ok(meta.session_id)
     }
 

@@ -115,8 +115,8 @@ pub(crate) struct CronCreateArgs {
     /// Start a new session with this agent per fire.
     #[arg(long)]
     agent: Option<String>,
-    /// New-session jobs: a model pin, `provider/model` or
-    /// `provider/model[variant]`.
+    /// New-session jobs: the model: a model key, `default_model`,
+    /// `small_model`, `utility_model`, or an ACP agent's model value.
     #[arg(long, conflicts_with = "session")]
     model: Option<String>,
     /// New-session jobs: the run sessions' permission mode;
@@ -169,7 +169,7 @@ pub(crate) struct CronEditArgs {
     /// Start a new session with this agent per fire instead.
     #[arg(long)]
     agent: Option<String>,
-    /// New-session jobs: a model pin; an empty one removes it.
+    /// New-session jobs: the model, as `create` takes it; an empty one removes it.
     #[arg(long)]
     model: Option<String>,
     /// New-session jobs: the run sessions' permission mode.

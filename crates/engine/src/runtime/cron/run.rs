@@ -152,6 +152,7 @@ impl Engine {
                     attachments,
                 },
             );
+        let (model, effort) = self.job_delegation_choice(template);
         let invoked = self
             .delegate_invoke(DelegateInvocation {
                 parent_session_id: context.session,
@@ -172,8 +173,8 @@ impl Engine {
                 resume_session_id: None,
                 inherit_context: false,
                 capabilities: None,
-                model: None,
-                effort: None,
+                model,
+                effort,
             })
             .await;
         self.inner

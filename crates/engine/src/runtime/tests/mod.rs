@@ -39,6 +39,7 @@ mod hook_failures;
 mod interception;
 mod internal_agent_retry;
 mod interrupt;
+mod job_model;
 mod long_session_bench;
 mod mailbox;
 mod media;

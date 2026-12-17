@@ -739,6 +739,7 @@ async fn a_new_session_copies_its_projects_tool_choices_and_keeps_them() {
             Some(web.id.clone()),
             None,
             Some(ToolExposure::default()),
+            None,
         )
         .await
         .unwrap()
