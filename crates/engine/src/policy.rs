@@ -274,33 +274,66 @@ pub(crate) fn agent_default_model(
         })
 }
 
+/// A pick moves to the front of its chain (`docs/site/specs/delegate-model-effort.md`
+/// section 4.4): `selection` first, then every other candidate in order.
+fn pick_first(
+    selection: &protocol::ModelSelection,
+    others: impl Iterator<Item = protocol::ModelSelection>,
+) -> Vec<protocol::ModelSelection> {
+    std::iter::once(selection.clone())
+        .chain(others.filter(|candidate| candidate.model != selection.model))
+        .collect()
+}
+
 /// The chain a later run of a session keeps (`docs/site/specs/model-fallback-lists.md`
-/// section 3.1): the live models of `pinned`, the chain the session was frozen
-/// with, from `selection`'s model on, with `selection` first. `None` when
-/// `pinned` does not name `selection`'s model, so the run takes its agent's
-/// current chain instead.
+/// section 3.1): `selection` first, then the live models of `pinned`, the
+/// chain the session was frozen with, in their order. `None` when `pinned`
+/// does not name `selection`'s model, so the run takes its agent's current
+/// chain instead.
 fn pinned_selections(
     runtime: &PublishedRuntime,
     pinned: Option<&[protocol::ModelSelection]>,
     selection: &protocol::ModelSelection,
 ) -> Option<Vec<protocol::ModelSelection>> {
     let pinned = pinned?;
-    let start = pinned
+    pinned
         .iter()
-        .position(|candidate| candidate.model == selection.model)?;
-    Some(
-        std::iter::once(selection.clone())
-            .chain(
-                pinned[start + 1..]
+        .any(|candidate| candidate.model == selection.model)
+        .then(|| {
+            pick_first(
+                selection,
+                pinned
                     .iter()
-                    .filter(|candidate| candidate.model != selection.model)
                     .filter_map(|candidate| live_model_selection(runtime, candidate))
                     .filter(|candidate| {
                         crate::runtime_snapshot::selection_available(&runtime.models, candidate)
                     }),
             )
-            .collect(),
-    )
+        })
+}
+
+/// The available models of an agent's own chain, in order.
+fn available_chain(
+    agent: &ResolvedAgent,
+    runtime: &PublishedRuntime,
+) -> impl Iterator<Item = protocol::ModelSelection> {
+    agent
+        .resolved_fallback
+        .iter()
+        .filter_map(|candidate| match candidate {
+            ResolvedAgentFallback::Selection {
+                selection: candidate,
+                ..
+            } if runtime.models.model(&candidate.model).is_some_and(|model| {
+                model.model.status == cookie_agent_models::compiler::CompiledModelStatus::Available
+            }) =>
+            {
+                Some(candidate.clone())
+            }
+            ResolvedAgentFallback::Selection { .. } | ResolvedAgentFallback::ParentModel { .. } => {
+                None
+            }
+        })
 }
 
 /// The agent a run falls back to when its own is gone: `[agents] default`,
@@ -408,40 +441,16 @@ pub(crate) fn freeze_root_agent_policy(
             memory,
         );
     }
-    let start = agent
-        .resolved_fallback
-        .iter()
-        .position(|candidate| {
-            matches!(candidate, ResolvedAgentFallback::Selection { selection: candidate, .. } if candidate.model == selection.model)
-        });
-    let authored = start.map_or(agent.resolved_fallback.as_slice(), |index| {
-        &agent.resolved_fallback[index..]
+    let in_chain = agent.resolved_fallback.iter().any(|candidate| {
+        matches!(candidate, ResolvedAgentFallback::Selection { selection: candidate, .. } if candidate.model == selection.model)
     });
-    let mut selections = authored
-        .iter()
-        .filter_map(|candidate| match candidate {
-            ResolvedAgentFallback::Selection {
-                selection: candidate,
-                ..
-            } if runtime.models.model(&candidate.model).is_some_and(|model| {
-                model.model.status == cookie_agent_models::compiler::CompiledModelStatus::Available
-            }) =>
-            {
-                Some(candidate.clone())
-            }
-            ResolvedAgentFallback::Selection { .. } | ResolvedAgentFallback::ParentModel { .. } => {
-                None
-            }
-        })
-        .collect::<Vec<_>>();
-    if start.is_some() {
-        if selections.is_empty() {
-            return Err(EngineError::NoRunnableModel);
-        }
-        selections[0] = selection.clone();
+    let selections = if in_chain {
+        pick_first(selection, available_chain(agent, runtime.as_ref()))
     } else {
+        let mut selections = available_chain(agent, runtime.as_ref()).collect::<Vec<_>>();
         selections.insert(0, selection.clone());
-    }
+        selections
+    };
     freeze_planned_policy(
         agent,
         registry,
@@ -482,35 +491,12 @@ pub(crate) fn freeze_delegated_agent_policy(
             })
             .collect::<Result<Vec<_>, _>>()?
     } else {
-        let index = agent
-            .resolved_fallback
-            .iter()
-            .position(|candidate| {
-                matches!(candidate, ResolvedAgentFallback::Selection { selection: candidate, .. } if candidate.model == selection.model)
-            })
-            .ok_or(EngineError::NoRunnableModel)?;
-        let mut selections = agent.resolved_fallback[index..]
-            .iter()
-            .filter_map(|candidate| match candidate {
-                ResolvedAgentFallback::Selection {
-                    selection: candidate,
-                    ..
-                } if runtime.models.model(&candidate.model).is_some_and(|model| {
-                    model.model.status
-                        == cookie_agent_models::compiler::CompiledModelStatus::Available
-                }) =>
-                {
-                    Some(candidate.clone())
-                }
-                ResolvedAgentFallback::Selection { .. }
-                | ResolvedAgentFallback::ParentModel { .. } => None,
-            })
-            .collect::<Vec<_>>();
-        if selections.is_empty() {
+        if !agent.resolved_fallback.iter().any(|candidate| {
+            matches!(candidate, ResolvedAgentFallback::Selection { selection: candidate, .. } if candidate.model == selection.model)
+        }) {
             return Err(EngineError::NoRunnableModel);
         }
-        selections[0] = selection.clone();
-        selections
+        pick_first(selection, available_chain(agent, runtime.as_ref()))
             .iter()
             .map(|candidate| {
                 binding_for_selection(&runtime.current_manifest, &runtime.models, candidate)

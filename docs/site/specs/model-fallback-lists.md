@@ -72,17 +72,21 @@ into the session, a delegated child's next run) is frozen as follows:
    model that run started on, or, before its first run, the one the session
    was created with (`creation_agent`).
 2. If the requested model is live and in that chain, the run starts on it
-   and falls back along the rest of that chain, leaving out the models that
-   are no longer live. This holds for a delegated session whose agent's
+   and falls back along the rest of that chain, the models before it
+   included and in their order, leaving out the models that are no longer
+   live (a picked model moves to the front, `delegate-model-effort.md`
+   section 4.4). This holds for a delegated session whose agent's
    current chain no longer lists the model.
 3. If the model is gone (its provider or the model removed), the run takes
    the agent's current default model and falls back as a new session would,
    as before.
 4. An explicit pick (`session.select_model`, or a run request naming
    another agent, preset, or a model outside the kept chain) resolves
-   against the agent's current chain, and the next run freezes the chain
-   later runs keep. A delegated session can still be picked onto only a
-   model its agent's current chain lists.
+   against the agent's current chain with the picked model moved to the
+   front and the chain's other models behind it
+   ([delegate-model-effort.md](delegate-model-effort.md) section 4.4), and
+   the next run freezes the chain later runs keep. A delegated session
+   can still be picked onto only a model its agent's current chain lists.
 
 A chain that loses a model in one run does not get it back when the model
 returns, because each run keeps the chain the previous one was frozen with.

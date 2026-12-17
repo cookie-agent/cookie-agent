@@ -22,13 +22,20 @@ const C_MODEL: &str = "\n[providers.\"custom.test\".models.\"c-model\"]\ndisplay
 const NO_RETRY: &str =
     "\n[model_retry]\nstandard_retries = 0\noverload_retries = 0\nbackoff_ceiling_ms = 1\n";
 
+/// `primary` with three models of its own, in the order a, c, z.
+const THREE: &str = "---\ndescription: Primary\nmode: primary\nmodels:\n  - custom.test/a-model\n  - custom.test/c-model\n  - custom.test/z-model\npermissions: {}\n---\nWork.\n";
+
 const A: &str = "custom.test/a-model";
 const C: &str = "custom.test/c-model";
 const Z: &str = "custom.test/z-model";
 
 fn fixture() -> Fixture {
+    fixture_with(PRIMARY)
+}
+
+fn fixture_with(agent: &str) -> Fixture {
     synthetic_default_fixture_with_config(
-        Some(PRIMARY),
+        Some(agent),
         "http://127.0.0.1:9/v1",
         &format!("{C_MODEL}{NO_RETRY}"),
     )
@@ -204,6 +211,94 @@ async fn a_session_whose_model_is_removed_falls_back_to_its_agents_current_defau
     assert_eq!(agent_chain(&fixture), models(&[A, Z]));
 
     for session in [child, root] {
+        assert_eq!(
+            next_run(&fixture, session).await,
+            (A.to_owned(), models(&[A, Z])),
+        );
+    }
+    fixture.engine.shutdown().await;
+}
+
+async fn pick(fixture: &Fixture, session: SessionId, model: &str) {
+    fixture
+        .engine
+        .select_model(
+            session,
+            selection(model),
+            EventOrigin::new("client:pin-test").expect("origin"),
+        )
+        .await
+        .expect("explicit pick");
+}
+
+/// A pick moves to the front of its agent's chain and the others follow in
+/// order (`docs/site/specs/delegate-model-effort.md` section 4.4), for a
+/// root and a delegated session alike.
+#[tokio::test]
+async fn a_pick_runs_first_and_the_chains_other_models_follow() {
+    let fixture = fixture_with(THREE);
+    assert_eq!(agent_chain(&fixture), models(&[A, C, Z]));
+    let root = fixture
+        .engine
+        .create_session(selection(A))
+        .expect("root")
+        .session_id;
+    let child = create_buffered_delegated_child(&fixture.engine, root);
+    for session in [root, child] {
+        for (picked, expected) in [
+            (C, models(&[C, A, Z])),
+            (Z, models(&[Z, A, C])),
+            (A, models(&[A, C, Z])),
+        ] {
+            pick(&fixture, session, picked).await;
+            assert_eq!(
+                next_run(&fixture, session).await,
+                (picked.to_owned(), expected),
+                "{picked}"
+            );
+        }
+    }
+    fixture.engine.shutdown().await;
+}
+
+/// A later run keeps the frozen chain: the requested model goes to its front
+/// and the kept chain's other live models follow, whether or not they came
+/// before it.
+#[tokio::test]
+async fn a_later_run_moves_the_requested_model_to_the_front_of_its_kept_chain() {
+    let fixture = fixture_with(THREE);
+    let root = fixture
+        .engine
+        .create_session(selection(A))
+        .expect("root")
+        .session_id;
+    let child = create_buffered_delegated_child(&fixture.engine, root);
+    for session in [root, child] {
+        assert_eq!(
+            next_run(&fixture, session).await,
+            (A.to_owned(), models(&[A, C, Z]))
+        );
+    }
+
+    // Without the middle model, the first and last of the kept chain
+    // remain live.
+    let path = config_path(&fixture);
+    let text = std::fs::read_to_string(&path).expect("config");
+    write_private_test_file(&path, text.replace(C_MODEL.trim(), ""));
+    fixture
+        .engine
+        .reload_configuration()
+        .await
+        .expect("reloaded configuration");
+
+    for session in [root, child] {
+        pick(&fixture, session, Z).await;
+        assert_eq!(
+            next_run(&fixture, session).await,
+            (Z.to_owned(), models(&[Z, A])),
+            "a model before the pick that is no longer live drops out",
+        );
+        pick(&fixture, session, A).await;
         assert_eq!(
             next_run(&fixture, session).await,
             (A.to_owned(), models(&[A, Z])),

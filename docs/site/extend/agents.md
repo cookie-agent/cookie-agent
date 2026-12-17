@@ -138,8 +138,9 @@ configuration reload, so changing `default_model` retargets every agent that
 uses it without touching documents. The new chain applies to new sessions and
 to a model picked explicitly; a session that already exists keeps the model
 and fallback chain it was running on, unless that model is gone, when it
-moves to the agent's current default. An entry naming a field that is not set
-is skipped, and the agent reports the field: `unset_models` in the agent
+moves to the agent's current default. A model picked from the chain runs
+first and the chain's other models follow it in their order. An entry
+naming a field that is not set is skipped, and the agent reports the field: `unset_models` in the agent
 listing, and a configuration diagnostic ("agent `explore` skips a `models`
 entry: `small_model` is not set") in `cookie config status` and `/config`.
 Later entries still apply. An agent left with no entry is unavailable until

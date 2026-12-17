@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- A model you pick for a session now runs first and keeps the rest of its agent's [fallback chain](extend/agents.md) behind it, in order, instead of dropping the models listed before it.
 - The client protocol (4.8.0) can resume a session from a cursor or else
   read its newest window, and the daemon tells clients an id of its data root:
   what a client needs to keep recent sessions on the device
