@@ -982,6 +982,14 @@ pub(crate) fn scripted_tool_usage_body(
 }
 
 pub(crate) async fn scripted_queued_delegation_server() -> (String, tokio::task::JoinHandle<()>) {
+    scripted_queued_delegation_server_with(serde_json::Value::Null).await
+}
+
+/// [`scripted_queued_delegation_server`], the fifth (queued) call carrying
+/// the members of `queued_arguments` besides its own.
+pub(crate) async fn scripted_queued_delegation_server_with(
+    queued_arguments: serde_json::Value,
+) -> (String, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("queued delegation listener");
@@ -991,18 +999,24 @@ pub(crate) async fn scripted_queued_delegation_server() -> (String, tokio::task:
             accept_scripted_planned_request(&listener, "queued parent initial").await;
         let calls = (0..5)
             .map(|index| {
+                let mut arguments = serde_json::json!({
+                    "agent":"worker",
+                    "description":format!("Child {index}"),
+                    "prompt":format!("queued child {index}"),
+                    "background":true
+                });
+                if index == 4
+                    && let Some(extra) = queued_arguments.as_object()
+                {
+                    arguments.as_object_mut().unwrap().extend(extra.clone());
+                }
                 serde_json::json!({
                     "index": index,
                     "id": format!("queued-delegate-{index}"),
                     "type": "function",
                     "function": {
                         "name": "delegate_subagent",
-                        "arguments": serde_json::json!({
-                            "agent":"worker",
-                            "description":format!("Child {index}"),
-                            "prompt":format!("queued child {index}"),
-                            "background":true
-                        }).to_string()
+                        "arguments": arguments.to_string()
                     }
                 })
             })

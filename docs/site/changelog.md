@@ -18,6 +18,7 @@ next version so far.
 - A report from an ACP agent's background subagent that arrives while the
   session is idle now shows as a message row from that subagent, as it does
   during a turn, instead of a bubble ([Web client](clients/web.md)).
+- `delegate_subagent` takes a `model` (any connected model, or `default_model`, `small_model`, `utility_model`; an ACP agent's own value) and an `effort` from 0 to 100 laid over the model's own levels; its result says what the subagent started on, and `list_subagents` shows each one's model and level ([agents](extend/agents.md#choosing-a-subagents-model-and-effort)). A delegated session can now be picked onto any live model.
 - A model you pick for a session now runs first and keeps the rest of its agent's [fallback chain](extend/agents.md) behind it, in order, instead of dropping the models listed before it.
 - The client protocol (4.8.0) can resume a session from a cursor or else
   read its newest window, and the daemon tells clients an id of its data root:

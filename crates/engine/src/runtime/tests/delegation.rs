@@ -25,6 +25,8 @@ async fn ordinary_delegate_rejects_forged_staged_skill_prefix() {
             resume_session_id: None,
             inherit_context: false,
             capabilities: None,
+            model: None,
+            effort: None,
         })
         .await
         .expect_err("reserved prompt must fail admission");

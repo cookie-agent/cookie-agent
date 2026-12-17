@@ -276,7 +276,7 @@ pub(crate) fn agent_default_model(
 
 /// A pick moves to the front of its chain (`docs/site/specs/delegate-model-effort.md`
 /// section 4.4): `selection` first, then every other candidate in order.
-fn pick_first(
+pub(crate) fn pick_first(
     selection: &protocol::ModelSelection,
     others: impl Iterator<Item = protocol::ModelSelection>,
 ) -> Vec<protocol::ModelSelection> {
@@ -313,7 +313,7 @@ fn pinned_selections(
 }
 
 /// The available models of an agent's own chain, in order.
-fn available_chain(
+pub(crate) fn available_chain(
     agent: &ResolvedAgent,
     runtime: &PublishedRuntime,
 ) -> impl Iterator<Item = protocol::ModelSelection> {
@@ -491,11 +491,9 @@ pub(crate) fn freeze_delegated_agent_policy(
             })
             .collect::<Result<Vec<_>, _>>()?
     } else {
-        if !agent.resolved_fallback.iter().any(|candidate| {
-            matches!(candidate, ResolvedAgentFallback::Selection { selection: candidate, .. } if candidate.model == selection.model)
-        }) {
-            return Err(EngineError::NoRunnableModel);
-        }
+        // Any live model may run a delegated session, not only those of the
+        // agent's chain (`docs/site/specs/delegate-model-effort.md` section
+        // 4.1): one outside it runs first, then the agent's chain.
         pick_first(selection, available_chain(agent, runtime.as_ref()))
             .iter()
             .map(|candidate| {

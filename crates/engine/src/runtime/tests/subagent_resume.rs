@@ -773,6 +773,8 @@ async fn concurrent_running_resume_redelivery_reuses_admission_monitor_and_compl
             .map(|session_id| session_id.to_string()),
         inherit_context: false,
         capabilities: None,
+        model: None,
+        effort: None,
     };
     let duplicate_engine = fixture.engine.clone();
     let duplicate_invocation = matching_redelivery.clone();

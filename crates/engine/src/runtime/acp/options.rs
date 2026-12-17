@@ -516,6 +516,115 @@ impl crate::runtime::Engine {
         }
     }
 
+    /// Applies the `model` and `effort` the delegation that started this
+    /// session asked for (`docs/site/specs/delegate-model-effort.md`
+    /// sections 4.2 and 5.4): the model to the agent's model option, then
+    /// the effort over the levels the effort option offers once the model is
+    /// set, with a value named `default` left out. What the agent does not
+    /// take is skipped with a notice, and one diagnostic records what ran,
+    /// which the delegation's result repeats.
+    pub(super) async fn apply_delegated_choice(
+        &self,
+        session: cookie_agent_protocol::SessionId,
+        run: Option<cookie_agent_protocol::RunId>,
+        live: &mut super::runner::LiveSession,
+    ) {
+        use crate::runtime::delegation::model_choice::acp_effort_value;
+        let Ok(projection) = self.inner.store.get(session) else {
+            return;
+        };
+        let cookie_agent_protocol::SessionOrigin::Delegated { invocation_id, .. } =
+            projection.meta.origin
+        else {
+            return;
+        };
+        drop(projection);
+        let Ok(Some(entry)) = self.delegation_event_get(invocation_id).await else {
+            return;
+        };
+        let (model, effort) = (
+            entry.request.model.clone(),
+            entry.request.effort.filter(|effort| *effort >= 0),
+        );
+        if model.is_none() && effort.is_none() {
+            return;
+        }
+        let mut ran = Vec::new();
+        let mut skipped = Vec::new();
+        if let Some(model) = model {
+            match model_option(&live.options).map(|option| option.id.clone()) {
+                None => skipped.push(format!(
+                    "model `{model}` (the agent offers no model option)"
+                )),
+                Some(id) if takes(&live.options, &id, &model) != Some(true) => {
+                    skipped.push(format!(
+                        "model `{model}` (option `{id}` takes no such value)"
+                    ));
+                }
+                Some(id) => match self.set_live_option(live, &id, &model).await {
+                    Ok(()) => ran.push(format!("model `{model}`")),
+                    Err(problem) => skipped.push(format!("model `{model}` ({problem})")),
+                },
+            }
+        }
+        if let Some(effort) = effort {
+            match effort_option(&live.options).cloned() {
+                None => skipped.push(format!(
+                    "effort {effort} (the agent offers no effort option)"
+                )),
+                Some(option) => match acp_effort_value(&option, effort) {
+                    // One level or none: it runs as it would without effort.
+                    None => ran.push(format!(
+                        "effort {effort} (the agent offers fewer than two levels, so its own)"
+                    )),
+                    Some(value) => {
+                        let levels = crate::runtime::delegation::model_choice::acp_levels(&option)
+                            .join(", ");
+                        if option.current_value == value {
+                            ran.push(format!("effort {effort}: {value} of {levels}"));
+                        } else {
+                            match self.set_live_option(live, &option.id, &value).await {
+                                Ok(()) => ran.push(format!("effort {effort}: {value} of {levels}")),
+                                Err(problem) => {
+                                    skipped.push(format!("effort {effort} ({problem})"));
+                                }
+                            }
+                        }
+                    }
+                },
+            }
+        }
+        let mut message = if ran.is_empty() {
+            "on the agent's own model and effort".to_owned()
+        } else {
+            format!("on {}", ran.join(", "))
+        };
+        if !skipped.is_empty() {
+            message.push_str(&format!(
+                "; skipped, as the agent does not take it: {}",
+                skipped.join("; ")
+            ));
+        }
+        message.push('.');
+        if !skipped.is_empty() {
+            self.acp_notice(
+                session,
+                run,
+                format!(
+                    "The delegation's starting model or effort was skipped: {}",
+                    skipped.join("; ")
+                ),
+            )
+            .await;
+        }
+        self.inner
+            .delegation
+            .acp_choices
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(session, message);
+    }
+
     /// `session.create` with starting values for the options of its ACP
     /// agent (client protocol 1.26.0): checked before anything is created,
     /// and recorded as `acp_session_updated.starting_options` with the

@@ -298,6 +298,8 @@ async fn delegation_reservation_reopens_from_parent_events_and_trusts_its_finger
         seeded_context: Vec::new(),
         background: false,
         staged_skill: None,
+        model: None,
+        effort: None,
     };
     let cache_strategies = vec![
         Some(cookie_agent_protocol::FrozenCacheStrategy::OpenAi {
@@ -486,6 +488,8 @@ async fn corrupt_delegation_event_is_skipped_without_blocking_other_recovery() {
             seeded_context: Vec::new(),
             background: false,
             staged_skill: None,
+            model: None,
+            effort: None,
         };
         let cache_strategies = vec![None; agent.fallback_chain.len()];
         let fingerprint = crate::delegation_events::delegation_request_fingerprint(
@@ -697,6 +701,8 @@ async fn a_delegation_whose_records_do_not_verify_is_unrecoverable_alone() {
             seeded_context: Vec::new(),
             background: false,
             staged_skill: None,
+            model: None,
+            effort: None,
         };
         let cache_strategies = vec![None; agent.fallback_chain.len()];
         let fingerprint = crate::delegation_events::delegation_request_fingerprint(

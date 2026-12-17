@@ -280,6 +280,15 @@ pub struct DelegateRequestPayload {
     #[serde(deserialize_with = "deserialize_required_option")]
     #[schemars(with = "crate::NullableSchema<StagedSkillPayload>", required)]
     pub staged_skill: Option<StagedSkillPayload>,
+    /// The `model` the call wrote (a model key, `default_model`,
+    /// `small_model`, `utility_model`, or an ACP agent's own value); absent
+    /// when it named none, and in logs written before it existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// The `effort` the call wrote, 0 to 100 (or a negative number for the
+    /// default level); absent when it gave none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<i64>,
 }
 impl DelegateRequestPayload {
     fn validate(&self) -> Result<(), EventSchemaError> {

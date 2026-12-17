@@ -81,15 +81,7 @@ impl Levels {
 /// A native model's variants, in its `variant_order` (any it leaves out
 /// after, in the catalog's order).
 pub fn native(model: &AvailableModelDescriptor) -> Levels {
-    let ordered = model
-        .variant_order
-        .iter()
-        .filter_map(|id| model.variants.iter().find(|variant| &variant.id == id));
-    let rest = model
-        .variants
-        .iter()
-        .filter(|variant| !model.variant_order.contains(&variant.id));
-    let variants: Vec<_> = ordered.chain(rest).collect();
+    let variants = model.ordered_variants();
     let explicit = |origin: &VariantOrigin| *origin == VariantOrigin::Explicit;
     let scale = variants.iter().any(|variant| !explicit(&variant.origin));
     let budget = variants

@@ -2063,6 +2063,8 @@ fn current_delegation_records() -> Vec<StoredEvent> {
             seeded_context: Vec::new(),
             background: true,
             staged_skill: None,
+            model: None,
+            effort: None,
         },
         false,
     );
@@ -2080,6 +2082,8 @@ fn current_delegation_records() -> Vec<StoredEvent> {
             seeded_context: Vec::new(),
             background: false,
             staged_skill: None,
+            model: None,
+            effort: None,
         },
         true,
     );

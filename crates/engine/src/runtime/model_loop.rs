@@ -195,10 +195,10 @@ impl Engine {
     /// preset (the default agent when it is gone), and its model from the
     /// request, the agent's own chain, or, for an agent that inherits its
     /// parent's model, the first model it inherited at creation that is still
-    /// live. A requested model must be in the agent's current chain or in
-    /// `pinned`, the chain the session keeps ([`pinned_chain`]), and falls
-    /// back along the chain it is in, `pinned` first; one in neither, or no
-    /// longer live, gives way to the agent's current default. Returns the
+    /// live. A requested model may be any live model: it runs first, then
+    /// `pinned`, the chain the session keeps ([`pinned_chain`]), when it
+    /// names the model, else the agent's current chain; one no longer live
+    /// gives way to the agent's current default. Returns the
     /// selection the policy was actually frozen for. The caller reconciles
     /// the provider store first.
     pub(super) fn freeze_delegated_selection(
@@ -254,24 +254,17 @@ impl Engine {
         let pinned = pinned.filter(|_| {
             agent.document.id == creation_agent.agent && requested.agent == creation_agent.agent
         });
-        let in_chain = |selection: &cookie_agent_protocol::ModelSelection| {
-            agent.resolved_fallback.iter().any(|candidate| {
-                matches!(
-                    candidate,
-                    crate::runtime_snapshot::ResolvedAgentFallback::Selection { selection: known, .. }
-                        if known.model == selection.model
-                )
-            }) || pinned.is_some_and(|chain| {
-                chain.iter().any(|known| known.model == selection.model)
-            })
-        };
         let model = if agent.resolved_fallback.is_empty() {
             inherited.first().map(|binding| binding.selection.clone())
         } else {
             (agent.document.id == creation_agent.agent)
                 .then(|| policy::live_model_selection(&runtime, &requested.model))
                 .flatten()
-                .filter(in_chain)
+                // Any live model, not only one of the agent's chain
+                // (`docs/site/specs/delegate-model-effort.md` section 4.1).
+                .filter(|selection| {
+                    crate::runtime_snapshot::selection_available(&runtime.models, selection)
+                })
                 .or_else(|| policy::agent_default_model(&runtime, agent))
         }
         .ok_or(EngineError::NoRunnableModel)?;

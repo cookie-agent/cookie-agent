@@ -53,6 +53,7 @@ impl SubagentGroup {
 /// One child as its row shows it.
 struct Row {
     group: SubagentGroup,
+    session: SessionId,
     handle: String,
     agent: String,
     title: Option<String>,
@@ -114,6 +115,7 @@ impl Engine {
                 let (group, state) = self.subagent_state(child);
                 Row {
                     group,
+                    session: meta.session_id,
                     handle: meta
                         .short_id
                         .clone()
@@ -175,6 +177,9 @@ impl Engine {
                     break;
                 }
                 let _ = write!(output, "{}: {} · {}", number + 1, row.handle, row.agent);
+                if let Some(ran) = self.last_ran_on(row.session) {
+                    let _ = write!(output, " · {ran}");
+                }
                 if let Some(title) = row.title.as_deref().filter(|title| !title.is_empty()) {
                     let _ = write!(output, " · \"{title}\"");
                 }
@@ -212,6 +217,22 @@ impl Engine {
             "\nGive one more work with `send_message(to=\"<session>\", ...)`; an archived one is unarchived first. Read one's latest result with `read_subagent_result(subagent=\"<session>\")`.",
         );
         Ok(output)
+    }
+}
+
+impl Engine {
+    /// The model and level a subagent last ran on, as `model at level`
+    /// (`docs/site/specs/delegate-model-effort.md` section 6); `None` for an
+    /// ACP agent, which picks its own, or a session that cannot be read.
+    fn last_ran_on(&self, session: SessionId) -> Option<String> {
+        let selection = self.session_model_selection(session).ok()?.model;
+        if selection.model.provider_id().as_str() == cookie_agent_protocol::ACP_MODEL_PROVIDER {
+            return None;
+        }
+        Some(match &selection.variant {
+            Some(variant) => format!("{} at {variant}", selection.model),
+            None => selection.model.to_string(),
+        })
     }
 }
 

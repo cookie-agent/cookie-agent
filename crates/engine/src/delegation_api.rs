@@ -38,6 +38,14 @@ pub struct DelegateInvocation {
     /// `None` inherits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capabilities: Option<Vec<DelegatedCapability>>,
+    /// What the call's `model` wrote (`docs/site/specs/delegate-model-effort.md`
+    /// section 3); `None` runs the agent's own models.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// What the call's `effort` wrote; `None` or a negative number runs
+    /// each model's default level.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<i64>,
 }
 
 /// One runtime capability a delegated child works through.

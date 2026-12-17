@@ -51,6 +51,22 @@ struct DelegateArgs {
     /// [`DelegateToolProvider::specs`] describes it per session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     capabilities: Option<Vec<CapabilityArg>>,
+    /// The model the new subagent runs on, in place of its agent's own: for a native agent a model key such as `openai/gpt-6.2-sol`, or `default_model`, `small_model`, or `utility_model`; for an ACP agent one of its own model values. `list_agents` lists them. Leave it out to run the agent's own models.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    model: Option<String>,
+    /// How much the new subagent thinks: 0 is its model's least thinking, 100 its most, laid over that model's own levels. A negative number runs each model's default level.
+    #[serde(default = "no_effort", skip_serializing_if = "is_no_effort")]
+    #[schemars(extend("default" = -1))]
+    effort: i64,
+}
+
+/// An `effort` that names no level: each model's default level.
+const fn no_effort() -> i64 {
+    -1
+}
+
+const fn is_no_effort(effort: &i64) -> bool {
+    *effort == -1
 }
 
 /// What each `capabilities` item does and how to write it.
@@ -161,7 +177,7 @@ impl DelegateToolProvider {
             result_truncation: result_truncation_policy("delegate_subagent"),
             name: "delegate_subagent".into(),
             permission_name: Some("subagent".into()),
-            description: "Delegate a self-contained task to a specialist agent. In the foreground (default) the call waits for the subagent's first turn and returns its result. In the background it returns at once with the subagent's session ID. Every later turn of the subagent, and the first one when it runs in the background, arrives as a <subagent_report> that wakes this session, so to wait for one, tell the user and end your turn. To give a subagent follow-up work, send it a message with `send_message` rather than delegating again: it keeps what it learned.".into(),
+            description: "Delegate a self-contained task to a specialist agent. Pass `model` or `effort` to run it on another model or at another level of thinking than the agent's default; choose a costlier model or a higher effort only when the task needs it. In the foreground (default) the call waits for the subagent's first turn and returns its result. In the background it returns at once with the subagent's session ID. Every later turn of the subagent, and the first one when it runs in the background, arrives as a <subagent_report> that wakes this session, so to wait for one, tell the user and end your turn. To give a subagent follow-up work, send it a message with `send_message` rather than delegating again: it keeps what it learned.".into(),
             parameters,
         },
         ToolSpec {
@@ -185,7 +201,7 @@ impl DelegateToolProvider {
             result_truncation: result_truncation_policy("list_subagents"),
             name: "list_subagents".into(),
             permission_name: None,
-            description: "List the subagents this session delegated (its direct children), in three groups, each newest activity first: `running` (running, waiting for approval or input, queued, or with background work), `idle`, and `archived` (packed away after a long idle; still readable and messageable). Each row gives the subagent's session ID, such as `explore_1a2b3c4d`, its agent, title, state, when it was last active (or archived), and how many subagents of its own it has. By default it lists running and idle ones and only counts the archived ones; pass `status` to choose the groups. `offset` and `limit` page each group on its own: rows are numbered `N: ...` from 1, a negative `offset` counts back from the end, and a group cut short ends with a note such as `[20 more rows; continue with offset=2001]`. Give a subagent more work with `send_message` (an archived one is unarchived first), and read its latest result with `read_subagent_result`.".into(),
+            description: "List the subagents this session delegated (its direct children), in three groups, each newest activity first: `running` (running, waiting for approval or input, queued, or with background work), `idle`, and `archived` (packed away after a long idle; still readable and messageable). Each row gives the subagent's session ID, such as `explore_1a2b3c4d`, its agent, the model and level it last ran on, title, state, when it was last active (or archived), and how many subagents of its own it has. By default it lists running and idle ones and only counts the archived ones; pass `status` to choose the groups. `offset` and `limit` page each group on its own: rows are numbered `N: ...` from 1, a negative `offset` counts back from the end, and a group cut short ends with a note such as `[20 more rows; continue with offset=2001]`. Give a subagent more work with `send_message` (an archived one is unarchived first), and read its latest result with `read_subagent_result`.".into(),
             parameters: cookie_agent_runtime_api::authoring::schema::<ListSubagentsArgs>(),
         },
     ]
@@ -258,7 +274,7 @@ impl DelegateToolProvider {
         };
         if param == CapabilitiesParam::Absent {
             return Err(ToolError::execution(
-                "unknown field `capabilities`, expected one of `description`, `prompt`, `agent`, `inherit_context`",
+                "unknown field `capabilities`, expected one of `description`, `prompt`, `agent`, `inherit_context`, `model`, `effort`",
             ));
         }
         let capabilities = items
@@ -409,6 +425,12 @@ impl ToolProvider for DelegateToolProvider {
                     ];
                     if args.inherit_context {
                         entries.push(("inherit context", "yes".into()));
+                    }
+                    if let Some(model) = &args.model {
+                        entries.push(("model", model.clone()));
+                    }
+                    if args.effort != -1 {
+                        entries.push(("effort", args.effort.to_string()));
                     }
                     if let Some(capabilities) = &args.capabilities {
                         entries.push(("runtimes", capabilities_display(capabilities)));
@@ -663,19 +685,33 @@ impl PreparedExecutor for DelegateExecutor {
                             resume_session_id: None,
                             inherit_context: args.inherit_context,
                             capabilities,
+                            model: args.model.clone(),
+                            effort: (args.effort != -1).then_some(args.effort),
                         })
                         .await
                         .map_err(|error| ToolError::execution(error.to_string()))?;
                     let short_id = engine.session_short_id(handle.child_session_id);
+                    let effort = (args.effort != -1).then_some(args.effort);
+                    let model = args.model;
                     // The subagent reports its own turns once the call stops
                     // waiting for it.
-                    context
-                        .detach
-                        .reached_with(subagent_detachable(handle.child_session_id, short_id));
-                    engine
+                    let started = engine.delegate_started_line(&handle, model.as_deref(), effort);
+                    context.detach.reached_with(subagent_detachable(
+                        handle.child_session_id,
+                        short_id,
+                        started,
+                    ));
+                    let mut result = engine
                         .await_delegate(handle)
                         .await
-                        .map_err(|error| ToolError::execution(error.to_string()))
+                        .map_err(|error| ToolError::execution(error.to_string()))?;
+                    // The result's first line says what the child ran on.
+                    if let Some(started) =
+                        engine.delegate_started_line(&handle, model.as_deref(), effort)
+                    {
+                        result.output = format!("{started}\n{}", result.output);
+                    }
+                    Ok(result)
                 }
                 Self::GetResult { engine, args } => engine
                     .get_subagent_result(
@@ -736,11 +772,17 @@ pub(crate) fn detach_note(
 pub(crate) fn subagent_detachable(
     child_session_id: cookie_agent_protocol::SessionId,
     short_id: Option<String>,
+    started: Option<String>,
 ) -> cookie_agent_runtime_api::Detachable {
     let label = short_id
         .clone()
         .unwrap_or_else(|| child_session_id.to_string());
     let note = detach_note(child_session_id, short_id);
+    // The acknowledgement opens with what the child runs on.
+    let note = match started {
+        Some(started) => format!("{started}\n{note}"),
+        None => note,
+    };
     cookie_agent_runtime_api::Detachable {
         on_user_interrupt: Some(format!(
             "The user interrupted this run. Subagent `{label}` keeps running; its <subagent_report> arrives when its turn ends.\n{note}"
@@ -757,6 +799,13 @@ fn parse_delegate(arguments: &serde_json::Value) -> Result<DelegateArgs, ToolErr
         return Err(ToolError::execution(
             "delegate prompt uses a reserved staged-skill prefix",
         ));
+    }
+    if args.effort > cookie_agent_protocol::EFFORT_MAX {
+        return Err(ToolError::execution(format!(
+            "effort {} is out of range: pass 0 to {max} (0 the model's least thinking, {max} its most), or a negative number for each model's default level",
+            args.effort,
+            max = cookie_agent_protocol::EFFORT_MAX
+        )));
     }
     Ok(args)
 }
@@ -941,6 +990,36 @@ mod tests {
             parse_delegate(&serde_json::json!({"task":"review","agent":"reviewer"})),
             Err(ToolError::Failed(_))
         ));
+    }
+
+    #[test]
+    fn effort_defaults_to_none_is_range_checked_and_stays_out_of_the_normalized_call() {
+        let base = serde_json::json!({
+            "description":"Review",
+            "prompt":"Review this.",
+            "agent":"reviewer"
+        });
+        let parsed = parse_delegate(&base).expect("arguments");
+        assert_eq!((parsed.effort, parsed.model.as_deref()), (-1, None));
+        // Neither shows in the normalized call, so its fingerprint is the
+        // one a call without them always had.
+        let normalized = serde_json::to_value(&parsed).unwrap();
+        assert!(normalized.get("effort").is_none() && normalized.get("model").is_none());
+        let with = |effort: i64| {
+            let mut arguments = base.clone();
+            arguments["effort"] = effort.into();
+            arguments["model"] = "small_model".into();
+            parse_delegate(&arguments)
+        };
+        assert_eq!(with(100).expect("top of the range").effort, 100);
+        assert_eq!(
+            with(0).expect("bottom").model.as_deref(),
+            Some("small_model")
+        );
+        assert_eq!(with(-7).expect("negative").effort, -7);
+        let error = with(101).expect_err("above the range").to_string();
+        assert!(error.contains("0 to 100"), "{error}");
+        assert!(error.contains("negative number"), "{error}");
     }
 
     #[test]

@@ -11,7 +11,7 @@ local and remote paths are one code path. The global runtime does not speak
 it; the engine calls it in-process.
 
 The current runtime protocol version is `1.25.0`. The plugin protocol
-(`4.3.0`) versions its event stream separately. The goal event changes in
+(`4.4.0`) versions its event stream separately. The goal event changes in
 plugin protocol 4.0.0 do not change the runtime wire.
 
 The wire types live in the Apache-2.0 protocol crate's

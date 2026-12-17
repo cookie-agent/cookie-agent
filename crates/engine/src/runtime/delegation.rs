@@ -1,6 +1,7 @@
 pub(super) mod ended;
 pub(crate) mod handles;
 pub(crate) mod listing;
+pub(crate) mod model_choice;
 pub(super) mod reports;
 pub(crate) mod runtimes;
 use std::{
@@ -57,6 +58,10 @@ pub(crate) struct DelegationRuntimeState {
     pub(crate) reconciliation_requested: AtomicBool,
     pub(crate) recovery_stale_producers: Mutex<Vec<(SessionId, InvocationId, ProducerId)>>,
     pub(crate) next_admission_generation: AtomicU64,
+    /// What an ACP child's start did with the `model` and `effort` of its
+    /// call, by child session, for the result that reports it
+    /// ([`model_choice`]); kept in memory, for the call that waits.
+    pub(crate) acp_choices: Mutex<HashMap<SessionId, String>>,
     pub(crate) admission_tasks: Mutex<Vec<JoinHandle<()>>>,
     pub(crate) admission_blocking_tasks: Mutex<Vec<JoinHandle<()>>>,
     pub(crate) admission_tasks_closing: AtomicBool,
@@ -142,6 +147,7 @@ impl Default for DelegationRuntimeState {
     fn default() -> Self {
         Self {
             inflight: Mutex::new(HashMap::new()),
+            acp_choices: Mutex::new(HashMap::new()),
             by_session: Mutex::new(HashMap::new()),
             queue: Mutex::new(VecDeque::new()),
             admission: tokio::sync::Mutex::new(()),
@@ -519,7 +525,9 @@ impl Engine {
                 && existing.request.prompt == invocation.prompt
                 && existing.request.resume_session_id == resume_session_id
                 && existing.request.inherit_context == invocation.inherit_context
-                && existing.request.staged_skill == staged_skill;
+                && existing.request.staged_skill == staged_skill
+                && existing.request.model == invocation.model
+                && existing.request.effort == invocation.effort;
             if !request_matches {
                 return Err(EngineError::ToolFailed(
                     "delegate redelivery does not match its durable reservation".into(),
@@ -653,6 +661,42 @@ impl Engine {
         }
         let fallback_index = active_parent.fallback_index.load(Ordering::Acquire) as usize;
         let inherited = parent_policy.active_suffix(fallback_index);
+        if let Some(effort) = invocation.effort
+            && effort > cookie_agent_protocol::EFFORT_MAX
+        {
+            return Err(EngineError::ToolFailed(format!(
+                "effort {effort} is out of range: pass 0 to {} (0 the model's least thinking, {} its most), or a negative number for each model's default level",
+                cookie_agent_protocol::EFFORT_MAX,
+                cookie_agent_protocol::EFFORT_MAX
+            )));
+        }
+        // What `model` and `effort` ask for is resolved now, so a bad value
+        // fails the call, and a queued delegation starts on what its call
+        // asked (`docs/site/specs/delegate-model-effort.md` sections 3-5).
+        let chosen_chain = if acp_child
+            || (invocation.model.is_none() && invocation.effort.is_none_or(|effort| effort < 0))
+        {
+            None
+        } else {
+            let runtime = parent_policy.runtime.as_ref();
+            let base = if child_agent.resolved_fallback.is_empty() {
+                inherited
+                    .iter()
+                    .map(|binding| binding.selection.clone())
+                    .collect()
+            } else {
+                policy::available_chain(child_agent, runtime).collect()
+            };
+            let mut chain = model_choice::native_chain(
+                runtime,
+                crate::runtime_snapshot::ModelVariables::of(&self.inner.config.load().runtime),
+                base,
+                invocation.model.as_deref(),
+            )
+            .map_err(EngineError::ToolFailed)?;
+            model_choice::apply_effort(runtime, &mut chain, invocation.effort.unwrap_or(-1));
+            Some(chain)
+        };
         let child_selection = child_agent
             .resolved_fallback
             .iter()
@@ -685,6 +729,10 @@ impl Engine {
                     .then(|| cookie_agent_protocol::acp_model_selection(&child_agent.document.id))
             })
             .ok_or_else(|| EngineError::ToolFailed("delegate child has no model suffix".into()))?;
+        let child_selection = chosen_chain
+            .as_ref()
+            .and_then(|chain| chain.first().cloned())
+            .unwrap_or(child_selection);
         // The child session does not exist yet: its creation snapshot takes
         // the parent's machines and project, and each of its runs freezes
         // its own.
@@ -709,9 +757,21 @@ impl Engine {
                     }
                 }
                 // The first of its capabilities that offers it runs it.
-                offers
+                let placed = offers
                     .place(&attached, None, None)
                     .map_err(EngineError::Acp)?;
+                // A `model` is one of the agent's own values, as it last
+                // offered them there; an agent never started there offers
+                // none yet, and the value is tried when it starts.
+                if let Some(model) = invocation.model.as_deref() {
+                    model_choice::check_acp_model(
+                        &parent_policy.runtime,
+                        child_agent.document.id.as_str(),
+                        model,
+                        &placed.known.options,
+                    )
+                    .map_err(EngineError::ToolFailed)?;
+                }
             }
             policy::freeze_acp_agent_policy(
                 child_agent,
@@ -724,6 +784,16 @@ impl Engine {
                 &self.memory_variables(invocation.parent_session_id),
             )?
             .0
+        } else if let Some(chain) = &chosen_chain {
+            freeze_delegated_chain_policy(
+                child_agent,
+                &parent_policy,
+                inherited,
+                chain,
+                depth_ceiling,
+                policy::ResultLimits::from_config(&self.inner.config.load().runtime),
+                &self.memory_variables(invocation.parent_session_id),
+            )?
         } else {
             freeze_delegated_child_policy(
                 child_agent,
@@ -757,6 +827,8 @@ impl Engine {
             seeded_context,
             background: invocation.background,
             staged_skill,
+            model: invocation.model.clone(),
+            effort: invocation.effort,
         };
         let cache_strategies = policy::wire_cache_strategies(&child_policy.cache_strategies)?;
         let fingerprint = delegation_events::delegation_request_fingerprint(
@@ -3845,6 +3917,66 @@ pub(crate) fn freeze_delegated_child_policy(
                     .map(|binding| parent_policy.authored_cache(binding))
                     .collect(),
             ),
+        },
+        memory,
+    )
+}
+
+/// A child's policy on the chain its call's `model` and `effort` chose
+/// (`chain`, first model first, each at its level): an agent with models of
+/// its own freezes it over them, one that inherits its parent's takes it as
+/// its inherited models.
+pub(crate) fn freeze_delegated_chain_policy(
+    child_agent: &crate::runtime_snapshot::ResolvedAgent,
+    parent_policy: &FrozenRunPolicy,
+    inherited_suffix: &[cookie_agent_protocol::FrozenModelBinding],
+    chain: &[cookie_agent_protocol::ModelSelection],
+    inherited_depth_ceiling: u32,
+    result_limits: policy::ResultLimits,
+    memory: &crate::permissions::MemoryVariables,
+) -> Result<FrozenRunPolicy, EngineError> {
+    let first = chain.first().ok_or(EngineError::NoRunnableModel)?;
+    let inheriting = child_agent.resolved_fallback.is_empty();
+    let bindings = if inheriting {
+        chain
+            .iter()
+            .map(|selection| {
+                crate::model_snapshots::binding_for_selection(
+                    &parent_policy.runtime.current_manifest,
+                    &parent_policy.runtime.models,
+                    selection,
+                )
+            })
+            .collect::<Result<Vec<_>, _>>()?
+    } else {
+        Vec::new()
+    };
+    // A model keeps the cache its parent resolved for it, at whatever level.
+    let parent_cache = |binding: &cookie_agent_protocol::FrozenModelBinding| {
+        parent_policy.authored_cache(binding).or_else(|| {
+            inherited_suffix
+                .iter()
+                .find(|candidate| candidate.selection.model == binding.selection.model)
+                .and_then(|candidate| parent_policy.authored_cache(candidate))
+        })
+    };
+    freeze_delegated_agent_policy(
+        child_agent,
+        Arc::clone(&parent_policy.registry),
+        Arc::clone(&parent_policy.runtime),
+        first,
+        if inheriting {
+            &bindings
+        } else {
+            inherited_suffix
+        },
+        (!inheriting).then_some(chain),
+        inherited_depth_ceiling,
+        policy::FreezeOptions {
+            result_limits,
+            model_retry: parent_policy.model_retry,
+            inherited_authored_caches: inheriting
+                .then(|| bindings.iter().map(&parent_cache).collect()),
         },
         memory,
     )

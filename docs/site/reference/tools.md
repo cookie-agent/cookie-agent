@@ -1357,33 +1357,6 @@ Only in a root session. An ACP agent's root session has them only if a goal is a
     ```json
     {
       "additionalProperties": false,
-      "anyOf": [
-        {
-          "not": {
-            "anyOf": [
-              {
-                "required": [
-                  "status"
-                ]
-              },
-              {
-                "required": [
-                  "reason"
-                ]
-              }
-            ]
-          },
-          "required": [
-            "requirements"
-          ]
-        },
-        {
-          "required": [
-            "status",
-            "reason"
-          ]
-        }
-      ],
       "properties": {
         "reason": {
           "description": "Required with status; omit otherwise. For completed, give the evidence. For blocked, say what is missing and what would unblock the work.",
@@ -1546,13 +1519,13 @@ Only when at least one skill is visible to the session.
 <!-- generated: tool delegate_subagent -->
 
 ```text
-delegate_subagent(agent: "<subagent id>", capabilities?: object[], description: string, inherit_context?: boolean, prompt: string)
+delegate_subagent(agent: "<subagent id>", capabilities?: object[], description: string, effort?: integer, inherit_context?: boolean, model?: string, prompt: string)
 ```
 
 Description sent to the model:
 
 ```text
-Delegate a self-contained task to a specialist agent. In the foreground (default) the call waits for the subagent's first turn and returns its result. In the background it returns at once with the subagent's session ID. Every later turn of the subagent, and the first one when it runs in the background, arrives as a <subagent_report> that wakes this session, so to wait for one, tell the user and end your turn. To give a subagent follow-up work, send it a message with `send_message` rather than delegating again: it keeps what it learned.
+Delegate a self-contained task to a specialist agent. Pass `model` or `effort` to run it on another model or at another level of thinking than the agent's default; choose a costlier model or a higher effort only when the task needs it. In the foreground (default) the call waits for the subagent's first turn and returns its result. In the background it returns at once with the subagent's session ID. Every later turn of the subagent, and the first one when it runs in the background, arrives as a <subagent_report> that wakes this session, so to wait for one, tell the user and end your turn. To give a subagent follow-up work, send it a message with `send_message` rather than delegating again: it keeps what it learned.
 ```
 
 Only when the agent can delegate to at least one subagent at this depth. The `agent` enum lists those subagents; this page shows a placeholder. `capabilities` exists only in a root session with the `global` runtime attached: optional, as shown, when the root has other attachments too, and required when it has only `global`. Each runtime it names is checked as `subagent@<runtime>`.
@@ -1562,7 +1535,9 @@ Only when the agent can delegate to at least one subagent at this depth. The `ag
 | `agent` | `"<subagent id>"` | yes | The agent to start, from `list_agents` with `for` set to `"subagent"`. |
 | `capabilities` | `object[]` | no | Optional. Leave it out and the subagent inherits this session's attachments. Each item gives the subagent one runtime capability to work through, at `workspace` when the capability takes one. These are runtime capabilities, where the subagent works, not its tools or permissions. Write each as the full `<runtime_id>/<capability_id>`, from a `<runtime id=…>` and one of its `<capability id=…>` in `list_runtimes`, e.g. `labpc/coding`. The subagent also has `global` whenever this session does. |
 | `description` | `string` | yes | Short (3-5 words) summary of the task. |
+| `effort` | `integer` | no | How much the new subagent thinks: 0 is its model's least thinking, 100 its most, laid over that model's own levels. A negative number runs each model's default level. Default: `-1`. |
 | `inherit_context` | `boolean` | no | Start a new subagent with this conversation's user and assistant text (no tool calls or results, at most 64 KiB, oldest dropped first). Default: `false`. |
+| `model` | `string` | no | The model the new subagent runs on, in place of its agent's own: for a native agent a model key such as `openai/gpt-6.2-sol`, or `default_model`, `small_model`, or `utility_model`; for an ACP agent one of its own model values. `list_agents` lists them. Leave it out to run the agent's own models. |
 | `prompt` | `string` | yes | Full task brief with objective, context, and deliverable. |
 
 ??? note "Parameters JSON Schema"
@@ -1612,10 +1587,20 @@ Only when the agent can delegate to at least one subagent at this depth. The `ag
           "description": "Short (3-5 words) summary of the task.",
           "type": "string"
         },
+        "effort": {
+          "default": -1,
+          "description": "How much the new subagent thinks: 0 is its model's least thinking, 100 its most, laid over that model's own levels. A negative number runs each model's default level.",
+          "format": "int64",
+          "type": "integer"
+        },
         "inherit_context": {
           "default": false,
           "description": "Start a new subagent with this conversation's user and assistant text (no tool calls or results, at most 64 KiB, oldest dropped first).",
           "type": "boolean"
+        },
+        "model": {
+          "description": "The model the new subagent runs on, in place of its agent's own: for a native agent a model key such as `openai/gpt-6.2-sol`, or `default_model`, `small_model`, or `utility_model`; for an ACP agent one of its own model values. `list_agents` lists them. Leave it out to run the agent's own models.",
+          "type": "string"
         },
         "prompt": {
           "description": "Full task brief with objective, context, and deliverable.",
@@ -1702,7 +1687,7 @@ list_subagents(limit?: integer, offset?: integer, status?: "running" | "idle" | 
 Description sent to the model:
 
 ```text
-List the subagents this session delegated (its direct children), in three groups, each newest activity first: `running` (running, waiting for approval or input, queued, or with background work), `idle`, and `archived` (packed away after a long idle; still readable and messageable). Each row gives the subagent's session ID, such as `explore_1a2b3c4d`, its agent, title, state, when it was last active (or archived), and how many subagents of its own it has. By default it lists running and idle ones and only counts the archived ones; pass `status` to choose the groups. `offset` and `limit` page each group on its own: rows are numbered `N: ...` from 1, a negative `offset` counts back from the end, and a group cut short ends with a note such as `[20 more rows; continue with offset=2001]`. Give a subagent more work with `send_message` (an archived one is unarchived first), and read its latest result with `read_subagent_result`.
+List the subagents this session delegated (its direct children), in three groups, each newest activity first: `running` (running, waiting for approval or input, queued, or with background work), `idle`, and `archived` (packed away after a long idle; still readable and messageable). Each row gives the subagent's session ID, such as `explore_1a2b3c4d`, its agent, the model and level it last ran on, title, state, when it was last active (or archived), and how many subagents of its own it has. By default it lists running and idle ones and only counts the archived ones; pass `status` to choose the groups. `offset` and `limit` page each group on its own: rows are numbered `N: ...` from 1, a negative `offset` counts back from the end, and a group cut short ends with a note such as `[20 more rows; continue with offset=2001]`. Give a subagent more work with `send_message` (an archived one is unarchived first), and read its latest result with `read_subagent_result`.
 ```
 
 Only when the agent can delegate to at least one subagent at this depth, with `delegate_subagent`. It lists the caller's own children and asks no permission.

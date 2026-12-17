@@ -4742,6 +4742,7 @@ impl Engine {
                 .await;
             self.apply_session_starting_options(session, run, &mut live)
                 .await;
+            self.apply_delegated_choice(session, run, &mut live).await;
         }
         // What the session had before, which a resumed or forked session
         // may come back without (Codex resumes on its own defaults) and a

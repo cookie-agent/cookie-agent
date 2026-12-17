@@ -172,6 +172,8 @@ impl Engine {
                 resume_session_id: None,
                 inherit_context: false,
                 capabilities: None,
+                model: None,
+                effort: None,
             })
             .await;
         self.inner
@@ -197,6 +199,7 @@ impl Engine {
             .reached_with(crate::base_tools::delegate::subagent_detachable(
                 handle.child_session_id,
                 short_id,
+                None,
             ));
         self.await_delegate(handle)
             .await

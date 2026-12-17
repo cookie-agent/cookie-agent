@@ -306,3 +306,27 @@ async fn a_later_run_moves_the_requested_model_to_the_front_of_its_kept_chain() 
     }
     fixture.engine.shutdown().await;
 }
+
+/// `primary` with two models of its own, a then c.
+const TWO: &str = "---\ndescription: Primary\nmode: primary\nmodels:\n  - custom.test/a-model\n  - custom.test/c-model\npermissions: {}\n---\nWork.\n";
+
+/// A delegated session can be picked onto any live model, not only its
+/// agent's (`docs/site/specs/delegate-model-effort.md` section 4.1): the
+/// model runs first and the agent's chain follows.
+#[tokio::test]
+async fn a_delegated_session_is_picked_onto_a_model_outside_its_agents_chain() {
+    let fixture = fixture_with(TWO);
+    assert_eq!(agent_chain(&fixture), models(&[A, C]));
+    let root = fixture
+        .engine
+        .create_session(selection(A))
+        .expect("root")
+        .session_id;
+    let child = create_buffered_delegated_child(&fixture.engine, root);
+    pick(&fixture, child, Z).await;
+    assert_eq!(
+        next_run(&fixture, child).await,
+        (Z.to_owned(), models(&[Z, A, C]))
+    );
+    fixture.engine.shutdown().await;
+}

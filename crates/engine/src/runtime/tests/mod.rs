@@ -24,6 +24,7 @@ mod cron_threads;
 mod crons;
 mod default_models;
 mod deferred_tools;
+mod delegate_model;
 mod delegation;
 mod delegation_queue;
 mod delegation_revert;

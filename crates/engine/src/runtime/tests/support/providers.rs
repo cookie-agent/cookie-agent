@@ -554,6 +554,10 @@ pub(crate) struct TestDelegateArgs {
     pub(crate) resume_session_id: Option<String>,
     #[serde(default)]
     pub(crate) inherit_context: bool,
+    #[serde(default)]
+    pub(crate) model: Option<String>,
+    #[serde(default)]
+    pub(crate) effort: Option<i64>,
 }
 
 pub(crate) struct TestDelegateExecutor {
@@ -753,6 +757,8 @@ impl PreparedExecutor for TestDelegateExecutor {
                     resume_session_id: args.resume_session_id,
                     inherit_context: args.inherit_context,
                     capabilities: None,
+                    model: args.model.clone(),
+                    effort: args.effort,
                 })
                 .await
                 .map_err(|error| ToolError::execution(error.to_string()))?;
@@ -776,16 +782,36 @@ impl PreparedExecutor for TestDelegateExecutor {
             } else {
                 // Like the real tool: a waiting call can stop waiting while
                 // the child keeps running and reports itself.
+                // The real tool opens its result with what the child runs on;
+                // this double does only for a call that chose a model or an
+                // effort, which keeps the other tests' texts as they were.
+                let chose = args.model.is_some() || args.effort.is_some();
+                let started = |engine: &Engine| {
+                    chose
+                        .then(|| {
+                            engine.delegate_started_line(
+                                &handle,
+                                args.model.as_deref(),
+                                args.effort,
+                            )
+                        })
+                        .flatten()
+                };
                 context
                     .detach
                     .reached_with(crate::base_tools::delegate::subagent_detachable(
                         handle.child_session_id,
                         engine.session_short_id(handle.child_session_id),
+                        started(&engine),
                     ));
-                engine
+                let mut result = engine
                     .await_delegate(handle)
                     .await
-                    .map_err(|error| ToolError::execution(error.to_string()))
+                    .map_err(|error| ToolError::execution(error.to_string()))?;
+                if let Some(started) = started(&engine) {
+                    result.output = format!("{started}\n{}", result.output);
+                }
+                Ok(result)
             }
         }
         .await;

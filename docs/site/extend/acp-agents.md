@@ -861,6 +861,32 @@ the agent is a target. Delegating to it before then is refused with
 ``no agent `codex` (no connected runtime offers it)``. A typo stays a
 note.
 
+### A model and an effort for the child
+
+`delegate_subagent`'s `model` and `effort` ([agents](agents.md#choosing-a-subagents-model-and-effort))
+reach an ACP agent's own options, as `agent_options` do for a session that
+starts from a client:
+
+- **`model`** is one of the agent's own model values (`opus`, `gpt-6.2-sol`),
+  the ones `list_agents` lists. Cookie's model keys and `default_model`,
+  `small_model`, and `utility_model` are refused: the agent picks its model
+  itself and cannot run a cookie provider's model. A value the agent's model
+  option, as it last offered it on the runtime that runs it, does not take is
+  refused with the values it takes.
+- **`effort`** is the 0 to 100 number, laid over the values of the agent's
+  effort option (category `thought_level`) in the order the agent gives them,
+  leaving out a value named `default`, which is the agent's own default and
+  not a level. A negative number leaves the effort option alone. An agent
+  with one level or none runs as it would without `effort`. The number is
+  mapped when the agent starts, over the values it offers after its model is
+  set: another model can offer other levels.
+
+Cookie knows an agent's options only from its last new session on that
+runtime (`acp-agents.json`). An agent that never started there offers none
+yet, so the call is accepted and the values are tried when the agent starts.
+One the agent does not take is skipped with a session notice, and the result
+says which, and what the agent ran on.
+
 ## Troubleshooting
 
 - **"The agent document's `models` was skipped there".** The agent offers

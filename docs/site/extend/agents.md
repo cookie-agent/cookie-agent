@@ -275,6 +275,48 @@ dropped. The retained text is capped at 64 KiB by truncating the oldest content
 first. This is a capability and privacy boundary: retained parent text crosses
 into the child agent's model context and must be appropriate for that child.
 
+### Choosing a subagent's model and effort
+
+`delegate_subagent` takes two more optional arguments for a **new** child:
+`model` and `effort`. Leave them out and the child runs its agent's own
+[models](#models) at their own levels. Resolved when the call is admitted, a
+bad value fails the call at once with an error that says what is accepted, and
+a delegation that waits in the queue starts on what its call asked for.
+
+- **`model`** is a model key of any connected provider, enabled and available,
+  not only those of the agent's chain (`openai/gpt-6.2-sol`), or one of
+  `default_model`, `small_model`, and `utility_model`, the
+  [default models](../engine/configuration.md#default-models) fields of
+  `config.toml` by their names, each meaning what `${default_model}` and the
+  others mean in a document's `models`: the field's fallback list with its
+  variants. A field that is not set is an error naming it. `list_agents` lists
+  the models. A model that is not connected is refused with the closest ones.
+  The model moves to the front of the chain and the agent's models stay behind
+  it, in their order: a chain `A, B, C` given `B` runs `B, A, C`; given a model
+  `X` outside it, `X, A, B, C`; given a name whose list is `B, D`, `B, D, A, C`.
+  An agent with no `models` of its own runs its parent's, and the same rules
+  apply over them. A model that fails falls back along that chain.
+- **`effort`** is an integer from 0, the model's least thinking, to 100, its
+  most; a negative number, the default `-1`, runs each model's default level,
+  and above 100 is refused. It is laid over the model's own levels, the
+  variants an effort control lists (`variant_order` first, then any others):
+  with `n` levels it picks level `round(effort × (n − 1) / 100)`, an exact tie
+  going to the lower. With five levels 0 to 12 pick the first, 13 to 37 the
+  second, 38 to 62 the third, 63 to 87 the fourth, and 88 to 100 the fifth;
+  with two, 0 to 50 the first and 51 to 100 the second. A model with one level
+  or none runs as it would without `effort`. Every model of the chain maps the
+  number on its own levels, so a fallback runs at about the same place on its
+  own scale.
+
+The first line of the call's result, or of the acknowledgement of a background
+call, says what the child started on:
+`Subagent explore_1a2b3c4d started on openai/gpt-6.2-sol at high (effort 75 of low, medium, high, xhigh).`
+`list_subagents` rows show the model and level each subagent last ran on. The
+tool's description tells the model to pick a costlier model or a higher effort
+than the agent's default only when the task needs it. For an
+[ACP agent](acp-agents.md#delegating-to-an-acp-agent) the two name its own
+model and effort values.
+
 A new child is attached to the same [runtimes](../specs/runtimes.md) as the
 root session of its tree, under the same attachment names, and records those
 attachments in its own log. A child messaged later keeps its own attachments. The child composes its

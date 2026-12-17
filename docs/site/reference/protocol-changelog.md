@@ -5,6 +5,13 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md)).
 
+## 4.11.0
+
+- `DelegateRequestPayload`, in a delegation's recorded request, adds `model`
+  and `effort`: what the `delegate_subagent` call wrote, each written only
+  when it gave one and absent in older logs ([the delegate tool](tools.md#delegate_subagent)).
+  Plugin protocol 4.4.0 carries the same event addition.
+
 ## 4.10.0
 
 - The `acp_agent` producer owner adds `sender`, the agent's own subagent

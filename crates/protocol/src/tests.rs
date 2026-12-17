@@ -3002,6 +3002,8 @@ fn delegation_reserved_event_roundtrips_current_request() {
             seeded_context: Vec::new(),
             background: true,
             staged_skill: None,
+            model: None,
+            effort: None,
         },
     };
     let encoded = serde_json::to_value(&event).unwrap();

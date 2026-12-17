@@ -2079,8 +2079,23 @@
         "description": {
           "type": "string"
         },
+        "effort": {
+          "description": "The `effort` the call wrote, 0 to 100 (or a negative number for the\ndefault level); absent when it gave none.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "inherit_context": {
           "type": "boolean"
+        },
+        "model": {
+          "description": "The `model` the call wrote (a model key, `default_model`,\n`small_model`, `utility_model`, or an ACP agent's own value); absent\nwhen it named none, and in logs written before it existed.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "prompt": {
           "type": "string"

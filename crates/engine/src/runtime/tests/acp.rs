@@ -19,6 +19,7 @@ use super::support::*;
 
 mod background;
 mod compaction;
+mod delegate_choice;
 mod lifecycle;
 mod live_state;
 mod rounds;
