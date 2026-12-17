@@ -3583,6 +3583,45 @@ async fn route_notification(
     Ok(())
 }
 
+/// An `event.subscribe` answer read from its JSON as a client reads one off
+/// the connection, for an answer that did not come over it (the service
+/// worker's push fetch, offline web app spec section 5): the events this
+/// build can read, with the display texts the answer's `spans` name put
+/// back. An event this build cannot read is left out.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HistoryAnswer {
+    pub events: Vec<cookie_agent_protocol::StoredEvent>,
+    pub has_more: bool,
+    pub stale_cursor: bool,
+    /// Present in an answer that is a tail.
+    pub window: Option<ReplayWindow>,
+    pub cut: Vec<cookie_agent_protocol::CutOutput>,
+}
+
+/// Reads the JSON of an `event.subscribe` answer; `None` when it is not
+/// one.
+#[must_use]
+pub fn read_history_answer(json: &str) -> Option<HistoryAnswer> {
+    let wire: ReplayPageWire = serde_json::from_str(json).ok()?;
+    let events = wire
+        .events
+        .iter()
+        .filter_map(|event| read_event(event, &wire.spans).ok())
+        .filter_map(|event| event.into_known().ok())
+        .collect();
+    Some(HistoryAnswer {
+        events,
+        has_more: wire.has_more,
+        stale_cursor: wire.stale_cursor,
+        window: wire.window.map(|window| ReplayWindow {
+            header: read_known(&window.header),
+            older_cursor: window.older_cursor,
+            gap: window.gap,
+        }),
+        cut: wire.cut,
+    })
+}
+
 /// An `event.subscribe` page as a client reads it. Each event is read on its
 /// own, so one this build cannot read fails neither the page nor the replay.
 #[derive(Deserialize)]

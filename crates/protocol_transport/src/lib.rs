@@ -27,7 +27,8 @@ mod corpus_tests;
 #[cfg(all(feature = "websocket", target_arch = "wasm32"))]
 pub use browser_websocket::BrowserWebSocketTransport;
 pub use client::{
-    Client, ClientDelivery, ClientError, EventsPage, HistoryReading, ReplayHistory, ReplayWindow,
+    Client, ClientDelivery, ClientError, EventsPage, HistoryAnswer, HistoryReading, ReplayHistory,
+    ReplayWindow, read_history_answer,
 };
 #[cfg(feature = "websocket")]
 pub use daemon_url::{

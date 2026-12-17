@@ -351,6 +351,10 @@ fn router(
             axum::routing::any(super::files_pages::files_pages),
         )
         .route(
+            "/push-events/{session}",
+            axum::routing::any(super::push_events::push_events),
+        )
+        .route(
             "/p/{*path}",
             axum::routing::any(super::forward_pages::forward_pages),
         )

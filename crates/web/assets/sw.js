@@ -167,8 +167,111 @@ self.addEventListener("push", (event) => {
   if (payload.kind === "approval" || payload.kind === "question" || payload.kind === "goal_blocked") {
     options.requireInteraction = true;
   }
-  event.waitUntil(self.registration.showNotification(title, options));
+  // The notification is shown first; a push that names a session and carries
+  // a ticket then reads the session's news into the page's database, within
+  // the same event, so the page opens with it (offline web app spec,
+  // section 5.3). The read never delays the notification and never fails the
+  // event: whatever goes wrong with it is dropped.
+  const shown = self.registration.showNotification(title, options);
+  const fetched =
+    typeof payload.session === "string" && payload.fetch
+      ? fetchSessionEvents(payload.session, payload.fetch).catch(() => {})
+      : Promise.resolve();
+  // Both settle before the event ends, so a notification that fails to show
+  // (no permission) neither cuts the read short nor is hidden.
+  event.waitUntil(
+    Promise.allSettled([shown, fetched]).then(([showing]) => {
+      if (showing.status === "rejected") throw showing.reason;
+    }),
+  );
 });
+
+// The page's database (crates/web/src/offline_store.rs), which this worker
+// only reads and leaves answers in. It is never created here: a database the
+// page has not made yet has no stores, and creating it at version 1 would
+// leave the page without them.
+const CACHE_DB = "cookie-cache";
+const FETCH_TIMEOUT_MS = 20000;
+
+function openCache() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(CACHE_DB);
+    request.onupgradeneeded = () => {
+      // There was no database: undo creating it.
+      request.transaction.abort();
+      reject(new Error("no database"));
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+const idb = (request) =>
+  new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+
+// Reads `session`'s events after what the page has kept of it from the
+// daemon that pushes here, and leaves the answer, as it came, in the inbox
+// store under the key of the page's copy: the daemon's address, a newline, and
+// the session. A later push's answer replaces an earlier one: both ask from
+// the page's cursor, so the later holds all of the earlier.
+async function fetchSessionEvents(session, fetchInfo) {
+  if (typeof fetchInfo.ticket !== "string" || typeof fetchInfo.expires !== "string") return;
+  const db = await openCache();
+  try {
+    const read = (store, key) => idb(db.transaction(store, "readonly").objectStore(store).get(key));
+    const daemon = await read("daemons", "push_daemon");
+    if (!daemon || typeof daemon.url !== "string" || typeof daemon.base !== "string") return;
+    const key = daemon.url + "\n" + session;
+    const kept = await read("index", key);
+    const query = new URLSearchParams({ ticket: fetchInfo.ticket, expires: fetchInfo.expires });
+    let cursor = null;
+    let cursorTimestamp = null;
+    if (kept && typeof kept.last_seq === "number" && kept.last_seq > 0 && typeof kept.last_event_at === "string") {
+      cursor = kept.last_seq;
+      cursorTimestamp = kept.last_event_at;
+      query.set("cursor", String(cursor));
+      query.set("cursor_timestamp", cursorTimestamp);
+    }
+    const url = new URL("push-events/" + encodeURIComponent(session), daemon.base);
+    url.search = query.toString();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    let answer;
+    try {
+      const response = await fetch(url.href, {
+        credentials: "omit",
+        cache: "no-store",
+        referrerPolicy: "no-referrer",
+        signal: controller.signal,
+      });
+      if (!response.ok) return;
+      answer = await response.text();
+    } finally {
+      clearTimeout(timer);
+    }
+    const transaction = db.transaction("inbox", "readwrite");
+    transaction.objectStore("inbox").put(
+      {
+        session,
+        daemon: daemon.url,
+        cursor,
+        cursor_timestamp: cursorTimestamp,
+        answer,
+        fetched_at: Date.now(),
+      },
+      key,
+    );
+    await new Promise((resolve, reject) => {
+      transaction.oncomplete = resolve;
+      transaction.onabort = () => reject(transaction.error);
+    });
+  } finally {
+    db.close();
+  }
+}
 
 // A click opens the session: in a window of the app already open, else in
 // a new one at `#session=<id>`.

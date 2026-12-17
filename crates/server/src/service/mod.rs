@@ -4,6 +4,7 @@ mod forward_pages;
 mod guest;
 mod page;
 mod plugin_pages;
+pub(crate) mod push_events;
 mod routes;
 mod runtime_notifications;
 mod share_landing;
@@ -270,6 +271,7 @@ impl Server {
 
     fn with_shared(engine: Engine, shared: Arc<Shared>) -> Self {
         let push = crate::push::PushService::new(engine.clone());
+        push.use_token_of(Arc::clone(&shared));
         if tokio::runtime::Handle::try_current().is_ok() {
             push.start(shared.shutdown.clone());
         }

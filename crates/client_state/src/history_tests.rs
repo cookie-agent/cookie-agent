@@ -1426,3 +1426,146 @@ fn a_new_connection_continues_a_session_a_tail_answer_rebuilt() {
         events.last().unwrap().seq
     );
 }
+
+/// What the service worker leaves in the inbox, and how the page folds it
+/// into a session's kept copy (offline web app spec section 5.3).
+mod inbox {
+    use cookie_agent_protocol::{EventsSubscribeResult, HistoryWindow};
+
+    use super::*;
+    use crate::offline_cache::{CachedSession, InboxEntry, merge_inbox};
+
+    fn tail_answer(events: &[Arc<StoredEvent>]) -> EventsSubscribeResult {
+        let window = display_view::tail_window(events, EventsView::Display, 1 << 20);
+        EventsSubscribeResult {
+            window: Some(HistoryWindow {
+                header: window.header,
+                older_cursor: window.older_cursor,
+                gap: window.gap,
+            }),
+            cut: window.cut,
+            ..EventsSubscribeResult::page(window.events, false)
+        }
+    }
+
+    fn resume_answer(after: &[Arc<StoredEvent>]) -> EventsSubscribeResult {
+        let (events, cut) = display_view::display_events(after, true);
+        EventsSubscribeResult {
+            cut,
+            ..EventsSubscribeResult::page(events, false)
+        }
+    }
+
+    fn entry(answer: &EventsSubscribeResult, cursor: Option<&CachedSession>) -> InboxEntry {
+        InboxEntry {
+            cursor: cursor.map(|copy| copy.last_seq),
+            cursor_timestamp: cursor.and_then(|copy| copy.last_event_at),
+            answer: serde_json::to_string(answer).unwrap(),
+        }
+    }
+
+    /// The copy a tail answer of `events` makes.
+    fn copy_of(events: &[Arc<StoredEvent>]) -> CachedSession {
+        let entry = entry(&tail_answer(events), None);
+        merge_inbox(None, &entry).expect("a copy")
+    }
+
+    fn folded(copy: &CachedSession, session_id: SessionId) -> StateStore {
+        let mut store = StateStore::default();
+        for delivery in copy.deliveries(session_id) {
+            assert_eq!(store.apply_delivery(delivery), DeliveryOutcome::Applied);
+        }
+        store
+    }
+
+    /// A copy and the events the worker fetched after it end as a copy of
+    /// the whole log does.
+    #[test]
+    fn a_resume_answer_continues_the_copy_as_a_read_of_the_whole_log_does() {
+        let events = log(CODING);
+        let split = events.len() - 10;
+        let session_id = events[0].session_id;
+        let copy = copy_of(&events[..split]);
+        let merged = merge_inbox(
+            Some(&copy),
+            &entry(&resume_answer(&events[split..]), Some(&copy)),
+        )
+        .expect("merged");
+        let whole = copy_of(&events);
+        assert_eq!(merged.last_seq, whole.last_seq);
+        assert_eq!(merged.last_event_at, whole.last_event_at);
+        let (resumed, expected) = (folded(&merged, session_id), folded(&whole, session_id));
+        assert_eq!(
+            rows(&resumed.sessions[&session_id]),
+            rows(&expected.sessions[&session_id])
+        );
+    }
+
+    /// An answer that is a tail replaces the copy, or makes one; an answer
+    /// that reaches no further than the copy is discarded.
+    #[test]
+    fn a_tail_answer_replaces_the_copy_unless_the_copy_reaches_as_far() {
+        let events = log(CODING);
+        let split = events.len() - 10;
+        let old = copy_of(&events[..split]);
+        let newer = merge_inbox(Some(&old), &entry(&tail_answer(&events), None)).expect("replaced");
+        assert_eq!(newer.last_seq, events.last().unwrap().seq);
+        assert_eq!(newer, copy_of(&events));
+        // Nothing kept: the answer makes the copy.
+        assert_eq!(
+            merge_inbox(None, &entry(&tail_answer(&events), None)),
+            Some(newer.clone())
+        );
+        // The copy is as new as the answer, or newer: the entry is old news.
+        assert_eq!(
+            merge_inbox(Some(&newer), &entry(&tail_answer(&events), None)),
+            None
+        );
+        assert_eq!(
+            merge_inbox(Some(&newer), &entry(&tail_answer(&events[..split]), None)),
+            None
+        );
+    }
+
+    /// What cannot continue the copy changes nothing: events already in it,
+    /// a cursor beyond it, a revert's different event at its end, a page of
+    /// many, a `stale_cursor`, no copy to continue, and no answer at all.
+    #[test]
+    fn an_answer_that_cannot_continue_the_copy_is_discarded() {
+        let events = log(CODING);
+        let split = events.len() - 10;
+        let copy = copy_of(&events[..split]);
+        let resume = resume_answer(&events[split..]);
+
+        let mut already = entry(&resume, Some(&copy));
+        let whole = copy_of(&events);
+        assert_eq!(merge_inbox(Some(&whole), &already), None);
+
+        // The worker asked from beyond what the copy holds.
+        already.cursor = Some(copy.last_seq + 5);
+        assert_eq!(merge_inbox(Some(&copy), &already), None);
+
+        // A revert replaced the event the worker's cursor named.
+        let mut reverted = entry(&resume, Some(&copy));
+        reverted.cursor_timestamp = Some(jiff::Timestamp::new(1, 0).unwrap());
+        assert_eq!(merge_inbox(Some(&copy), &reverted), None);
+
+        let mut paged = resume.clone();
+        paged.has_more = true;
+        assert_eq!(merge_inbox(Some(&copy), &entry(&paged, Some(&copy))), None);
+        assert_eq!(
+            merge_inbox(
+                Some(&copy),
+                &entry(&EventsSubscribeResult::stale(), Some(&copy))
+            ),
+            None
+        );
+        assert_eq!(merge_inbox(None, &entry(&resume, Some(&copy))), None);
+        let nothing = InboxEntry {
+            cursor: Some(copy.last_seq),
+            cursor_timestamp: None,
+            answer: "not json".into(),
+        };
+        assert_eq!(merge_inbox(Some(&copy), &nothing), None);
+    }
+}

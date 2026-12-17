@@ -1239,6 +1239,15 @@ daemon since, Settings offers **Switch to this daemon**.
 **Clicking one** opens its session on the daemon it came from; an approval
 or a question opens ready to answer.
 
+**The news is already there.** When a notification arrives, the app's
+service worker also asks the daemon for what is new in that session, with a
+ticket in the push that opens only that session's transcript for 10 minutes,
+and keeps the answer in the browser. Opening the session shows the turn the
+notification announced at once, even with the phone offline or the daemon not
+answering. It is the same copy [recent sessions](#installing-as-an-app) are
+kept in, unencrypted on the device; if the worker cannot reach the daemon,
+the session simply reads as it does without this.
+
 **What leaves the machine.** Each notification goes, encrypted for the
 browser, through the browser's push service (Google, Apple, or Mozilla),
 which sees only its size and time. The daemon needs outbound HTTPS; nothing

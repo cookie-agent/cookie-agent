@@ -125,6 +125,17 @@ Nothing is pushed for a session a client shows you at that moment.
 The subscriptions themselves live in `push/` in the data directory, not in
 the configuration.
 
+A push that names a session also carries a ticket for the daemon's
+`GET /push-events/<session>` route, which the web app's service worker uses
+to read the session's new events as the push arrives. The ticket is an HMAC of
+the daemon token, the session, and an expiry 10 minutes after the push, so
+the route stores nothing and rotating the token ends every ticket. It
+answers what `event.subscribe` would, in the display view, read-only and
+with no live tail, with `Access-Control-Allow-Origin: *`, no credentials, and
+`Cache-Control: no-store`. An expired, wrong, or another session's ticket,
+and an archived or deleted session, all get the same 404. The route is on the
+daemon's own listener, not on `[public]`.
+
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `enabled` | boolean | `true` | Whether the daemon sends pushes. With `false`, nothing is pushed; turning notifications on, the device list, and test pushes keep working. |

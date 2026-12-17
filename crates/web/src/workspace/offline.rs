@@ -9,7 +9,7 @@
 use std::time::Duration;
 
 use cookie_agent_client_state::offline_cache::{
-    CachedSession, Change, Recorder, StoreVerdict, store_verdict,
+    CachedSession, Change, Recorder, SESSION_LIMIT_BYTES, StoreVerdict, merge_inbox, store_verdict,
 };
 use cookie_agent_protocol::{SessionId, SessionMeta, SessionTree};
 use cookie_agent_protocol_transport::ClientDelivery;
@@ -55,6 +55,7 @@ enum Write {
         root: SessionId,
         json: String,
         last_seq: u64,
+        last_event_at: Option<String>,
         viewed: Option<f64>,
     },
     Drop(SessionId),
@@ -70,6 +71,12 @@ impl Workspace {
                 cache.url = Some(url.to_owned());
             }
         });
+        // A page that pushes to this daemon tells the service worker, which
+        // cannot read what the page keeps in `localStorage`.
+        if browser::load(crate::push::PUSH_DAEMON_URL_KEY).as_deref() == Some(url) {
+            let url = url.to_owned();
+            spawn_local(async move { offline_store::write_push_daemon(Some(&url)).await });
+        }
     }
 
     fn cache_url(self) -> Option<String> {
@@ -140,11 +147,34 @@ impl Workspace {
         if dropped {
             return false;
         }
-        let Some(json) = offline_store::read_session(&url, session_id).await else {
-            return false;
-        };
-        let Some(copy) = CachedSession::from_json(&json) else {
+        let kept = offline_store::read_session(&url, session_id).await;
+        let mut copy = kept.as_deref().and_then(CachedSession::from_json);
+        if kept.is_some() && copy.is_none() {
             offline_store::delete_session(&url, session_id).await;
+        }
+        // What the service worker fetched for a push since the copy was
+        // written, which may be the turn the notification announced.
+        if let Some(entry) = offline_store::read_inbox(&url, session_id).await {
+            if let Some(merged) = merge_inbox(copy.as_ref(), &entry) {
+                let json = merged.to_json();
+                if json.len() as u64 <= SESSION_LIMIT_BYTES {
+                    offline_store::write_session(
+                        &url,
+                        session_id,
+                        self.root_of(session_id),
+                        &json,
+                        merged.last_seq,
+                        merged.last_event_at.map(|at| at.to_string()).as_deref(),
+                        Some(browser::now_ms()),
+                    )
+                    .await;
+                    offline_store::enforce_limits(&url).await;
+                    copy = Some(merged);
+                }
+            }
+            offline_store::delete_inbox(&url, session_id).await;
+        }
+        let Some(copy) = copy else {
             return false;
         };
         // The store may have the session by now, or the copies may have
@@ -252,11 +282,13 @@ impl Workspace {
                     session,
                     json,
                     last_seq,
+                    last_event_at,
                 } if self.is_recent(session) => writes.push(Write::Session {
                     session,
                     root: self.root_of(session),
                     json,
                     last_seq,
+                    last_event_at: last_event_at.map(|at| at.to_string()),
                     viewed: (selected == Some(session)).then(browser::now_ms),
                 }),
                 // A tree that left the recent ones: its copy goes and is
@@ -286,10 +318,19 @@ impl Workspace {
                         root,
                         json,
                         last_seq,
+                        last_event_at,
                         viewed,
                     } => {
-                        offline_store::write_session(&url, session, root, &json, last_seq, viewed)
-                            .await;
+                        offline_store::write_session(
+                            &url,
+                            session,
+                            root,
+                            &json,
+                            last_seq,
+                            last_event_at.as_deref(),
+                            viewed,
+                        )
+                        .await;
                     }
                     Write::Drop(session) => offline_store::delete_session(&url, session).await,
                 }

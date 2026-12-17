@@ -23,6 +23,23 @@ fn subscription_key(daemon_url: &str) -> String {
 /// subscription.
 const RELEASE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// Notes that the daemon at `daemon_url` pushes to this browser, for the page
+/// and for the service worker, which reads it from the database
+/// (offline web app spec section 5.3).
+fn remember_push_daemon(daemon_url: &str) {
+    browser::store(PUSH_DAEMON_URL_KEY, daemon_url);
+    let url = daemon_url.to_owned();
+    leptos::task::spawn_local(
+        async move { crate::offline_store::write_push_daemon(Some(&url)).await },
+    );
+}
+
+/// Notes that no daemon pushes to this browser.
+fn forget_push_daemon() {
+    browser::forget(PUSH_DAEMON_URL_KEY);
+    leptos::task::spawn_local(async { crate::offline_store::write_push_daemon(None).await });
+}
+
 /// Stops the daemon at `daemon_url` notifying this browser: the daemon
 /// drops this browser's subscription, over `client` when there is one, and
 /// the browser unsubscribes when its subscription is that daemon's.
@@ -74,7 +91,7 @@ async fn unregister(
         if subscription.is_some() {
             browser::push_unsubscribe().await;
         }
-        browser::forget(PUSH_DAEMON_URL_KEY);
+        forget_push_daemon();
     }
     outcome
 }
@@ -94,7 +111,7 @@ pub(crate) async fn release_push(
         browser::forget(&subscription_key(&daemon_url));
         if browser::load(PUSH_DAEMON_URL_KEY).as_deref() == Some(daemon_url.as_str()) {
             browser::push_unsubscribe().await;
-            browser::forget(PUSH_DAEMON_URL_KEY);
+            forget_push_daemon();
         }
     }
 }
@@ -210,7 +227,7 @@ impl Workspace {
             .await
             .map_err(|error| crate::errors::describe_full(&error))?;
         browser::store(&subscription_key(daemon_url), &registered.subscription.id);
-        browser::store(PUSH_DAEMON_URL_KEY, daemon_url);
+        remember_push_daemon(daemon_url);
         Ok(())
     }
 

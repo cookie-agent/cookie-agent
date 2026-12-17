@@ -221,6 +221,12 @@ impl Engine {
         self.inner.store.unsubscribe_events(session, owner)
     }
 
+    /// Whether any client holds a live tail on `session`.
+    #[must_use]
+    pub fn has_live_tail(&self, session: SessionId) -> bool {
+        self.inner.store.has_live_tail(session)
+    }
+
     pub async fn subscribe_page(
         &self,
         session: SessionId,

@@ -1,7 +1,7 @@
 # The web app offline: cached files, cached sessions, and fetching on push
 
-Status: **approved** (2026-12-17; the user took every recommendation in
-section 7); phase 1 implemented (section 10), phases 2 and 3 not. Three phases, each shipped on its own:
+Status: **implemented** (2026-12-17; the user took every recommendation in
+section 7; all three phases landed that day, section 10 has the notes). Three phases, each shipped on its own:
 the app opens without a network (phase 1), recent sessions are kept in the
 browser (phase 2), and the service worker fetches a notified session's new
 events when the push arrives (phase 3). Client protocol minor bumps in
@@ -503,3 +503,65 @@ Landed as client protocol 4.9.0. Where it differs from section 3:
 - **The build stamp is parsed by the embedding crate.** `web_assets` reads
   `<meta name="cookie-web-build">` from the bundle's `index.html` at compile
   time, so `ServerHello.web_build` needs no separate file.
+
+## 10. Implementation notes (phase 3)
+
+Landed with no client protocol change: the route and the payload's `fetch`
+are outside the protocol's schemas. Where it differs from section 5, or
+settles what it left open:
+
+- **The ticket** is `HMAC-SHA256(token, "cookie-push-events/1" 0x00 session
+  0x00 expires)`, as the content keys separate theirs; `expires` is the
+  string the payload carries (RFC 3339, whole seconds, UTC), signed as
+  written, so a stretched expiry fails the comparison. The route compares in
+  constant time, then checks that `expires` parses and is in the future.
+  Every push that names a `session` has one: `settled`, `approval`,
+  `question`, and `goal_blocked`.
+- **The token is the listener's.** The push service takes it from the
+  listener's shared state when it builds a payload (`PushService::use_token_of`);
+  a daemon whose listener has none yet sends the push without `fetch`.
+- **The route's answer** is read by the same code as `event.subscribe`'s
+  snapshot path (`Server::snapshot_for_push`, sharing `wants_tail` and
+  `snapshot_subscription` with it): with a `cursor` it asks for resume or tail
+  with the default 256 KiB budget, without one for a tail. A `cursor` that
+  no longer matches `cursor_timestamp` answers `stale_cursor`, which the
+  page discards. The answer keeps the display view's texts whole: the
+  transport's `spans` optimisation is applied only on a WebSocket
+  connection, and the page reads either form.
+- **One request per push, one entry per session.** The inbox key is the
+  page's key for the copy (`url`, newline, `session`), not the bare session:
+  it keeps one daemon's entry from being read as another's, and one range
+  delete removes a daemon's. A later push replaces an earlier entry: both ask
+  from the page's cursor, so the later answer holds all of the earlier. The
+  entry is `{ session, daemon, cursor, cursor_timestamp, answer,
+  fetched_at }`, `answer` the response text, not decoded.
+- **What the worker reads from the page** is in `daemons` under the key
+  `push_daemon`, `{ url, base }`: the daemon URL as the page connects and
+  the address of its page, from which the route is `base` + `push-events/…`.
+  The page writes it when Settings turns notifications on or switches
+  daemon, removes it when they are turned off, and writes it again on a
+  launch that finds `cookie.push_daemon_url` equal to its daemon. The
+  cursor is the session's `index` entry (`last_seq`, and `last_event_at`,
+  new in this phase); a session with none is fetched as a tail.
+- **The worker never creates the database.** Opening a missing one at
+  version 1 would leave the page without its stores, so the worker aborts
+  the upgrade it sees. It starts the notification before the read, and ends
+  the event when both have settled, so a notification that fails to show does
+  not cut the read short.
+- **Merging** (`offline_cache::merge_inbox`) runs when the page seeds a
+  session from its copy, which is how a launch from a notification opens
+  one. A resume answer continues the copy only if its cursor is not beyond
+  the copy's and, at the copy's end, names the same event (a revert
+  between them discards it); a tail answer replaces the copy unless the
+  copy is as new, and makes one where none was kept; the merged copy is
+  written (within the 2 MiB limit) and the entry deleted. An entry for a
+  session the page already holds from a live connection stays until the
+  next seeding discards it as old; deleting a session's or a daemon's copies
+  deletes their entries too.
+- **Tests.** The route's tests make a session through a webhook; the
+  archived-session branch (`Engine::archived_session`) has no test of its
+  own, as a session cannot be archived while a run is going and the test
+  daemon's provider never answers; a session the daemon does not have is
+  tested. The page scenario `push_fetch` delivers the push through
+  DevTools (`ServiceWorker.deliverPushMessage`) on the page's own endpoint,
+  with a ticket computed from the daemon's token.

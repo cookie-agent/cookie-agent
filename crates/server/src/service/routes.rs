@@ -763,25 +763,7 @@ impl ServerProtocol for Server {
         // second copy of every live message.
         let owner = Some(TailOwner(context.connection_id()));
         let budget = cookie_agent_protocol::history_window_bytes(params.max_bytes);
-        // `cursor` with `max_bytes` reads on from the cursor when what is
-        // after it fits the budget, and else answers as a tail does.
-        let tail = match params.from {
-            Some(cookie_agent_protocol::EventsFrom::Tail) => true,
-            None => {
-                params.cursor.is_some()
-                    && params.max_bytes.is_some()
-                    && matches!(
-                        self.engine.resume_fit(
-                            params.session,
-                            params.cursor,
-                            params.cursor_timestamp,
-                            params.view,
-                            budget,
-                        ),
-                        Ok(cookie_agent_engine::session::ResumeFit::TooLarge)
-                    )
-            }
-        };
+        let tail = self.wants_tail(&params, budget);
         let subscribed = match tail {
             true => {
                 self.engine
@@ -805,22 +787,9 @@ impl ServerProtocol for Server {
             Err(EngineError::SessionOwnedByAnotherProcess(_)) => {
                 // The protocol has no separate snapshot RPC. Return only the replay
                 // half of this response and deliberately register no live tail.
-                return match tail {
-                    true => self
-                        .engine
-                        .snapshot_tail(params.session, params.view, budget),
-                    false => self
-                        .engine
-                        .snapshot_events(
-                            params.session,
-                            params.cursor,
-                            params.cursor_timestamp,
-                            params.limit,
-                        )
-                        .map(|page| forward_view(page, params.view))
-                        .and_then(|page| count_view_events(&self.engine, page, &params)),
-                }
-                .map_err(protocol_fault);
+                return self
+                    .snapshot_subscription(&params, tail, budget)
+                    .map_err(protocol_fault);
             }
             Err(error) => return Err(protocol_fault(error)),
         };
@@ -2650,6 +2619,79 @@ fn count_view_events(
 }
 
 impl Server {
+    /// Whether `event.subscribe` answers `params` as a tail: it asks for one,
+    /// or it has a `cursor` with `max_bytes` and the events after the cursor
+    /// do not fit the budget (resume or tail).
+    fn wants_tail(&self, params: &EventsSubscribeParams, budget: usize) -> bool {
+        match params.from {
+            Some(cookie_agent_protocol::EventsFrom::Tail) => true,
+            None => {
+                params.cursor.is_some()
+                    && params.max_bytes.is_some()
+                    && matches!(
+                        self.engine.resume_fit(
+                            params.session,
+                            params.cursor,
+                            params.cursor_timestamp,
+                            params.view,
+                            budget,
+                        ),
+                        Ok(cookie_agent_engine::session::ResumeFit::TooLarge)
+                    )
+            }
+        }
+    }
+
+    /// The replay half of `event.subscribe`, read from the session's log
+    /// alone: no live tail, no ownership.
+    fn snapshot_subscription(
+        &self,
+        params: &EventsSubscribeParams,
+        tail: bool,
+        budget: usize,
+    ) -> std::result::Result<EventsSubscribeResult, EngineError> {
+        match tail {
+            true => self
+                .engine
+                .snapshot_tail(params.session, params.view, budget),
+            false => self
+                .engine
+                .snapshot_events(
+                    params.session,
+                    params.cursor,
+                    params.cursor_timestamp,
+                    params.limit,
+                )
+                .map(|page| forward_view(page, params.view))
+                .and_then(|page| count_view_events(&self.engine, page, params)),
+        }
+    }
+
+    /// What `event.subscribe` would answer `params` with, for the push
+    /// events route (`docs/site/specs/offline-web-app.md` section 5.2):
+    /// resume or tail within [`HISTORY_WINDOW_DEFAULT_BYTES`] with a
+    /// `cursor`, a tail without. Registers no live tail. `None` when the
+    /// session is archived, deleted, or unreadable.
+    pub(crate) fn snapshot_for_push(
+        &self,
+        params: &EventsSubscribeParams,
+    ) -> Option<EventsSubscribeResult> {
+        if self.engine.archived_session(params.session).is_some() {
+            return None;
+        }
+        let budget = cookie_agent_protocol::HISTORY_WINDOW_DEFAULT_BYTES as usize;
+        let mut params = *params;
+        if params.cursor.is_none() {
+            params.cursor_timestamp = None;
+            params.from = Some(cookie_agent_protocol::EventsFrom::Tail);
+        } else {
+            params.max_bytes =
+                std::num::NonZeroU32::new(cookie_agent_protocol::HISTORY_WINDOW_DEFAULT_BYTES);
+        }
+        let tail = self.wants_tail(&params, budget);
+        self.snapshot_subscription(&params, tail, budget).ok()
+    }
+
     /// Where `target` is served on the `/f/` route, for the user's page;
     /// `None` when it does not resolve.
     async fn content_url(

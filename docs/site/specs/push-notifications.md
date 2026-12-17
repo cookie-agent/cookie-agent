@@ -299,6 +299,7 @@ The daemon sends a small JSON payload; the service worker renders it.
   "title": "Fix the flaky cron test",
   "body": "The test now waits on the fire's history entry instead of…",
   "outcome": "completed",
+  "fetch": { "ticket": "q9Zk…", "expires": "2026-10-25T14:12:11Z" },
   "at": "2026-10-25T14:02:11Z"
 }
 ```
@@ -317,6 +318,11 @@ The daemon sends a small JSON payload; the service worker renders it.
     is in a subagent and `expires 14:03` when it has an expiry.
 - **`session`:** where the click goes: the root for `settled`, the
   approval's or question's session otherwise.
+- **`fetch`:** present on every push that names a `session`: a ticket that
+  opens that one session's events on the daemon's `/push-events/` route
+  for 10 minutes, so the worker can read the news as the push arrives
+  ([offline web app](offline-web-app.md) section 5). A worker that does not
+  know it ignores it.
 - The service worker shows it with:
   - `tag: "session:<root>"` and `renotify: true`, so a newer notification
     for the same tree replaces the older one;
@@ -553,6 +559,16 @@ offline, and leaves a `/push-events/` route to the browser
 ([offline web app](offline-web-app.md) sections 3.1 and 5); the test is
 `the_service_worker_keeps_the_pages_files`.
 
+*Changed since (phase 3 of the offline web app):* after it asks for the
+notification, a push that carries `fetch` also reads the session's news from
+the daemon's `/push-events/` route and leaves the answer, undecoded, in the
+page's IndexedDB `inbox` store for the page to fold in when it opens the
+session; both finish inside the same `waitUntil`, and the read never delays
+or prevents the notification, and drops any failure silently. It needs the
+daemon's address and the session's cursor, which the page keeps in the same
+database since a worker cannot read `localStorage`
+([offline web app](offline-web-app.md) section 5.3).
+
 ### 9.3 Opening a session from a link
 
 The page reads `#session=<id>` at launch, beside `#token=`, removes it from
@@ -628,7 +644,10 @@ contact = "mailto:me@example.com"  # optional VAPID `sub` override; absent: the 
   authenticated client.
 - The VAPID private key and subscriptions are files of mode 0600 under the
   data root; neither is in a protocol response.
-- The service worker has no token and makes no daemon request.
+- The service worker has no token. It makes one request to the daemon per
+  push, with a ticket for one session's display view that expires in 10
+  minutes ([offline web app](offline-web-app.md) section 5.1); the ticket
+  travels inside the encrypted payload, so the push service cannot read it.
 
 ## 12. Documentation
 

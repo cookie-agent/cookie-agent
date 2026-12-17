@@ -29,6 +29,7 @@ import base64
 import fcntl
 import functools
 import hashlib
+import hmac
 import http.server
 import json
 import os
@@ -128,9 +129,11 @@ class Browser:
             # The console and uncaught errors, for check().
             "goog:loggingPrefs": {"browser": "ALL"},
         }
-        self.session = call("POST", "/session", {"capabilities": {"alwaysMatch": capabilities}})[
-            "sessionId"
-        ]
+        created = call("POST", "/session", {"capabilities": {"alwaysMatch": capabilities}})
+        self.session = created["sessionId"]
+        # Where Chrome's own DevTools endpoint listens, for what chromedriver
+        # cannot do (push_fetch).
+        self.debugger = created["capabilities"].get("goog:chromeOptions", {}).get("debuggerAddress")
         if touch:
             self.cdp("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
         # Chrome's own install prompt comes when it pleases and moves the
@@ -6741,7 +6744,7 @@ opened.onsuccess = () => {
     db.close();
     done({
       stores: names,
-      daemons: daemons.map(([key, v]) => ({key, store_id: v.store_id, last_open: v.last_open, list: v.list && JSON.parse(v.list)})),
+      daemons: daemons.map(([key, v]) => ({key, store_id: v.store_id, last_open: v.last_open, list: v.list && JSON.parse(v.list), url: v.url, base: v.base})),
       sessions: sessions.map(([key, v]) => ({key, json: v.copy, copy: JSON.parse(v.copy)})),
       index: index.map(([key, v]) => v),
       inbox: inbox.length,
@@ -6938,6 +6941,240 @@ def offline_cache():
             other.close()
         browser.close()
 
+
+
+class DevTools:
+    """A minimal client of one DevTools target's WebSocket, for the commands
+    that need the events chromedriver's own pipe does not give (the
+    service worker's registration id): masked text frames, no
+    fragmentation."""
+
+    def __init__(self, address, path):
+        host, port = address.rsplit(":", 1)
+        self.socket = socket.create_connection((host, int(port)), timeout=30)
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.socket.sendall(
+            (
+                "GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n" % (path, address, key)
+            ).encode()
+        )
+        head = b""
+        while b"\r\n\r\n" not in head:
+            chunk = self.socket.recv(1)
+            if not chunk:
+                raise RuntimeError("DevTools refused the WebSocket")
+            head += chunk
+        if b" 101 " not in head.split(b"\r\n")[0]:
+            raise RuntimeError("DevTools refused the WebSocket: %r" % head)
+        self.next_id = 0
+        self.events = []
+
+    def read(self, count):
+        data = b""
+        while len(data) < count:
+            chunk = self.socket.recv(count - len(data))
+            if not chunk:
+                raise RuntimeError("DevTools closed")
+            data += chunk
+        return data
+
+    def message(self):
+        first, second = self.read(2)
+        length = second & 0x7F
+        if length == 126:
+            length = struct.unpack(">H", self.read(2))[0]
+        elif length == 127:
+            length = struct.unpack(">Q", self.read(8))[0]
+        payload = self.read(length)
+        return json.loads(payload) if first & 0x0F == 1 else None
+
+    def send(self, method, **params):
+        self.next_id += 1
+        body = json.dumps({"id": self.next_id, "method": method, "params": params}).encode()
+        header = bytes([0x81])
+        if len(body) < 126:
+            header += bytes([0x80 | len(body)])
+        elif len(body) < 65536:
+            header += bytes([0x80 | 126]) + struct.pack(">H", len(body))
+        else:
+            header += bytes([0x80 | 127]) + struct.pack(">Q", len(body))
+        mask = os.urandom(4)
+        self.socket.sendall(header + mask + bytes(byte ^ mask[i % 4] for i, byte in enumerate(body)))
+        while True:
+            message = self.message()
+            if message is None:
+                continue
+            if message.get("id") == self.next_id:
+                if "error" in message:
+                    raise RuntimeError("%s: %s" % (method, message["error"]))
+                return message.get("result", {})
+            self.events.append(message)
+
+    def wait_event(self, method, timeout=15):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            for event in self.events:
+                if event.get("method") == method:
+                    return event["params"]
+            self.socket.settimeout(max(0.1, deadline - time.time()))
+            try:
+                message = self.message()
+            except socket.timeout:
+                break
+            if message is not None:
+                self.events.append(message)
+        raise AssertionError("no %s event" % method)
+
+    def close(self):
+        self.socket.close()
+
+
+def push_ticket(token, session, expires):
+    """The ticket the daemon puts in a push for `session` (the push events
+    route's `ticket`): an HMAC of the token, cut to 128 bits."""
+    mac = hmac.new(
+        token.encode(), b"cookie-push-events/1\0" + session.encode() + b"\0" + expires.encode(), hashlib.sha256
+    ).digest()[:16]
+    return base64.urlsafe_b64encode(mac).rstrip(b"=").decode()
+
+
+def deliver_push(browser, origin, payload):
+    """Delivers a push message with `payload` to the service worker of
+    `origin`, as the browser's push service would, while no page of it is
+    open."""
+    targets = json.load(urllib.request.urlopen("http://%s/json/list" % browser.debugger))
+    page = next(target for target in targets if target["type"] == "page")
+    tools = DevTools(browser.debugger, urllib.parse.urlparse(page["webSocketDebuggerUrl"]).path)
+    try:
+        tools.send("ServiceWorker.enable")
+        registration = None
+        deadline = time.time() + 15
+        while registration is None and time.time() < deadline:
+            event = tools.wait_event("ServiceWorker.workerRegistrationUpdated", timeout=5)
+            tools.events.remove(
+                next(e for e in tools.events if e.get("method") == "ServiceWorker.workerRegistrationUpdated")
+            )
+            registration = next(
+                (r["registrationId"] for r in event["registrations"] if r["scopeURL"] == origin + "/" and not r.get("isDeleted")),
+                None,
+            )
+        assert registration, "no service worker registration for " + origin
+        tools.send("ServiceWorker.deliverPushMessage", origin=origin, registrationId=registration, data=json.dumps(payload))
+    finally:
+        tools.close()
+
+
+def push_fetch():
+    """A push with a ticket, delivered while no page is open, leaves the
+    session's news in the browser's inbox; opening the session with the daemon
+    not answering shows the announced turn, and the inbox is then empty
+    again."""
+    with open(os.path.join(HOME, "daemon.pid")) as file:
+        daemon = int(file.read())
+    base = LINK.split("#")[0]
+    origin = base.rstrip("/")
+    token = urllib.parse.parse_qs(LINK.split("#", 1)[1])["token"][0]
+    daemon_url = "ws" + base[len("http"):] + "ws"
+    visibility = (
+        "Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => arguments[0]});"
+        "document.dispatchEvent(new Event('visibilitychange'))"
+    )
+    browser = Browser()
+    other = None
+    try:
+        browser.go(LINK)
+        browser.wait("the connection", lambda: browser.text("#connected") != "")
+        kept_page(browser)
+        new_session(browser)
+        send(browser, "before the push")
+        idle(browser, text="before the push")
+        session = open_session_id(browser)
+        # The daemon pushes here (the page keeps it in localStorage when it
+        # subscribes); the next load tells the service worker.
+        browser.script("localStorage.setItem('cookie.push_daemon_url', arguments[0])", daemon_url)
+        browser.script(visibility, "hidden")
+
+        def dumped():
+            dump = idb(browser)
+            return dump if dump and dump["index"] and dump["daemons"] else None
+
+        browser.wait("the copy and its cursor", lambda: (lambda dump: dump and dump["index"][0].get("last_event_at"))(dumped()), timeout=30)
+        browser.script(visibility, "visible")
+        browser.go(base)
+        browser.wait("the connection again", lambda: browser.text("#connected") != "")
+        mirror = lambda: next((d for d in (dumped() or {"daemons": []})["daemons"] if d["key"] == "push_daemon"), None)
+        browser.wait("the push daemon mirrored for the worker", lambda: mirror() is not None, timeout=30)
+        record = next(d for d in dumped()["daemons"] if d["key"] == "push_daemon")
+        assert record["url"] == daemon_url and record["base"] == base, record
+        before = dumped()["index"][0]["last_seq"]
+        print("the page told its service worker which daemon pushes and where each session's cursor is")
+
+        # The page goes away; another one adds a turn to the session.
+        browser.go("about:blank")
+        other = Browser()
+        other.go(LINK)
+        other.wait("the other page's connection", lambda: other.text("#connected") != "")
+        click_row(other, 'aside [data-session="%s"]' % session)
+        other.wait("the session on the other page", lambda: open_session_id(other) == session)
+        send(other, "the announced turn")
+        idle(other, text="the announced turn")
+        other.close()
+        other = None
+
+        # The push arrives with a ticket for the session.
+        expires = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 600))
+        payload = {
+            "v": 1,
+            "kind": "settled",
+            "session": session,
+            "root": session,
+            "tag": "session:" + session,
+            "title": "A finished turn",
+            "body": "Finished.",
+            "outcome": "completed",
+            "fetch": {"ticket": push_ticket(token, session, expires), "expires": expires},
+            "at": expires,
+        }
+        deliver_push(browser, origin, payload)
+        inbox = lambda: (lambda dump: dump["inbox"] if dump else 0)(idb_any(browser, base))
+        for _ in range(60):
+            if inbox() == 1:
+                break
+            time.sleep(0.5)
+        else:
+            raise AssertionError("the service worker left nothing in the inbox")
+        print("a push with a ticket, with no page open, left the daemon's answer in the inbox")
+
+        # The daemon does not answer: the session opens with the turn.
+        os.kill(daemon, signal.SIGSTOP)
+        try:
+            browser.go(base + "#session=" + session)
+            browser.wait("the pill", lambda: count(browser, "#reconnecting") == 1, timeout=60)
+            browser.wait("the announced turn", lambda: "the announced turn" in browser.text("#transcript"), timeout=30)
+            assert open_session_id(browser) == session
+            browser.check()
+        finally:
+            os.kill(daemon, signal.SIGCONT)
+        dump = idb(browser)
+        assert dump["inbox"] == 0, "the inbox was not emptied"
+        assert dump["index"][0]["last_seq"] > before, (dump["index"], before)
+        print("opening the session with the daemon not answering showed the announced turn, and emptied the inbox")
+        browser.wait("the connection", lambda: browser.text("#connected") != "" and count(browser, "#reconnecting") == 0, timeout=90)
+        browser.check()
+    finally:
+        if other is not None:
+            other.close()
+        browser.close()
+
+
+def idb_any(browser, base):
+    """What the database holds, read from a document of `base`'s origin that
+    is not the app (its service worker's own file), so that reading it opens
+    no session and merges nothing out of the inbox."""
+    if browser.script("return location.href") != base + "sw.js":
+        browser.go(base + "sw.js")
+    return idb(browser)
 
 
 # Makes this page believe it is another build than its daemon's, and counts
@@ -10148,6 +10385,7 @@ SCENARIOS = [
     # They pause the daemon.
     ("offline_launch", offline_launch, "chat", []),
     ("offline_cache", offline_cache, "chat", []),
+    ("push_fetch", push_fetch, "chat", []),
     ("stale_build", stale_build, "chat", []),
     ("foreign_session", foreign_session, "chat", []),
     ("desktop_layout", desktop_layout, "chat", ["basics"]),

@@ -42,7 +42,18 @@ pub(super) struct Payload {
     body: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     outcome: Option<&'static str>,
+    /// What lets the service worker read `session`'s new events as the push
+    /// arrives (offline web app spec section 5).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fetch: Option<Fetch>,
     at: Timestamp,
+}
+
+/// A ticket for one session's push events route, and when it expires.
+#[derive(Debug, Serialize)]
+pub(super) struct Fetch {
+    pub(super) ticket: String,
+    pub(super) expires: String,
 }
 
 /// `title`, else the session's short id, as a notification names it.
@@ -87,6 +98,7 @@ impl Payload {
             title: session_title(signal.title.as_deref(), signal.short_id.as_deref()),
             body,
             outcome: Some(outcome),
+            fetch: None,
             at: signal.at,
         }
     }
@@ -166,8 +178,20 @@ impl Payload {
             ),
             body,
             outcome: None,
+            fetch: None,
             at: first.at,
         }
+    }
+
+    /// This payload with `fetch` for its session.
+    pub(super) fn with_fetch(mut self, fetch: Option<Fetch>) -> Self {
+        self.fetch = fetch;
+        self
+    }
+
+    /// The session this payload names, when it has one.
+    pub(super) fn session(&self) -> Option<SessionId> {
+        self.session
     }
 
     pub(super) fn test() -> Self {
@@ -180,6 +204,7 @@ impl Payload {
             title: "Cookie Agent".to_owned(),
             body: "Notifications from this daemon work.".to_owned(),
             outcome: None,
+            fetch: None,
             at: Timestamp::now(),
         }
     }
@@ -200,6 +225,7 @@ impl Payload {
                 DaemonEvent::Started => format!("Started: cookie {version} is running."),
             },
             outcome: None,
+            fetch: None,
             at: Timestamp::now(),
         }
     }
@@ -322,5 +348,18 @@ mod tests {
         let mut payload = Payload::test();
         payload.body = "x".repeat(10_000);
         assert!(payload.into_bytes().len() <= MAX_PAYLOAD_BYTES);
+    }
+
+    #[test]
+    fn a_payload_with_a_fetch_ticket_still_fits_its_cap() {
+        let (ticket, expires) =
+            crate::service::push_events::issue("token", SessionId::new_v7(), Timestamp::now());
+        let mut payload = Payload::test().with_fetch(Some(Fetch { ticket, expires }));
+        payload.body = "x".repeat(10_000);
+        let bytes = payload.into_bytes();
+        assert!(bytes.len() <= MAX_PAYLOAD_BYTES);
+        let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(value["fetch"]["ticket"].is_string(), "{value}");
+        assert!(value["fetch"]["expires"].is_string(), "{value}");
     }
 }

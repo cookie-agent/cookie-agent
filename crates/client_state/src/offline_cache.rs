@@ -156,6 +156,9 @@ pub enum Change {
         session: SessionId,
         json: String,
         last_seq: u64,
+        /// When the event at `last_seq` was written: kept beside it for
+        /// the service worker, which asks the daemon for what follows.
+        last_event_at: Option<jiff::Timestamp>,
     },
     /// Delete the session's copy.
     Drop { session: SessionId },
@@ -204,6 +207,19 @@ impl Recorder {
             session,
             Entry {
                 copy: Some(copy),
+                ..Entry::default()
+            },
+        );
+    }
+
+    /// Holds `copy` as [`Self::seed`] does, and writes it on the next
+    /// [`Self::take_changes`] (a copy the inbox merge changed).
+    pub fn seed_changed(&mut self, session: SessionId, copy: CachedSession) {
+        self.sessions.insert(
+            session,
+            Entry {
+                copy: Some(copy),
+                dirty: true,
                 ..Entry::default()
             },
         );
@@ -356,6 +372,7 @@ impl Recorder {
                         session: *session,
                         json,
                         last_seq: copy.last_seq,
+                        last_event_at: copy.last_event_at,
                     });
                 }
             }
@@ -372,6 +389,64 @@ impl Entry {
             self.dropped = true;
         }
         self.dirty = false;
+    }
+}
+
+/// What the service worker left in the inbox for one session when a push
+/// woke it (offline web app spec section 5.3): the daemon's answer as it
+/// came, and what the worker asked with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InboxEntry {
+    /// The cursor the worker asked from; `None` when it asked for a tail.
+    pub cursor: Option<u64>,
+    /// The timestamp of the event at `cursor`, as the page kept it.
+    pub cursor_timestamp: Option<jiff::Timestamp>,
+    /// The JSON of the daemon's `event.subscribe` answer.
+    pub answer: String,
+}
+
+/// The copy of a session once an inbox `entry` is folded into `copy` (the
+/// copy kept, if any), or `None` when the entry changes nothing and only
+/// needs deleting:
+///
+/// - an answer that is a tail replaces the copy, unless the copy reaches as
+///   far (an entry older than the copy is discarded), and makes one where
+///   there was none;
+/// - an answer that reads on from a cursor appends its events after the
+///   copy's `last_seq`, provided it asked from where the copy is or was: a
+///   cursor beyond the copy, or one at its end whose timestamp is not the
+///   copy's (a revert replaced the event), is discarded, as is an answer
+///   with no copy to continue;
+/// - a `stale_cursor`, one page of many (`has_more`), an answer with no
+///   readable event, or JSON that is no answer is discarded.
+#[must_use]
+pub fn merge_inbox(copy: Option<&CachedSession>, entry: &InboxEntry) -> Option<CachedSession> {
+    let answer = cookie_agent_protocol_transport::read_history_answer(&entry.answer)?;
+    if answer.stale_cursor || answer.has_more {
+        return None;
+    }
+    let newest = answer.events.last()?.seq;
+    match answer.window {
+        Some(window) => {
+            if copy.is_some_and(|copy| newest <= copy.last_seq) {
+                return None;
+            }
+            CachedSession::from_tail(&window, answer.events, answer.cut)
+        }
+        None => {
+            let mut merged = copy?.clone();
+            let cursor = entry.cursor?;
+            if cursor > merged.last_seq
+                || (cursor == merged.last_seq
+                    && entry.cursor_timestamp.is_some()
+                    && entry.cursor_timestamp != merged.last_event_at)
+            {
+                return None;
+            }
+            let before = merged.last_seq;
+            merged.append(answer.events, &answer.cut);
+            (merged.last_seq != before).then_some(merged)
+        }
     }
 }
 

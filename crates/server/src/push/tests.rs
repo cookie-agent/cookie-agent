@@ -677,3 +677,68 @@ fn goal_blocked_reason_respects_notification_preview() {
     let reply = payload(NotificationPreview::Reply);
     assert_eq!(reply["body"], "Need project access");
 }
+
+/// A push that names a session carries the ticket that opens that session's
+/// events route for ten minutes (offline web app spec section 5.1): every
+/// kind with a session, none without one, and none before the listener has a
+/// token.
+#[tokio::test]
+async fn a_push_with_a_session_carries_its_fetch_ticket() {
+    let fixture = fixture().await;
+    let browser = Browser::new();
+    let endpoint = format!("{}/push/phone", fixture.base);
+    fixture
+        .service
+        .subscribe(browser.params(&endpoint, "Phone"))
+        .unwrap();
+
+    // Before the listener serves with a token, nothing to sign with.
+    let early = SessionId::new_v7();
+    fixture.service.signal(settled(early));
+    fixture.wait_for_requests(1).await;
+    let (_, body) = fixture.recorded.lock().unwrap().requests[0].clone();
+    assert!(browser.decrypt(&body).get("fetch").is_none());
+
+    let shared = Arc::clone(&fixture.harness.server.shared);
+    let token = Arc::new(zeroize::Zeroizing::new("daemon-token".to_owned()));
+    let _ = shared.token.set(Arc::clone(&token));
+    fixture.service.use_token_of(shared);
+
+    let root = SessionId::new_v7();
+    fixture.service.signal(settled(root));
+    fixture.service.signal(approval(root, "bash"));
+    fixture.service.signal(PushSignal::NeedsYou(NeedsYouSignal {
+        session: SessionId::new_v7(),
+        ..match approval(root, "bash") {
+            PushSignal::NeedsYou(signal) => signal,
+            PushSignal::Settled(_) => unreachable!(),
+        }
+    }));
+    fixture.wait_for_requests(3).await;
+    let bodies = fixture
+        .recorded
+        .lock()
+        .unwrap()
+        .requests
+        .iter()
+        .skip(1)
+        .map(|(_, body)| browser.decrypt(body))
+        .collect::<Vec<_>>();
+    assert_eq!(bodies.len(), 2, "a settled push and the gathered approvals");
+    for payload in bodies {
+        let session: SessionId = payload["session"].as_str().unwrap().parse().unwrap();
+        let expires = payload["fetch"]["expires"].as_str().unwrap();
+        assert_eq!(
+            payload["fetch"]["ticket"],
+            crate::service::push_events::ticket(&token, session, expires),
+            "{payload}"
+        );
+        let left = expires.parse::<Timestamp>().unwrap().as_second() - Timestamp::now().as_second();
+        assert!((590..=600).contains(&left), "{left} seconds");
+    }
+
+    // A test push names no session, so carries no ticket.
+    let test = super::payload::Payload::test();
+    assert!(fixture.service.fetch_for(&test).is_none());
+    fixture.shutdown().await;
+}

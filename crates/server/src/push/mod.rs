@@ -25,7 +25,7 @@ use tokio_util::sync::CancellationToken;
 
 use self::{
     crypto::{VapidKey, decode_key},
-    payload::{DaemonEvent, Payload},
+    payload::{DaemonEvent, Fetch, Payload},
     store::{PushStore, StoredSubscription},
 };
 
@@ -103,6 +103,9 @@ pub(crate) struct PushService {
     /// way: it is not told the daemon is restarting.
     restart_requester: Mutex<Option<String>>,
     http: reqwest::Client,
+    /// What the daemon's listener shares, whose token a push's fetch ticket
+    /// is derived from; set once the server is composed.
+    shared: std::sync::OnceLock<Arc<crate::service::Shared>>,
     /// Tests send to a local `http://` push service.
     allow_http: bool,
 }
@@ -154,8 +157,32 @@ impl PushService {
                 .timeout(Duration::from_secs(30))
                 .build()
                 .unwrap_or_default(),
+            shared: std::sync::OnceLock::new(),
             allow_http,
         })
+    }
+
+    /// Lets pushes carry a fetch ticket derived from the token `shared`
+    /// serves with.
+    pub(crate) fn use_token_of(&self, shared: Arc<crate::service::Shared>) {
+        let _ = self.shared.set(shared);
+    }
+
+    /// The ticket that lets the service worker read `payload`'s session as
+    /// the push arrives; none for a push without a session, or before the
+    /// listener has a token.
+    fn fetch_for(&self, payload: &Payload) -> Option<Fetch> {
+        let session = payload.session()?;
+        let token = self.shared.get()?.token.get()?;
+        let (ticket, expires) =
+            crate::service::push_events::issue(token.as_str(), session, Timestamp::now());
+        Some(Fetch { ticket, expires })
+    }
+
+    /// `payload`, with its fetch ticket, as the bytes of a push.
+    fn payload_bytes(&self, payload: Payload) -> Vec<u8> {
+        let fetch = self.fetch_for(&payload);
+        payload.with_fetch(fetch).into_bytes()
     }
 
     fn config(&self) -> NotificationsConfig {
@@ -209,7 +236,7 @@ impl PushService {
                 let message = Message {
                     urgency: if settled.failed() { "high" } else { "normal" },
                     topic: Some(payload::topic(settled.root)),
-                    payload: Payload::settled(&settled, config.preview).into_bytes(),
+                    payload: self.payload_bytes(Payload::settled(&settled, config.preview)),
                     ttl: DEFAULT_TTL_SECONDS,
                     deadline: None,
                 };
@@ -264,7 +291,7 @@ impl PushService {
                 .max(1)
         });
         let message = Message {
-            payload: Payload::needs_you(first, items.len(), config.preview).into_bytes(),
+            payload: self.payload_bytes(Payload::needs_you(first, items.len(), config.preview)),
             ttl,
             urgency: "high",
             topic: Some(payload::topic(root)),

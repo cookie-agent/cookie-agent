@@ -13,13 +13,26 @@
 //! - `daemons`, keyed by daemon URL: `{ store_id, last_open, list }`.
 //! - `sessions`, keyed by `offline_cache::session_key`: `{ copy }`, the
 //!   copy's JSON.
-//! - `index`, the same keys: `{ session, root, bytes, last_seq, viewed_at }`,
-//!   small enough to read in full to pick what to evict.
-//! - `inbox`, keyed by session: empty, for the service worker to leave what it
-//!   fetched on a push in (spec phase 3), so that needs no database upgrade.
+//! - `index`, the same keys: `{ session, root, bytes, last_seq,
+//!   last_event_at, viewed_at }`, small enough to read in full to pick what
+//!   to evict; `last_seq` and `last_event_at` are the cursor the service
+//!   worker asks the daemon from when a push arrives.
+//! - `inbox`, keyed like `sessions`: what the service worker fetched when a
+//!   push arrived, one entry per session, the newest push's replacing the
+//!   last: `{ session, daemon, cursor, cursor_timestamp, answer,
+//!   fetched_at }`, `answer` being the daemon's JSON text, undecoded. The page
+//!   folds it into the session's copy when it opens it
+//!   (`offline_cache::merge_inbox`) and deletes it.
+//! - `daemons` also holds, under the key [`PUSH_DAEMON`], what the worker
+//!   cannot read from `localStorage`: `{ url, base }`, the daemon that
+//!   pushes to this browser and the address of its page, where the push
+//!   events route is.
+//!
+//! A new member in a value needs no database version, so the layout is still
+//! version 1.
 
 use cookie_agent_client_state::offline_cache::{
-    Kept, daemon_keys, evictions_by_default, replaces, session_key,
+    InboxEntry, Kept, daemon_keys, evictions_by_default, replaces, session_key,
 };
 use cookie_agent_protocol::SessionId;
 use js_sys::{Array, Object, Promise, Reflect};
@@ -33,6 +46,9 @@ const DAEMONS: &str = "daemons";
 const SESSIONS: &str = "sessions";
 const INDEX: &str = "index";
 const INBOX: &str = "inbox";
+/// The key in `daemons` of the daemon that pushes to this browser; no daemon
+/// URL looks like it.
+const PUSH_DAEMON: &str = "push_daemon";
 
 type Stored<T> = Result<T, JsValue>;
 
@@ -256,6 +272,7 @@ pub async fn write_session(
     root: SessionId,
     json: &str,
     last_seq: u64,
+    last_event_at: Option<&str>,
     viewed: Option<f64>,
 ) {
     let _ = async {
@@ -278,6 +295,7 @@ pub async fn write_session(
                 ("root", JsValue::from_str(&root.to_string())),
                 ("bytes", JsValue::from_f64(json.len() as f64)),
                 ("last_seq", JsValue::from_f64(last_seq as f64)),
+                ("last_event_at", string_or_null(last_event_at)),
                 ("viewed_at", JsValue::from_f64(viewed_at)),
             ]),
             &key,
@@ -313,10 +331,11 @@ pub async fn touch_session(url: &str, session: SessionId) {
 /// Deletes a session's copy.
 pub async fn delete_session(url: &str, session: SessionId) {
     let _ = async {
-        let transaction = transaction(&[SESSIONS, INDEX], true).await?;
+        let transaction = transaction(&[SESSIONS, INDEX, INBOX], true).await?;
         let key = JsValue::from_str(&session_key(url, session));
         transaction.object_store(SESSIONS)?.delete(&key)?;
         transaction.object_store(INDEX)?.delete(&key)?;
+        transaction.object_store(INBOX)?.delete(&key)?;
         JsFuture::from(committed(&transaction)).await?;
         Ok::<_, JsValue>(())
     }
@@ -327,12 +346,13 @@ pub async fn delete_session(url: &str, session: SessionId) {
 /// whose id changed.
 pub async fn delete_daemon(url: &str) {
     let _ = async {
-        let transaction = transaction(&[DAEMONS, SESSIONS, INDEX], true).await?;
+        let transaction = transaction(&[DAEMONS, SESSIONS, INDEX, INBOX], true).await?;
         transaction
             .object_store(DAEMONS)?
             .delete(&JsValue::from_str(url))?;
         transaction.object_store(SESSIONS)?.delete(&range(url)?)?;
         transaction.object_store(INDEX)?.delete(&range(url)?)?;
+        transaction.object_store(INBOX)?.delete(&range(url)?)?;
         JsFuture::from(committed(&transaction)).await?;
         Ok::<_, JsValue>(())
     }
@@ -343,7 +363,7 @@ pub async fn delete_daemon(url: &str) {
 /// leave room for (`offline_cache::evictions`).
 pub async fn enforce_limits(url: &str) {
     let _ = async {
-        let transaction = transaction(&[SESSIONS, INDEX], true).await?;
+        let transaction = transaction(&[SESSIONS, INDEX, INBOX], true).await?;
         let index = transaction.object_store(INDEX)?;
         let all = result_of(index.get_all_with_key(&range(url)?)).await?;
         let kept = Array::from(&all)
@@ -362,11 +382,70 @@ pub async fn enforce_limits(url: &str) {
             return Ok(());
         }
         let sessions = transaction.object_store(SESSIONS)?;
+        let inbox = transaction.object_store(INBOX)?;
         for session in going {
             let key = JsValue::from_str(&format!("{url}\n{session}"));
             sessions.delete(&key)?;
             index.delete(&key)?;
+            inbox.delete(&key)?;
         }
+        JsFuture::from(committed(&transaction)).await?;
+        Ok::<_, JsValue>(())
+    }
+    .await;
+}
+
+/// What the service worker left for `session`: the daemon's answer to the
+/// push that woke it, and what it asked with.
+pub async fn read_inbox(url: &str, session: SessionId) -> Option<InboxEntry> {
+    let record = async {
+        let transaction = transaction(&[INBOX], false).await?;
+        result_of(
+            transaction
+                .object_store(INBOX)?
+                .get(&JsValue::from_str(&session_key(url, session))),
+        )
+        .await
+    }
+    .await
+    .ok()?;
+    Some(InboxEntry {
+        cursor: number(&record, "cursor").map(|cursor| cursor as u64),
+        cursor_timestamp: text(&record, "cursor_timestamp").and_then(|stamp| stamp.parse().ok()),
+        answer: text(&record, "answer")?,
+    })
+}
+
+/// Deletes what the service worker left for `session`.
+pub async fn delete_inbox(url: &str, session: SessionId) {
+    let _ = async {
+        let transaction = transaction(&[INBOX], true).await?;
+        transaction
+            .object_store(INBOX)?
+            .delete(&JsValue::from_str(&session_key(url, session)))?;
+        JsFuture::from(committed(&transaction)).await?;
+        Ok::<_, JsValue>(())
+    }
+    .await;
+}
+
+/// Tells the service worker which daemon pushes to this browser, `url` being
+/// the address the page connects to, or that none does.
+pub async fn write_push_daemon(url: Option<&str>) {
+    let _ = async {
+        let transaction = transaction(&[DAEMONS], true).await?;
+        let store = transaction.object_store(DAEMONS)?;
+        let key = JsValue::from_str(PUSH_DAEMON);
+        match url.and_then(|url| Some((url, cookie_agent_client_state::shares::page_base(url)?))) {
+            Some((url, base)) => store.put_with_key(
+                &object(&[
+                    ("url", JsValue::from_str(url)),
+                    ("base", JsValue::from_str(&base)),
+                ]),
+                &key,
+            )?,
+            None => store.delete(&key)?,
+        };
         JsFuture::from(committed(&transaction)).await?;
         Ok::<_, JsValue>(())
     }

@@ -325,14 +325,55 @@ mod tests {
         assert!(worker.contains(r#"addEventListener("push""#));
         assert_eq!(worker.matches("showNotification(").count(), 1);
         assert!(
-            worker.contains("event.waitUntil(self.registration.showNotification(title, options))")
+            worker.contains("const shown = self.registration.showNotification(title, options);")
         );
+        assert!(worker.contains("Promise.allSettled([shown, fetched])"));
         assert!(worker.contains(r#": "Cookie Agent";"#));
         // A click opens its session in an open window, else a new one.
         assert!(worker.contains(r#"addEventListener("notificationclick""#));
         assert!(worker.contains(r#"open.postMessage({ type: "open-session", session })"#));
         assert!(worker.contains(r#"url.hash = "session=" + session"#));
         assert_eq!(worker.lines().last(), Some("// build: source"));
+    }
+
+    /// A push that names a session and carries a ticket reads the session's
+    /// news into the page's database (offline web app spec, section 5.3):
+    /// after the notification is asked for and inside the same event, from
+    /// the cursor and the daemon the page mirrored, with a timeout, leaving
+    /// the answer undecoded in the inbox, and dropping any failure. The
+    /// database is never created by the worker.
+    #[test]
+    fn the_service_worker_reads_a_pushed_sessions_events_into_the_inbox() {
+        let worker = String::from_utf8(asset("assets/sw.js")).unwrap();
+        let push = worker.split(r#"addEventListener("push""#).nth(1).unwrap();
+        let shown = push
+            .find("const shown = self.registration.showNotification")
+            .unwrap();
+        let fetched = push
+            .find("fetchSessionEvents(payload.session, payload.fetch)")
+            .unwrap();
+        assert!(shown < fetched, "the notification is asked for first");
+        // A failure of the read is dropped, and does not fail the event.
+        assert!(push.contains(".catch(() => {})"));
+        // What it asks with: the page's mirror of the push daemon and the
+        // session's cursor, with the ticket, from the page's own database.
+        assert!(worker.contains(r#"read("daemons", "push_daemon")"#));
+        assert!(worker.contains(r#"read("index", key)"#));
+        assert!(worker.contains(r#"query.set("cursor_timestamp", cursorTimestamp)"#));
+        assert!(
+            worker
+                .contains(r#"new URL("push-events/" + encodeURIComponent(session), daemon.base)"#)
+        );
+        assert!(worker.contains("const FETCH_TIMEOUT_MS = 20000;"));
+        assert!(worker.contains(r#"credentials: "omit""#));
+        // The answer goes in as text, undecoded, keyed like the page's copy.
+        assert!(worker.contains("answer = await response.text();"));
+        assert!(worker.contains(r#"transaction("inbox", "readwrite")"#));
+        assert!(!worker.contains("JSON.parse(answer"));
+        assert!(!worker.contains("response.json()"));
+        // It never creates the database: opening one that is missing aborts.
+        assert!(worker.contains("request.transaction.abort();"));
+        assert!(!worker.contains("createObjectStore"));
     }
 
     /// `index.html` copies the worker under its own name, names the
