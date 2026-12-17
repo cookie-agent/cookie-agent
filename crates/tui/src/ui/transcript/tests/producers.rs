@@ -612,3 +612,41 @@ fn an_idle_acp_sessions_subagent_report_is_a_block_that_expands() {
         "{rendered}"
     );
 }
+
+#[test]
+fn a_subagent_peers_message_in_a_turn_is_a_report_block_that_expands() {
+    let session_id = SessionId::new_v7();
+    let child = SessionId::new_v7();
+    let mut store = StateStore::default();
+    let update = |peer_session| StoredEvent {
+        engine_version: None,
+        origin: None,
+        session_id,
+        run_id: None,
+        seq: 1,
+        timestamp: jiff::Timestamp::now(),
+        payload: EventPayload::AcpSessionUpdated {
+            update: cookie_agent_protocol::AcpSessionUpdate {
+                session_message: Some(cookie_agent_protocol::AcpSessionMessage {
+                    direction: cookie_agent_protocol::AcpMessageDirection::Received,
+                    peer: Some("reviewer".to_owned()),
+                    peer_session,
+                    text: "All checks passed.".to_owned(),
+                }),
+                ..cookie_agent_protocol::AcpSessionUpdate::default()
+            },
+        },
+    };
+    assert!(store.apply_event(update(Some(child))));
+    let state = store.sessions.get(&session_id).expect("session");
+    let rendered = snapshot_lines(&transcript_layout(state, None, 80).lines);
+    assert!(rendered.contains("reviewer"), "{rendered}");
+    // The row is the subagent's report block, which opens to its text once.
+    let expanded = HashSet::from([BlockId::AgentSessionMessage(1)]);
+    let rendered = snapshot_lines(&transcript_layout(state, Some(&expanded), 80).lines);
+    assert_eq!(
+        rendered.matches("All checks passed.").count(),
+        1,
+        "{rendered}"
+    );
+}

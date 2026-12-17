@@ -637,6 +637,17 @@ fn messages_are_labelled_by_their_origin() {
         ProducerOwner::Subagent { session_id: child },
         "Done: 3 files.",
     );
+    // An ACP agent's subagent reporting to its idle session is a report
+    // from that subagent, not the agent starting work on its own.
+    let acp_child = SessionId::new_v7();
+    log.produce(
+        run,
+        ProducerOwner::AcpAgent {
+            agent: cookie_agent_protocol::AgentId::new("claude").unwrap(),
+            sender: Some(acp_child),
+        },
+        "All checks passed.",
+    );
     log.produce(
         run,
         ProducerOwner::Tool {
@@ -653,6 +664,8 @@ fn messages_are_labelled_by_their_origin() {
     ));
     assert!(request.contains(&format!("[message from agent {peer}] ")));
     assert!(request.contains(&format!("[report from subagent {child}] ")));
+    assert!(request.contains(&format!("[report from subagent {acp_child}] ")));
+    assert!(!request.contains("started work on its own"));
     assert!(!request.contains("secret build output"));
     assert!(request.contains("[plugin:jira] "));
 }

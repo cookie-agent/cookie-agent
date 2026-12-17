@@ -15,9 +15,12 @@ next version so far.
   the session is idle is now labelled as from that subagent, and the label
   opens it, instead of "from parent agent" with the session's own id (client
   protocol 4.10.0, plugin protocol 4.3.0, [protocol changelog](reference/protocol-changelog.md)).
-- A report from an ACP agent's background subagent that arrives while the
-  session is idle now shows as a message row from that subagent, as it does
-  during a turn, instead of a bubble ([Web client](clients/web.md)).
+- A report from an ACP agent's background subagent now shows the same way as a
+  native subagent's, in every client, whether it arrives while the session is
+  idle or during a turn: a report row from that subagent, linked to it, filed as a
+  report in the queue box and in the approval reviewer's context, instead of a
+  plain message or "started work on its own" (client protocol 4.12.0, plugin
+  protocol 4.5.0, [protocol changelog](reference/protocol-changelog.md)).
 - `delegate_subagent` takes a `model` (any connected model, or `default_model`, `small_model`, `utility_model`; an ACP agent's own value) and an `effort` from 0 to 100 laid over the model's own levels; its result says what the subagent started on, and `list_subagents` shows each one's model and level ([agents](extend/agents.md#choosing-a-subagents-model-and-effort)). A delegated session can now be picked onto any live model.
 - `list_agents` now also lists the models its agents can take: every native model once, grouped by provider under what `default_model`, `small_model`, and `utility_model` point to, and each ACP agent's own model values ([tools reference](reference/tools.md#list_agents)).
 - The web app's service worker now reads a notified session's new events as

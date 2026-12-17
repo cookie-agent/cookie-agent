@@ -1845,14 +1845,14 @@ impl Turn<'_> {
                 } else {
                     (AcpMessageDirection::Sent, "recipientSessionId")
                 };
-                let peer = update
-                    .get(peer)
-                    .and_then(Value::as_str)
-                    .and_then(|peer| self.engine.acp_peer_label(self.session(), peer));
+                let peer = update.get(peer).and_then(Value::as_str);
+                let peer_session = peer.and_then(|peer| self.engine.acp_subagent_session(peer));
+                let peer = peer.and_then(|peer| self.engine.acp_peer_label(self.session(), peer));
                 self.record_update(AcpSessionUpdate {
                     session_message: Some(AcpSessionMessage {
                         direction,
                         peer: peer.map(|peer| truncate(&peer, 512)),
+                        peer_session,
                         text: truncate(text, 64 * 1024),
                     }),
                     ..AcpSessionUpdate::default()

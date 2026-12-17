@@ -6072,6 +6072,7 @@ fn an_acp_agents_compaction_and_session_messages_show_as_rows_the_run_does_not_s
                 session_message: Some(AcpSessionMessage {
                     direction: AcpMessageDirection::Sent,
                     peer: Some("reviewer".into()),
+                    peer_session: None,
                     text: "check the tests".into(),
                 }),
                 ..AcpSessionUpdate::default()

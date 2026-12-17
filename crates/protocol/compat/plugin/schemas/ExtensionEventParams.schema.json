@@ -376,6 +376,14 @@
             "null"
           ]
         },
+        "peer_session": {
+          "description": "The cookie session of that peer when it is one of the agent's own\nsubagents (client protocol 4.12.0): clients show a message received\nfrom it as the subagent's report, linked to it. Absent for the\nparent, any other peer, and in records an older build wrote.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "text": {
           "type": "string"
         }

@@ -73,6 +73,10 @@ pub fn producer_bubble(
     description: Option<&str>,
     parent: Option<cookie_agent_protocol::SessionId>,
 ) -> Option<MessageBubble> {
+    // A subagent's report is a block, whichever kind of agent it reports to.
+    if owner.subagent_report_child().is_some() {
+        return None;
+    }
     match owner {
         ProducerOwner::Agent { session_id } => {
             if parent != Some(*session_id) {
@@ -87,12 +91,10 @@ pub fn producer_bubble(
                 label,
             })
         }
-        ProducerOwner::AcpAgent { sender, .. } => {
-            // A subagent's report, or the message of a session that has no
-            // parent to have sent it, is a block, as in a turn.
-            if sender.is_some() || parent.is_none() {
-                return None;
-            }
+        ProducerOwner::AcpAgent { .. } => {
+            // The message of a session that has no parent to have sent it
+            // is a block, as in a turn.
+            parent?;
             let label = description.and_then(source_label).or_else(|| {
                 (description == Some(cookie_agent_protocol::LEGACY_ACP_TASK_DESCRIPTION))
                     .then(|| "from parent agent".to_owned())
@@ -203,25 +205,25 @@ pub fn received_message(
     parent: Option<cookie_agent_protocol::SessionId>,
     body: &str,
 ) -> Option<MessageBlock> {
+    // A subagent's report: of a turn it finished (native), a message to an
+    // idle ACP session from one of the agent's own subagents, or of a
+    // delegation in the background that ended.
+    if let Some(child) = owner.subagent_report_child() {
+        return Some(subagent_report(Some(child), description, body));
+    }
     let session_id = match owner {
         ProducerOwner::Agent { session_id } => session_id,
-        // A subagent's report: of a turn it finished, or of a delegation in
-        // the background that ended.
-        ProducerOwner::Subagent { session_id } => {
-            return Some(subagent_report(Some(*session_id), body));
-        }
-        ProducerOwner::Delegation { .. } => return Some(subagent_report(None, body)),
-        // An idle ACP session's message from one of the agent's own
-        // subagents (`sender`), or from a session it cannot name when it has
-        // no parent to have sent it. The parent's is a bubble.
-        ProducerOwner::AcpAgent { sender, .. } => {
-            if sender.is_none() && parent.is_some() {
+        ProducerOwner::Delegation { .. } => return Some(subagent_report(None, description, body)),
+        // An idle ACP session's message from a session it cannot name, when
+        // it has no parent to have sent it. The parent's is a bubble.
+        ProducerOwner::AcpAgent { .. } => {
+            if parent.is_some() {
                 return None;
             }
             let label = description.and_then(source_label)?;
             return Some(MessageBlock {
                 sent: false,
-                peer: *sender,
+                peer: None,
                 handle: None,
                 label,
                 text: agent_message_body(body).to_owned(),
@@ -259,8 +261,13 @@ pub fn received_message(
 /// `body`), from the subagent `session` when the client knows it: what it
 /// said, without the element or the note for the model that closes it,
 /// labelled with the subagent's handle and, unless it completed, how its
-/// turn ended.
-fn subagent_report(session: Option<cookie_agent_protocol::SessionId>, body: &str) -> MessageBlock {
+/// turn ended. An ACP agent's subagent gives free text instead: it is shown
+/// whole, labelled as the message's `description` names the subagent.
+fn subagent_report(
+    session: Option<cookie_agent_protocol::SessionId>,
+    description: Option<&str>,
+    body: &str,
+) -> MessageBlock {
     let parsed = body
         .trim()
         .strip_prefix("<subagent_report")
@@ -276,8 +283,10 @@ fn subagent_report(session: Option<cookie_agent_protocol::SessionId>, body: &str
             peer: session,
 
             handle: None,
-            label: "from subagent".to_owned(),
-            text: body.to_owned(),
+            label: description
+                .and_then(source_label)
+                .unwrap_or_else(|| "from subagent".to_owned()),
+            text: agent_message_body(body).to_owned(),
         };
     };
     let attribute = |name: &str| {
@@ -399,7 +408,9 @@ pub fn session_message_bubble(
     message: &cookie_agent_protocol::AcpSessionMessage,
     parent: Option<cookie_agent_protocol::SessionId>,
 ) -> Option<MessageBubble> {
-    if message.direction == cookie_agent_protocol::AcpMessageDirection::Sent {
+    if message.direction == cookie_agent_protocol::AcpMessageDirection::Sent
+        || message.peer_session.is_some()
+    {
         return None;
     }
     let peer = message.peer.as_deref().map(str::trim)?;
@@ -426,6 +437,33 @@ pub fn session_message_block(
 ) -> Option<MessageBlock> {
     if session_message_bubble(message, parent).is_some() {
         return None;
+    }
+    // A subagent's message to the agent is its report, as a native
+    // subagent's is.
+    if let (cookie_agent_protocol::AcpMessageDirection::Received, Some(child)) =
+        (message.direction, message.peer_session)
+    {
+        let description = message
+            .peer
+            .as_deref()
+            .map(|peer| peer.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|peer| !peer.is_empty())
+            .map(|peer| {
+                format!(
+                    "{}{}",
+                    cookie_agent_protocol::AGENT_MESSAGE_DESCRIPTION_PREFIX,
+                    cookie_agent_protocol::message_source(
+                        cookie_agent_protocol::MessageSource::Child,
+                        Some(&peer),
+                        child,
+                    )
+                )
+            });
+        return Some(subagent_report(
+            Some(child),
+            description.as_deref(),
+            &message.text,
+        ));
     }
     let summary = agent_session_message_summary(message);
     Some(MessageBlock {
@@ -911,6 +949,10 @@ pub fn producer_owner_label(owner: &ProducerOwner) -> String {
         ProducerOwner::Agent { session_id } => format!("agent {session_id}"),
         ProducerOwner::Tool { tool_call_id } => format!("background call {tool_call_id}"),
         ProducerOwner::Subagent { session_id } => format!("subagent {session_id}"),
+        ProducerOwner::AcpAgent {
+            sender: Some(child),
+            ..
+        } => format!("subagent {child}"),
         ProducerOwner::AcpAgent { agent, .. } => format!("{agent}, on its own"),
         ProducerOwner::Restart {} => "daemon restart".to_owned(),
         ProducerOwner::Unknown => "unknown producer".to_owned(),
@@ -1689,6 +1731,74 @@ mod tests {
                 "old-idle"
             ]
         );
+    }
+
+    #[test]
+    fn every_kind_of_subagent_report_is_the_same_row_linked_to_the_subagent() {
+        use cookie_agent_protocol::{AcpMessageDirection, AcpSessionMessage, AgentId, SessionId};
+        let child = SessionId::new_v7();
+        let native = ProducerOwner::Subagent { session_id: child };
+        let acp = ProducerOwner::AcpAgent {
+            agent: AgentId::new("claude").expect("agent"),
+            sender: Some(child),
+        };
+        assert_eq!(native.subagent_report_child(), Some(child));
+        assert_eq!(acp.subagent_report_child(), Some(child));
+        assert_eq!(producer_owner_label(&native), producer_owner_label(&acp));
+        let parent = Some(SessionId::new_v7());
+        for session_parent in [None, parent] {
+            // Neither is a bubble.
+            assert!(producer_bubble(&native, None, session_parent).is_none());
+            assert!(
+                producer_bubble(&acp, Some("Message from subagent reviewer"), session_parent)
+                    .is_none()
+            );
+            // Both are a block of the same kind, whose text is what the
+            // subagent said and which links to it.
+            let native_block = received_message(
+                &native,
+                Some("Subagent: reviewer finished"),
+                session_parent,
+                "<subagent_report session_id=\"reviewer\" status=\"completed\">\nAll checks passed.\n</subagent_report>",
+            )
+            .expect("a block");
+            let acp_block = received_message(
+                &acp,
+                Some("Message from subagent reviewer"),
+                session_parent,
+                "All checks passed.",
+            )
+            .expect("a block");
+            assert_eq!(native_block.peer, Some(child));
+            assert_eq!(acp_block.peer, Some(child));
+            assert_eq!(native_block.text, acp_block.text);
+            assert_eq!(native_block.label, acp_block.label);
+        }
+        // Mid-turn, a message the agent received from its subagent is the
+        // same block; one sent to it, or from another peer, is not.
+        let message = |direction, peer_session| AcpSessionMessage {
+            direction,
+            peer: Some("reviewer".to_owned()),
+            peer_session,
+            text: "All checks passed.".to_owned(),
+        };
+        let block =
+            session_message_block(&message(AcpMessageDirection::Received, Some(child)), parent)
+                .expect("a block");
+        assert_eq!(block.peer, Some(child));
+        assert_eq!(block.text, "All checks passed.");
+        assert!(block.label.starts_with("from subagent"));
+        assert!(
+            session_message_bubble(&message(AcpMessageDirection::Received, Some(child)), parent)
+                .is_none()
+        );
+        let sent = session_message_block(&message(AcpMessageDirection::Sent, Some(child)), parent)
+            .expect("a block");
+        assert!(sent.sent);
+        assert_eq!(sent.peer, None);
+        let other = session_message_block(&message(AcpMessageDirection::Received, None), parent)
+            .expect("a block");
+        assert_eq!(other.peer, None);
     }
 
     #[test]

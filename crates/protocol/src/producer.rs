@@ -136,6 +136,22 @@ pub enum ProducerOwner {
 }
 
 impl ProducerOwner {
+    /// The subagent session a message of this owner is the report of: a
+    /// native subagent's, or the one of an ACP agent's own subagents that
+    /// sent its idle session a message. Every client and the engine handle
+    /// both as a subagent's report.
+    #[must_use]
+    pub fn subagent_report_child(&self) -> Option<SessionId> {
+        match self {
+            Self::Subagent { session_id } => Some(*session_id),
+            Self::AcpAgent {
+                sender: Some(child),
+                ..
+            } => Some(*child),
+            _ => None,
+        }
+    }
+
     /// The external owner `name` of `source`.
     #[must_use]
     pub fn external(source: ProducerSource, name: ProducerName) -> Self {

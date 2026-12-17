@@ -677,6 +677,9 @@ fn input_label(origin: Option<&str>) -> String {
 /// result is output, and a goal reminder is the engine's. A message from
 /// `parent`, the reviewed session's parent, is the parent's instructions.
 fn producer_label(owner: &ProducerOwner, parent: Option<SessionId>) -> Option<String> {
+    if let Some(child) = owner.subagent_report_child() {
+        return Some(format!("[report from subagent {child}]"));
+    }
     match owner {
         ProducerOwner::External { source, name } => {
             Some(match (source.cron_job(), source.webhook_id()) {
@@ -689,9 +692,6 @@ fn producer_label(owner: &ProducerOwner, parent: Option<SessionId>) -> Option<St
             Some(PARENT_LABEL.to_owned())
         }
         ProducerOwner::Agent { session_id } => Some(format!("[message from agent {session_id}]")),
-        ProducerOwner::Subagent { session_id } => {
-            Some(format!("[report from subagent {session_id}]"))
-        }
         // Why the agent's own work started: never the user's word.
         ProducerOwner::AcpAgent { agent, .. } => Some(format!("[{agent} started work on its own]")),
         // A kind of owner from a newer build: never the user's word.
@@ -701,6 +701,8 @@ fn producer_label(owner: &ProducerOwner, parent: Option<SessionId>) -> Option<St
         | ProducerOwner::GoalControl { .. }
         | ProducerOwner::Restart {}
         | ProducerOwner::Tool { .. } => None,
+        // A report, answered above.
+        ProducerOwner::Subagent { .. } => None,
     }
 }
 

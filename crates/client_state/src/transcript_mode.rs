@@ -1568,12 +1568,14 @@ fn wake_row(state: &SessionState, item: &TranscriptItem) -> bool {
         // Another agent's mail, or a subagent's report, is a bubble or a
         // block, whoever sent it.
         TranscriptItem::ProducerMessage {
-            producer_owner:
-                ProducerOwner::Agent { .. }
-                | ProducerOwner::Subagent { .. }
-                | ProducerOwner::Delegation { .. },
+            producer_owner: ProducerOwner::Agent { .. } | ProducerOwner::Delegation { .. },
             ..
         } => false,
+        TranscriptItem::ProducerMessage { producer_owner, .. }
+            if producer_owner.subagent_report_child().is_some() =>
+        {
+            false
+        }
         TranscriptItem::ProducerMessage {
             producer_owner,
             summary,

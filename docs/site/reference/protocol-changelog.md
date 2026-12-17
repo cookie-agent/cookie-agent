@@ -5,6 +5,15 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md)).
 
+## 4.12.0
+
+- `AcpSessionMessage` adds `peer_session`, the cookie session of the peer
+  when it is one of the agent's own subagents. A message the agent received
+  from it, during a turn, shows as the subagent's report, linked to it, as a
+  native subagent's report and a report to an idle session do. Absent for
+  the parent, any other peer, and in older sessions. Plugin protocol 4.5.0
+  carries the same event addition.
+
 ## 4.11.0
 
 - `DelegateRequestPayload`, in a delegation's recorded request, adds `model`

@@ -114,6 +114,10 @@ Each prompt's last text block is a command:
                          session (session_message from the subagent) then in work of
                          the agent's own that says "report received", as Claude
                          Code does for a background subagent
+  subagent-report-now <title> <text>
+                         a subagent that finishes and reports <text> back to this
+                         session (session_message from the subagent) while this
+                         session's own prompt is still running
   stranger-report <s> <text>
                          answers "later", then <s> seconds after its work ended
                          gets <text> from an ACP session it never announced
@@ -720,6 +724,15 @@ def run_command(request_id, session_id, session, word, rest, texts, kinds):
                                     "content": [{"type": "text", "text": text}]})
                 time.sleep(0.2)
             wake_later(session_id, float(delay), lambda: say(session_id, "report received"), before)
+        subagent(session_id, title, "report back", work)
+        say(session_id, "subagent started")
+    elif word == "subagent-report-now":
+        title, _, text = rest.partition(" ")
+        def work(child):
+            say(child, "subagent done")
+            update(session_id, {"sessionUpdate": "session_message", "messageId": next_message_id("report"),
+                                "senderSessionId": child, "recipientSessionId": session_id,
+                                "content": [{"type": "text", "text": text}]})
         subagent(session_id, title, "report back", work)
         say(session_id, "subagent started")
     elif word == "subagent-wait":

@@ -315,7 +315,7 @@ model = \"whisper-test\"
 "
     fi
     acp_agents=""
-    if [[ " $* " == *" acp_agents "* || " $* " == *" acp_questions "* || " $* " == *" acp_reconnect "* || " $* " == *" acp_restart "* || " $* " == *" workspace_usage "* ]]; then
+    if [[ " $* " == *" acp_agents "* || " $* " == *" acp_questions "* || " $* " == *" acp_subagent_reports "* || " $* " == *" acp_reconnect "* || " $* " == *" acp_restart "* || " $* " == *" workspace_usage "* ]]; then
         acp_agents="
 [runtimes.local.acp.agents.fixture]
 command = [\"python3\", \"$root/crates/engine/tests/fixtures/acp_agent.py\"]

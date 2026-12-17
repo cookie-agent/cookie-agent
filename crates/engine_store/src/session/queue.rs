@@ -141,6 +141,9 @@ fn user_item(event: &StoredEvent, mode: InputDelivery, take_back: bool) -> Optio
 /// What a message of `owner` is.
 #[must_use]
 pub fn producer_kind(owner: &ProducerOwner) -> QueueItemKind {
+    if owner.subagent_report_child().is_some() {
+        return QueueItemKind::SubagentReport;
+    }
     match owner {
         ProducerOwner::External { source, .. } => {
             if source.cron_job().is_some() {
@@ -177,4 +180,29 @@ fn content_text(content: &UserContent) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cookie_agent_protocol::{AgentId, SessionId};
+
+    #[test]
+    fn a_subagents_report_is_filed_as_one_whichever_agent_it_reports_to() {
+        let child = SessionId::new_v7();
+        let acp = |sender| ProducerOwner::AcpAgent {
+            agent: AgentId::new("claude").expect("agent"),
+            sender,
+        };
+        assert_eq!(
+            producer_kind(&ProducerOwner::Subagent { session_id: child }),
+            QueueItemKind::SubagentReport
+        );
+        assert_eq!(
+            producer_kind(&acp(Some(child))),
+            QueueItemKind::SubagentReport
+        );
+        // The agent's own work, or a message nobody can name, is not one.
+        assert_eq!(producer_kind(&acp(None)), QueueItemKind::AcpAgent);
+    }
 }

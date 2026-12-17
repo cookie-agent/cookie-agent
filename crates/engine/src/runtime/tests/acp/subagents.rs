@@ -104,6 +104,7 @@ async fn the_agents_subagent_is_a_child_session_with_its_own_work() {
         [cookie_agent_protocol::AcpSessionMessage {
             direction: cookie_agent_protocol::AcpMessageDirection::Sent,
             peer: Some("reviewer".into()),
+            peer_session: Some(child),
             text: "check the tests".into(),
         }]
     );
@@ -170,6 +171,31 @@ async fn a_subagents_report_to_an_idle_session_is_labelled_a_subagent_message_an
         )
     );
     assert!(!source.contains(&session.to_string()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagents_report_during_a_turn_records_the_subagents_session() {
+    let acp = acp_fixture(&[], &[]).await;
+    let engine = acp.engine();
+    let session = engine.create_session(selection()).unwrap().session_id;
+    turn(
+        engine,
+        session,
+        "first",
+        "subagent-report-now reviewer all tests pass",
+    )
+    .await;
+    let child = subagent_of(engine, session).await;
+    let received = events(engine, session)
+        .into_iter()
+        .filter_map(|event| match event.payload {
+            EventPayload::AcpSessionUpdated { update } => update.session_message,
+            _ => None,
+        })
+        .find(|message| message.direction == cookie_agent_protocol::AcpMessageDirection::Received)
+        .expect("the report, recorded in the turn");
+    assert_eq!(received.peer_session, Some(child));
+    assert_eq!(received.text, "all tests pass");
 }
 
 #[tokio::test(flavor = "multi_thread")]

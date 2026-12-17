@@ -9576,6 +9576,35 @@ def acp_agents(browser):
     print("the model sheet shows each value's ID muted, within a phone's width")
 
 
+def acp_subagent_reports(browser):
+    """An ACP agent's subagent reports to it, during a turn and after it
+    (the scripted agent's `subagent-report-now` and `subagent-report`):
+    each shows as a report row from the subagent, with a button that opens
+    the subagent's session."""
+    new_session(browser)
+    browser.click("#agent-chip")
+    fixture = '#sheet [data-agent="fixture"]'
+    browser.wait("the runtime agent", lambda: count(browser, fixture) == 1, timeout=40)
+    browser.click(fixture)
+    browser.wait("the picked agent", lambda: "fixture" in browser.text("#agent-chip"))
+    rows = '#transcript [data-message-block="received"]'
+    opens = rows + ' [data-action="open-session"]'
+    send(browser, "subagent-report-now reviewer all tests pass")
+    browser.wait("the report in the turn", lambda: count(browser, opens) == 1, timeout=60)
+    assert "from subagent reviewer" in browser.text(rows), browser.text(rows)
+    idle(browser)
+    send(browser, "subagent-report checker 0.3 the lint is clean")
+    browser.wait("the report to the idle session", lambda: count(browser, opens) == 2, timeout=60)
+    assert "from subagent checker" in browser.text("#transcript"), browser.text("#transcript")
+    sessions = browser.script(
+        f"return [...document.querySelectorAll('{opens}')].map(e => e.dataset.session)"
+    )
+    assert len(set(sessions)) == 2 and all(sessions), sessions
+    settle(browser)
+    browser.shot("acp-subagent-reports")
+    print("an ACP subagent's report shows as a row linked to the subagent, in a turn and after it")
+
+
 def acp_questions(browser):
     """An ACP agent's questions (elicitation) as a card above the composer:
     the scripted agent asks a form, whose required choice is checked before
@@ -10428,6 +10457,7 @@ SCENARIOS = [
     ("runtime_mcp", runtime_mcp, "runtime_mcp", []),
     ("acp_agents", acp_agents, "acp", []),
     ("acp_questions", acp_questions, "acp", []),
+    ("acp_subagent_reports", acp_subagent_reports, "acp", []),
     ("acp_reconnect", acp_reconnect, "acp", []),
     # It restarts its daemon.
     ("acp_restart", acp_restart, "acp_restart", []),

@@ -316,6 +316,12 @@ pub struct AcpSessionMessage {
     /// a subagent's title or handle, or `parent` for its parent's session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub peer: Option<String>,
+    /// The cookie session of that peer when it is one of the agent's own
+    /// subagents (client protocol 4.12.0): clients show a message received
+    /// from it as the subagent's report, linked to it. Absent for the
+    /// parent, any other peer, and in records an older build wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peer_session: Option<SessionId>,
     pub text: String,
 }
 
