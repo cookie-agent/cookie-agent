@@ -908,7 +908,10 @@ async fn active_run_steering_uses_user_input_interception_and_audit() {
 async fn resumes_behind_a_run_start_all_wait_and_answer() {
     let (fixture, selection) = custom_fixture();
     let engine = fixture.engine.clone();
-    let session = engine.create_session(selection).expect("session").session_id;
+    let session = engine
+        .create_session(selection)
+        .expect("session")
+        .session_id;
     engine.resume(session).await.expect("first open");
     assert!(engine.reserve_compaction(session), "the barrier");
     let first = tokio::spawn({
