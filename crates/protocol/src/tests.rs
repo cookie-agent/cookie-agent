@@ -220,6 +220,22 @@ fn wire_versions_accept_only_documented_history() {
 }
 
 #[test]
+fn a_cursor_with_a_budget_asks_to_resume_or_tail_and_takes_no_limit_or_from() {
+    let session_id = SessionId::new_v7();
+    let ask = |extra: serde_json::Value| {
+        let mut params = json!({"session": session_id, "cursor": 4, "max_bytes": 4096});
+        params
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        serde_json::from_value::<EventsSubscribeParams>(params).unwrap()
+    };
+    assert_eq!(ask(json!({})).validate(), Ok(()));
+    assert!(ask(json!({"limit": 10})).validate().is_err());
+    assert!(ask(json!({"from": "tail"})).validate().is_err());
+}
+
+#[test]
 fn event_subscription_paging_fields_are_optional_on_the_wire() {
     let session_id = SessionId::new_v7();
     assert_eq!(

@@ -1244,6 +1244,19 @@ and goes live like a final page. Its `window` holds:
   settings above, an approval or question not answered, an input admitted
   but not applied, and a tool call still running.
 
+Resume or tail (since client protocol 4.8.0): a request with a `cursor` and
+`max_bytes`, and no `from` or `limit`, asks for the events after the cursor
+if they fit in `max_bytes`, measured as the tail's budget is (the events'
+size in the request's `view`, before compression), and otherwise for the
+tail: the answer is then exactly that of `from: "tail"`, with its `window`
+and the live tail, and the client replaces what it holds with it instead of
+continuing it. A client that kept a copy of a session while it was away reads
+at most one window to catch up, however long it was away. The answer to a
+cursor whose `cursor_timestamp` no longer matches is still `stale_cursor`,
+whichever way it would have gone. A client sends these members only to a
+daemon of 4.8.0 or later; an older daemon ignores `max_bytes` without
+`from` and pages the events after the cursor.
+
 `events.page { session_id, before, view, max_bytes, header }` returns the
 newest events before `before` within the budget, starting at a run or a
 model attempt when one fits and holding at least one event while any

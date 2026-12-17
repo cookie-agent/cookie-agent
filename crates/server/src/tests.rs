@@ -2257,6 +2257,168 @@ async fn the_first_page_of_a_paged_history_counts_its_view() {
     harness.engine.shutdown().await;
 }
 
+/// `event.subscribe` with a `cursor` and `max_bytes` and no `from`: the
+/// events after the cursor when they fit, else the tail's answer.
+#[tokio::test]
+async fn a_cursor_with_a_budget_resumes_when_the_events_fit_and_else_answers_a_tail() {
+    let mut catalog = (*openai_catalog()).clone();
+    Arc::make_mut(&mut catalog.providers)
+        .values_mut()
+        .next()
+        .expect("OpenAI provider")
+        .record
+        .as_mut()
+        .expect("OpenAI provider record")
+        .api = Some("http://127.0.0.1:9/v1".into());
+    let harness = harness_with_catalog(Arc::new(catalog), |_| {});
+    let mut client = connect(Arc::clone(&harness.server)).await;
+    let (connected, _) = request(
+        &mut client,
+        2,
+        "provider.connect",
+        json!({
+            "provider_id":"openai",
+            "expected_revision": harness.engine.runtime_snapshot().expect("view").snapshot.revision,
+            "setup_values":{},
+            "auth_method":"bearer-api-key-v1",
+            "auth_values":{"api_key":"test-secret"},
+            "client_connect_id":"resume-or-tail-test"
+        }),
+    )
+    .await;
+    assert!(connected.get("result").is_some(), "{connected}");
+    let (created, _) = request(
+        &mut client,
+        3,
+        "session.create",
+        json!({
+            "selection": {
+                "agent": "default",
+                "model": { "model": "openai/gpt-5-mini", "variant": null }
+            },
+            "runtimes": [],
+            "global": false
+        }),
+    )
+    .await;
+    let session = created["result"]["session"].clone();
+    for (id, title) in [(10, "one"), (11, "two")] {
+        let (renamed, _) = request(
+            &mut client,
+            id,
+            "session.rename",
+            json!({
+                "session": session["session_id"],
+                "client_rename_id": format!("rename-{id}"),
+                "change": { "type": "set", "title": title }
+            }),
+        )
+        .await;
+        assert!(renamed.get("result").is_some(), "{renamed}");
+    }
+    let cursor = session["last_event_seq"].as_u64().expect("last event seq");
+    let (whole, _) = request(
+        &mut client,
+        4,
+        "event.subscribe",
+        json!({ "session": session["session_id"], "view": "full" }),
+    )
+    .await;
+    let events = whole["result"]["events"].as_array().expect("events");
+    let at_cursor = events
+        .iter()
+        .find(|event| event["seq"] == json!(cursor))
+        .expect("the event at the cursor");
+    let timestamp = at_cursor["timestamp"].clone();
+    let after = events
+        .iter()
+        .filter(|event| event["seq"].as_u64() > Some(cursor))
+        .count();
+    assert!(after > 0, "{whole}");
+    let ask = |max_bytes: u64, timestamp: &Value| {
+        json!({
+            "session": session["session_id"],
+            "cursor": cursor,
+            "cursor_timestamp": timestamp,
+            "view": "display",
+            "max_bytes": max_bytes,
+        })
+    };
+
+    // What follows the cursor fits: the answer continues from it.
+    let (resumed, _) = request(&mut client, 5, "event.subscribe", ask(1 << 20, &timestamp)).await;
+    let result = &resumed["result"];
+    assert!(result.get("window").is_none(), "{resumed}");
+    let seqs = result["events"]
+        .as_array()
+        .expect("events")
+        .iter()
+        .map(|event| event["seq"].as_u64().unwrap())
+        .collect::<Vec<_>>();
+    assert!(
+        seqs.iter().all(|seq| *seq > cursor) && !seqs.is_empty(),
+        "{resumed}"
+    );
+    assert_eq!(result["live"], json!(true), "{resumed}");
+
+    // It does not: the answer is the tail, with its window.
+    let (tail, _) = request(&mut client, 6, "event.subscribe", ask(1, &timestamp)).await;
+    let result = &tail["result"];
+    assert!(result.get("window").is_some(), "{tail}");
+    assert_eq!(result["live"], json!(true), "{tail}");
+    assert!(
+        result["events"]
+            .as_array()
+            .expect("events")
+            .iter()
+            .any(|event| event["seq"].as_u64() <= Some(cursor)),
+        "the tail holds events from before the cursor: {tail}"
+    );
+
+    // A cursor that no longer matches is stale, whichever way it would go.
+    let wrong = json!("2000-01-01T00:00:00Z");
+    for (id, budget) in [(7, 1 << 20), (8, 1)] {
+        let (stale, _) = request(&mut client, id, "event.subscribe", ask(budget, &wrong)).await;
+        assert_eq!(stale["result"]["stale_cursor"], json!(true), "{stale}");
+        assert!(stale["result"].get("window").is_none(), "{stale}");
+    }
+
+    // A limit and a budget together ask two things.
+    let (both, _) = request(
+        &mut client,
+        9,
+        "event.subscribe",
+        json!({ "session": session["session_id"], "cursor": cursor, "limit": 1, "max_bytes": 1000 }),
+    )
+    .await;
+    assert!(both.get("error").is_some(), "{both}");
+    harness.engine.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_handshake_reports_the_store_id_the_daemon_keeps() {
+    let listener = crate::DaemonListener::new(cookie_agent_engine::status::StatusBoard::new(
+        cookie_agent_protocol::DaemonPhase::Starting,
+    ))
+    .with_store_id("store-one".into());
+    let harness = harness_on(BTreeMap::new(), Some(&listener));
+    let hello = Arc::clone(&harness.server)
+        .connect_in_process()
+        .handshake()
+        .await
+        .expect("handshake");
+    assert_eq!(hello.store_id.as_deref(), Some("store-one"));
+    let bare = harness_on(BTreeMap::new(), None);
+    let hello = Arc::clone(&bare.server)
+        .connect_in_process()
+        .handshake()
+        .await
+        .expect("handshake");
+    assert_eq!(hello.store_id, None);
+    harness.engine.shutdown().await;
+    bare.engine.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_deleted_session_is_removed_for_every_connection() {
     let mut catalog = (*openai_catalog()).clone();

@@ -712,6 +712,7 @@ async fn websocket_upgrade(
                         page_ticket: Some(super::plugin_pages::page_ticket(state.token.as_str())),
                         share_url,
                         default_permission_mode,
+                        store_id: shared.store_id.get().cloned(),
                     },
                     guard: None,
                 },

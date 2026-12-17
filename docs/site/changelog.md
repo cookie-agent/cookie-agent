@@ -11,6 +11,10 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- The client protocol (4.8.0) can resume a session from a cursor or else
+  read its newest window, and the daemon tells clients an id of its data root:
+  what a client needs to keep recent sessions on the device
+  ([protocol changelog](reference/protocol-changelog.md)).
 - A compaction now summarizes memory with the rest of the conversation: it
   no longer takes a new memory snapshot, and the memory turn leaves the
   model's context with what the summary replaces. Sessions compacted before

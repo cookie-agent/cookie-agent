@@ -3653,6 +3653,29 @@ impl EventLog {
         ))
     }
 
+    /// Whether the events after `cursor` take at most `budget` bytes in
+    /// `view`, measured as a tail window measures them. It stops reading at
+    /// the first event that takes it over.
+    pub fn after_fits(
+        &self,
+        cursor: Option<u64>,
+        view: cookie_agent_protocol::EventsView,
+        budget: usize,
+    ) -> Result<bool, EventLogError> {
+        let after = cursor.map_or(std::ops::Bound::Unbounded, std::ops::Bound::Excluded);
+        let mut used = 0_usize;
+        for event in self.pass((after, std::ops::Bound::Unbounded))? {
+            let event = Arc::new(event?);
+            used = used.saturating_add(cookie_agent_protocol::display_view::budget_size(
+                &event, view,
+            ));
+            if used > budget {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// Whether the event at `seq` is the one a reader saw at `timestamp`. A
     /// revert truncates the log and reuses sequences, so a cursor alone
     /// cannot tell the replaced event from its replacement.

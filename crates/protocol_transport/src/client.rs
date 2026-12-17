@@ -327,6 +327,9 @@ struct ReplayRequest {
     attempt: u64,
     /// The display view asks a rebuild for the newest events first.
     reading: HistoryReading,
+    /// The byte budget of a resume or tail request: the first page asks for
+    /// the events after the cursor if they fit, else for the tail.
+    resume_bytes: Option<std::num::NonZeroU32>,
 }
 
 struct Command {
@@ -2613,9 +2616,53 @@ impl Client {
         cursor: Option<u64>,
         cursor_timestamp: Option<Timestamp>,
     ) -> Result<(), ClientError> {
+        self.subscribe_events_from(session_id, cursor, cursor_timestamp, None)
+            .await
+    }
+
+    /// [`Self::subscribe_events_at`] that reads on from `cursor` only when
+    /// what follows it fits in `max_bytes` (the daemon's default budget when
+    /// `None`), and otherwise rebuilds the session from its newest events as
+    /// a first subscription does: a client that was away a long time reads at
+    /// most one window. The replay's delivery says which happened: a replay
+    /// that is a rebuild with a [`ReplayWindow`] replaced what the client
+    /// held, and one that is not continues it.
+    ///
+    /// The daemon decides, so only a daemon whose client protocol version
+    /// includes [`cookie_agent_protocol::RESUME_OR_TAIL_SINCE`] is asked, and
+    /// only for a client that [`Self::use_history`] reads newest first, from
+    /// a nonzero `cursor`; any other request is [`Self::subscribe_events_at`]'s.
+    pub async fn subscribe_events_resuming(
+        &self,
+        session_id: SessionId,
+        cursor: u64,
+        cursor_timestamp: Option<Timestamp>,
+        max_bytes: Option<std::num::NonZeroU32>,
+    ) -> Result<(), ClientError> {
+        let supported = self
+            .daemon_version()
+            .is_some_and(|version| version >= cookie_agent_protocol::RESUME_OR_TAIL_SINCE);
+        let resume = (supported && cursor > 0 && self.history_reading() == HistoryReading::Newest)
+            .then(|| {
+                max_bytes.unwrap_or(
+                    std::num::NonZeroU32::new(cookie_agent_protocol::HISTORY_WINDOW_DEFAULT_BYTES)
+                        .expect("the default budget is not zero"),
+                )
+            });
+        self.subscribe_events_from(session_id, Some(cursor), cursor_timestamp, resume)
+            .await
+    }
+
+    async fn subscribe_events_from(
+        &self,
+        session_id: SessionId,
+        cursor: Option<u64>,
+        cursor_timestamp: Option<Timestamp>,
+        resume_bytes: Option<std::num::NonZeroU32>,
+    ) -> Result<(), ClientError> {
         let cursor = cursor.unwrap_or(0);
         let reading = self.history_reading();
-        let request = prepare_subscription(
+        let mut request = prepare_subscription(
             &self.subscriptions,
             session_id,
             cursor,
@@ -2624,6 +2671,7 @@ impl Client {
             reading,
         )
         .await?;
+        request.resume_bytes = resume_bytes;
         // The replay runs to completion in its own task. A caller that stops
         // waiting must not strand it half-fetched: the session would stay
         // marked as fetching and refuse every later replay.
@@ -2787,6 +2835,7 @@ async fn prepare_subscription(
         rebuild,
         attempt: subscription.active_attempt,
         reading,
+        resume_bytes: None,
     })
 }
 
@@ -2831,14 +2880,17 @@ async fn request_replay_with_timeout(
         // A rebuild newest first asks for the newest events, in one answer
         // that also registers the tail.
         let tail = cursor == 0 && replay.reading == HistoryReading::Newest;
+        // The first page of a resume asks for the events after the cursor
+        // or else the tail, in one answer, which no page follows.
+        let resume = replay.resume_bytes.filter(|_| !tail && !replay.rebuild);
         let params = EventsSubscribeParams {
             session: replay.session_id,
             cursor: (!tail).then_some(cursor),
             cursor_timestamp: if tail { None } else { cursor_timestamp.take() },
-            limit: (!tail).then_some(REPLAY_PAGE_EVENTS),
+            limit: (!tail && resume.is_none()).then_some(REPLAY_PAGE_EVENTS),
             view: replay.reading.view(),
             from: tail.then_some(cookie_agent_protocol::EventsFrom::Tail),
-            max_bytes: None,
+            max_bytes: resume,
         };
         let (response, receiver) = oneshot::channel();
         let (written, written_receiver) = oneshot::channel();
@@ -3040,6 +3092,7 @@ async fn recover_all(
                         rebuild,
                         attempt: subscription.active_attempt,
                         reading: subscription.reading,
+                        resume_bytes: None,
                     },
                     cursor,
                     subscription.cursor_timestamp,
@@ -3328,6 +3381,17 @@ async fn handle_frame(
                             let _ = command.response.send(Ok(replay_next(None)));
                         }
                         Ok(result) => {
+                            // A resume the daemon answered with a tail
+                            // rebuilds the view, as a first subscription
+                            // does.
+                            let replay = if replay.resume_bytes.is_some()
+                                && !replay.rebuild
+                                && result.window.is_some()
+                            {
+                                turn_into_rebuild(replay, subscriptions).await
+                            } else {
+                                replay
+                            };
                             let has_more = result.has_more;
                             if !has_more {
                                 note_live(replay, result.live, subscriptions).await;
@@ -3746,6 +3810,25 @@ async fn note_live(
     if let Some(subscription) = subscriptions.lock().await.get_mut(&replay.session_id) {
         subscription.live = live;
     }
+}
+
+/// `replay`, a resume the daemon answered with a tail, as the rebuild it is:
+/// a new generation of the view, as recovery's full replay starts one.
+async fn turn_into_rebuild(
+    mut replay: ReplayRequest,
+    subscriptions: &Arc<Mutex<HashMap<SessionId, Subscription>>>,
+) -> ReplayRequest {
+    let mut subscriptions = subscriptions.lock().await;
+    if let Some(subscription) = subscriptions
+        .get_mut(&replay.session_id)
+        .filter(|subscription| replay_is_current(subscription, &replay))
+    {
+        subscription.generation += 1;
+        subscription.rebuild = true;
+        replay.generation = subscription.generation;
+    }
+    replay.rebuild = true;
+    replay
 }
 
 /// Ends `replay` without delivering anything, if it is still the current

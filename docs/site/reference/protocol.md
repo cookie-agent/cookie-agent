@@ -1,7 +1,7 @@
 # Protocol Reference
 
 The daemon exposes JSON-RPC 2.0 over a WebSocket at `/ws`. This build speaks
-client protocol `4.6.0`; the [changelog](protocol-changelog.md) lists what
+client protocol `4.8.0`; the [changelog](protocol-changelog.md) lists what
 each version changed. A client and a daemon connect when their majors are
 equal ([Compatibility](compatibility.md#handshakes) states the rules).
 
@@ -11,7 +11,7 @@ A client must call `handshake` before any other method:
 
 ```json
 { "jsonrpc": "2.0", "id": 1, "method": "handshake", "params": {
-    "protocol_version": "4.7.0",
+    "protocol_version": "4.8.0",
     "client": { "kind": "web", "instance_id": "<uuid>" },
     "token": "<the daemon's token>" } }
 ```
@@ -19,7 +19,7 @@ A client must call `handshake` before any other method:
 The reply:
 
 ```json
-{ "protocol_version": "4.7.0", "engine_version": "0.3.0",
+{ "protocol_version": "4.8.0", "engine_version": "0.3.0",
   "origin": "client:web-<id>", "machine": "<opaque>",
   "status": { "phase": "ready" },
   "server_time": "2026-12-14T10:00:00.123Z" }
@@ -72,6 +72,12 @@ The reply:
   measures the difference (against the midpoint of its request and the
   reply) and shows relative times and elapsed timers by the daemon's clock
   ([server clock](../specs/server-clock.md)).
+- **`store_id`** (since 4.8.0) is a random id the daemon makes once and keeps
+  in its data root (`store_id`): the same across restarts, different for a
+  data root started afresh. A client that keeps a copy of the daemon's data,
+  such as the web page's cache of recent sessions, keeps it under the
+  daemon's address and this id, and drops it when a connection answers with
+  another. It is absent from older daemons and from guests.
 
 **Authentication.** A client authenticates with the daemon's bearer token
 (`[server] token`) in one of two places:
@@ -398,7 +404,7 @@ Idempotent redelivery resolves against the state preceding the original run.
 | `session.background.list` | `session` | The session's background `calls` |
 | `session.background.stop` | `session`, `job` | Empty, once the call has ended; it still reports to the model, as stopped by the user. An unknown or finished job is an error |
 | `session.background.delete` | `session`, `job` | Empty, once the ACP agent's own command `job` (`agent_task`) has left the list: cookie stops following it and holding the session, the agent's process, and a restart for it, and records it as forgotten. It ends nothing. Any other job is an error |
-| `event.subscribe` | `session`, optional cursor and `cursor_timestamp`, optional `limit`; optional `view` (`full` or `display`), `from: "tail"`, and `max_bytes` | Stored events after the cursor, or `stale_cursor`; with `from: "tail"` the newest events and a `window`; the display view's `cut` results; on the first page of a paged request, `view_events`, how many events the view holds in all; starts notifications on the final page (see [Subscriptions](events.md#subscriptions)) |
+| `event.subscribe` | `session`, optional cursor and `cursor_timestamp`, optional `limit`; optional `view` (`full` or `display`), `from: "tail"`, and `max_bytes` (with a cursor and no `from`, since 4.8.0, the events after the cursor when they fit `max_bytes`, else the tail's answer: [resume or tail](events.md#newest-first)) | Stored events after the cursor, or `stale_cursor`; with `from: "tail"` the newest events and a `window`; the display view's `cut` results; on the first page of a paged request, `view_events`, how many events the view holds in all; starts notifications on the final page (see [Subscriptions](events.md#subscriptions)) |
 | `event.page` | `session`, `before`, optional `view` and `max_bytes` | The newest `events` before `before`, their `header`, `older_cursor`, and `cut`; no notifications (see [Newest first](events.md#newest-first)) |
 | `event.read` | `session`, `seq` | The stored `event` at `seq`, whole, or `null` |
 | `event.unsubscribe` | `session` | Whether this connection had a live tail for it |

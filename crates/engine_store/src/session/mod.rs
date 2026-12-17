@@ -3450,6 +3450,38 @@ impl SessionStore {
         Ok(page.has_more.then_some(page))
     }
 
+    /// Whether `session`'s events after `cursor` fit in `budget` bytes of
+    /// `view` (the first half of `event.subscribe`'s resume or tail), read
+    /// from its own log alone like [`Self::history_page`]: no tree load, no
+    /// tail. A cursor that no longer matches `cursor_timestamp` is
+    /// [`ResumeFit::Stale`].
+    pub fn resume_fit(
+        &self,
+        session: SessionId,
+        cursor: Option<u64>,
+        cursor_timestamp: Option<jiff::Timestamp>,
+        view: cookie_agent_protocol::EventsView,
+        budget: usize,
+    ) -> Result<ResumeFit, SessionError> {
+        let log = if let Some(resident) = self.get_resident(session) {
+            resident.log.clone()
+        } else {
+            let session_dir = self.resolve_dir(session)?;
+            if !session_dir.is_dir() {
+                return Err(SessionError::Missing(session));
+            }
+            self.read_only_log(session, session_dir.join(EVENTS_FILE))?
+        };
+        if cursor_is_stale(&log, cursor, cursor_timestamp) {
+            return Ok(ResumeFit::Stale);
+        }
+        Ok(if log.after_fits(cursor, view, budget)? {
+            ResumeFit::Fits
+        } else {
+            ResumeFit::TooLarge
+        })
+    }
+
     /// One page of a session's events for a reader that does not own it.
     ///
     /// A resident session is paged from memory. Otherwise the log is parsed
@@ -5131,6 +5163,17 @@ fn keyed_gate(gates: &Mutex<HashMap<SessionId, Arc<Mutex<()>>>>, key: SessionId)
             .entry(key)
             .or_insert_with(|| Arc::new(Mutex::new(()))),
     )
+}
+
+/// What [`SessionStore::resume_fit`] found.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ResumeFit {
+    /// The cursor no longer matches its timestamp.
+    Stale,
+    /// The events after the cursor fit the budget.
+    Fits,
+    /// They do not.
+    TooLarge,
 }
 
 /// Whether a replay from `cursor` would mix branches: the reader saw the event

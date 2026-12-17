@@ -82,6 +82,10 @@ impl ServerProtocol for Server {
         Some(self.engine.default_permission_mode())
     }
 
+    fn store_id(&self) -> Option<String> {
+        self.shared.store_id.get().cloned()
+    }
+
     fn page_ticket(&self) -> Option<String> {
         self.shared
             .page_ticket
@@ -755,13 +759,32 @@ impl ServerProtocol for Server {
         // second copy of every live message.
         let owner = Some(TailOwner(context.connection_id()));
         let budget = cookie_agent_protocol::history_window_bytes(params.max_bytes);
-        let subscribed = match params.from {
-            Some(cookie_agent_protocol::EventsFrom::Tail) => {
+        // `cursor` with `max_bytes` reads on from the cursor when what is
+        // after it fits the budget, and else answers as a tail does.
+        let tail = match params.from {
+            Some(cookie_agent_protocol::EventsFrom::Tail) => true,
+            None => {
+                params.cursor.is_some()
+                    && params.max_bytes.is_some()
+                    && matches!(
+                        self.engine.resume_fit(
+                            params.session,
+                            params.cursor,
+                            params.cursor_timestamp,
+                            params.view,
+                            budget,
+                        ),
+                        Ok(cookie_agent_engine::session::ResumeFit::TooLarge)
+                    )
+            }
+        };
+        let subscribed = match tail {
+            true => {
                 self.engine
                     .subscribe_tail(params.session, params.view, budget, owner)
                     .await
             }
-            None => {
+            false => {
                 self.engine
                     .subscribe_page(
                         params.session,
@@ -778,12 +801,11 @@ impl ServerProtocol for Server {
             Err(EngineError::SessionOwnedByAnotherProcess(_)) => {
                 // The protocol has no separate snapshot RPC. Return only the replay
                 // half of this response and deliberately register no live tail.
-                return match params.from {
-                    Some(cookie_agent_protocol::EventsFrom::Tail) => {
-                        self.engine
-                            .snapshot_tail(params.session, params.view, budget)
-                    }
-                    None => self
+                return match tail {
+                    true => self
+                        .engine
+                        .snapshot_tail(params.session, params.view, budget),
+                    false => self
                         .engine
                         .snapshot_events(
                             params.session,
@@ -798,10 +820,11 @@ impl ServerProtocol for Server {
             }
             Err(error) => return Err(protocol_fault(error)),
         };
-        let result = match params.from {
-            Some(_) => result,
-            None => count_view_events(&self.engine, forward_view(result, params.view), &params)
-                .map_err(protocol_fault)?,
+        let result = if tail {
+            result
+        } else {
+            count_view_events(&self.engine, forward_view(result, params.view), &params)
+                .map_err(protocol_fault)?
         };
         // A non-final page is only history; the final page goes live.
         let Some(receiver) = receiver else {

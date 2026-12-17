@@ -1880,6 +1880,150 @@ fn a_replay_page_drops_an_event_it_cannot_read_and_resumes_after_it() {
     assert!(message.contains("(seq 3)"), "{message}");
 }
 
+fn client_of_daemon(
+    version: cookie_agent_protocol::SemVer,
+) -> (
+    Client,
+    mpsc::UnboundedSender<MessageFrame>,
+    mpsc::UnboundedReceiver<MessageFrame>,
+) {
+    let (incoming, incoming_rx) = mpsc::unbounded_channel();
+    let (sent, sent_rx) = mpsc::unbounded_channel();
+    let client = Client::connect_stream(ScriptedStream {
+        incoming: incoming_rx,
+        sent,
+    });
+    *client.daemon_version.lock().expect("daemon version lock") = Some(version);
+    client.use_history(HistoryReading::Newest);
+    (client, incoming, sent_rx)
+}
+
+#[tokio::test]
+async fn a_resume_asks_for_the_events_after_the_cursor_within_a_budget_and_continues_the_view() {
+    let session_id = SessionId::new_v7();
+    let (client, incoming, mut sent_rx) =
+        client_of_daemon(cookie_agent_protocol::RESUME_OR_TAIL_SINCE);
+    let mut deliveries = client.subscribe_deliveries().expect("delivery receiver");
+    let held = event(session_id, 7).timestamp;
+    let subscribe = tokio::spawn({
+        let client = client.clone();
+        async move {
+            client
+                .subscribe_events_resuming(
+                    session_id,
+                    7,
+                    Some(held),
+                    std::num::NonZeroU32::new(4096),
+                )
+                .await
+        }
+    });
+    let request = next_request(&mut sent_rx).await;
+    assert_eq!(request["params"]["cursor"], 7);
+    assert_eq!(request["params"]["max_bytes"], 4096);
+    assert_eq!(request["params"]["view"], "display");
+    assert_eq!(
+        request["params"]["cursor_timestamp"],
+        serde_json::json!(held)
+    );
+    for absent in ["from", "limit"] {
+        assert!(request["params"].get(absent).is_none(), "{absent}");
+    }
+    incoming
+        .send(MessageFrame::Value(serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": request["id"],
+            "result": { "events": [event(session_id, 8), event(session_id, 9)], "live": true },
+        })))
+        .expect("answer");
+    subscribe
+        .await
+        .expect("subscribe task")
+        .expect("subscribe result");
+
+    let Some(ClientDelivery::ReplayStart {
+        final_seq: 9,
+        rebuild: false,
+        generation,
+        history,
+        ..
+    }) = deliveries.recv().await
+    else {
+        panic!("a catch-up that continues the held view");
+    };
+    assert_eq!(generation, 0);
+    assert!(history.is_none_or(|history| history.window.is_none()));
+    assert!(client.subscription_is_live(session_id).await);
+}
+
+#[tokio::test]
+async fn a_resume_the_daemon_answers_with_a_tail_rebuilds_the_view_in_a_new_generation() {
+    let session_id = SessionId::new_v7();
+    let (client, incoming, mut sent_rx) =
+        client_of_daemon(cookie_agent_protocol::RESUME_OR_TAIL_SINCE);
+    let mut deliveries = client.subscribe_deliveries().expect("delivery receiver");
+    let subscribe = tokio::spawn({
+        let client = client.clone();
+        async move {
+            client
+                .subscribe_events_resuming(session_id, 7, None, None)
+                .await
+        }
+    });
+    let request = next_request(&mut sent_rx).await;
+    assert_eq!(
+        request["params"]["max_bytes"],
+        cookie_agent_protocol::HISTORY_WINDOW_DEFAULT_BYTES
+    );
+    incoming
+        .send(MessageFrame::Value(serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": request["id"],
+            "result": {
+                "events": [event(session_id, 20), event(session_id, 21)],
+                "window": { "header": [event(session_id, 2)], "older_cursor": 20 },
+                "live": true,
+            },
+        })))
+        .expect("answer");
+    subscribe
+        .await
+        .expect("subscribe task")
+        .expect("subscribe result");
+
+    let Some(ClientDelivery::ReplayStart {
+        final_seq: 21,
+        rebuild: true,
+        generation,
+        history: Some(history),
+        ..
+    }) = deliveries.recv().await
+    else {
+        panic!("a rebuild, as a tail answer is");
+    };
+    assert_eq!(generation, 1);
+    assert_eq!(history.window.expect("its window").older_cursor, Some(20));
+}
+
+#[tokio::test]
+async fn a_resume_is_asked_only_of_a_daemon_that_takes_it() {
+    let session_id = SessionId::new_v7();
+    let older = cookie_agent_protocol::SemVer::new(4, 7, 0);
+    let (client, _incoming, mut sent_rx) = client_of_daemon(older);
+    let _subscribe = tokio::spawn({
+        let client = client.clone();
+        async move {
+            client
+                .subscribe_events_resuming(session_id, 7, None, std::num::NonZeroU32::new(4096))
+                .await
+        }
+    });
+    let request = next_request(&mut sent_rx).await;
+    assert_eq!(request["params"]["cursor"], 7);
+    assert!(request["params"].get("max_bytes").is_none());
+    assert!(request["params"]["limit"].is_number());
+}
+
 #[tokio::test]
 async fn a_display_view_replay_asks_for_the_newest_events_and_delivers_its_window() {
     let session_id = SessionId::new_v7();

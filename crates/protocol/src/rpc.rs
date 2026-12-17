@@ -432,6 +432,14 @@ pub struct ServerHello {
     /// daemon's clock. Absent from older daemons.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server_time: Option<jiff::Timestamp>,
+    /// A random id the daemon makes once and keeps in its data root (client
+    /// protocol 4.8.0), the same across restarts and different for a data
+    /// root started afresh. A client that keeps a copy of the daemon's data
+    /// keys it by the daemon's address and this id, and drops it when a
+    /// connection answers with another. Absent from older daemons and from
+    /// guests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub store_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
@@ -2590,12 +2598,20 @@ pub struct EventsSubscribeParams {
     /// `tail` (client protocol 1.59.0): answer with the newest events within
     /// `max_bytes`, a [`HistoryWindow`], and the live tail, instead of
     /// paging forward from `cursor`. It takes no `cursor`,
-    /// `cursor_timestamp`, or `limit`.
+    /// `cursor_timestamp`, or `limit`. To read on from a cursor or else get
+    /// the tail, send `cursor` and `max_bytes` without `from`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<EventsFrom>,
     /// The byte budget of a `tail` answer's events, measured before
     /// compression: [`HISTORY_WINDOW_DEFAULT_BYTES`] when absent, at most
     /// [`HISTORY_WINDOW_MAX_BYTES`].
+    ///
+    /// With `cursor` and no `from` (client protocol 4.8.0), the request
+    /// reads on from the cursor or else gives the tail: the events after
+    /// `cursor` when they fit this budget, as they do without it, and
+    /// otherwise the same answer as `from: "tail"`, with its `window` and
+    /// live tail. A `cursor` that no longer matches `cursor_timestamp` still
+    /// answers `stale_cursor`. It takes no `limit`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_bytes: Option<std::num::NonZeroU32>,
 }
@@ -2617,8 +2633,16 @@ impl EventsSubscribeParams {
     }
 
     /// Why the request cannot be answered, if it cannot: `from` takes no
-    /// cursor or limit.
+    /// cursor or limit, and a `max_bytes` that goes with a cursor (resume or
+    /// tail, client protocol 4.8.0) takes no limit.
     pub fn validate(&self) -> Result<(), &'static str> {
+        if self.from.is_none()
+            && self.cursor.is_some()
+            && self.max_bytes.is_some()
+            && self.limit.is_some()
+        {
+            return Err("`max_bytes` with `cursor` takes no `limit`");
+        }
         if self.from.is_some()
             && (self.cursor.is_some() || self.cursor_timestamp.is_some() || self.limit.is_some())
         {
@@ -2627,6 +2651,11 @@ impl EventsSubscribeParams {
         Ok(())
     }
 }
+
+/// The client protocol version from which `event.subscribe` takes `cursor`
+/// with `max_bytes` (resume or tail): a client sends it only to a daemon of
+/// this version or later.
+pub const RESUME_OR_TAIL_SINCE: crate::SemVer = crate::SemVer::new(4, 8, 0);
 
 /// The budget of a history window when the request names none: enough for
 /// the newest exchanges of a long session, small enough to arrive at once.

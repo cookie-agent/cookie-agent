@@ -337,6 +337,13 @@
         }
       ],
       "description": "The daemon's status when it answered (client protocol 1.65.0), sent\nto clients of that version or later. A daemon that is still starting\nanswers with phase `starting` and keeps the connection; the\n`daemon.status` notification says when it is ready. Absent from older\ndaemons, which answer only once ready."
+    },
+    "store_id": {
+      "description": "A random id the daemon makes once and keeps in its data root (client\nprotocol 4.8.0), the same across restarts and different for a data\nroot started afresh. A client that keeps a copy of the daemon's data\nkeys it by the daemon's address and this id, and drops it when a\nconnection answers with another. Absent from older daemons and from\nguests.",
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "required": [

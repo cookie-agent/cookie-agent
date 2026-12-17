@@ -273,6 +273,7 @@ mod tests {
             default_permission_mode: None,
             guest: None,
             server_time: None,
+            store_id: None,
         }
     }
 

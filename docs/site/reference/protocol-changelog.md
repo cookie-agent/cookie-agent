@@ -5,6 +5,18 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md)).
 
+## 4.8.0
+
+- `ServerHello` adds `store_id`, a random id the daemon keeps in its data
+  root: stable across restarts, new for a data root started afresh. Clients
+  that keep a copy of the daemon's data key it by the daemon's address and
+  this id. Absent from older daemons and from guests.
+- `event.subscribe` with a `cursor` and `max_bytes` and no `from` reads on
+  from the cursor when the events after it fit `max_bytes`, and otherwise
+  answers as `from: "tail"` does, with its `window` and live tail (resume or
+  tail, [events](events.md#newest-first)). `max_bytes` with a `cursor` takes
+  no `limit`. A `stale_cursor` still answers `stale_cursor`.
+
 ## 4.7.0
 
 - `ContextCheckpointCommit` adds `memory_in_summary`, written only when

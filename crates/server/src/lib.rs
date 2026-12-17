@@ -7,11 +7,13 @@ mod push;
 mod rpc;
 mod runtimes;
 mod service;
+mod store_id;
 mod token;
 
 pub use service::{
     DaemonListener, RunningServer, Server, ServerError, TlsConfig, load_tls, page_url,
 };
+pub use store_id::load_or_create as load_or_create_store_id;
 pub use token::{READY_LINE_PREFIX, TokenError, generate_token, ready_line};
 
 #[cfg(test)]

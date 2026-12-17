@@ -91,6 +91,9 @@ pub(crate) struct Shared {
     /// The base of the daemon's share links, `[public] url` or `[server]
     /// page_url`, which handshakes report while the daemon starts.
     pub(crate) share_url: std::sync::RwLock<Option<String>>,
+    /// The id the daemon keeps in its data root, which handshakes report
+    /// while the daemon starts (`ServerHello::store_id`).
+    pub(crate) store_id: std::sync::OnceLock<String>,
 }
 
 impl Shared {
@@ -158,6 +161,7 @@ impl DaemonListener {
                 token: std::sync::OnceLock::new(),
                 runtime_token: std::sync::OnceLock::new(),
                 share_url: std::sync::RwLock::new(None),
+                store_id: std::sync::OnceLock::new(),
             }),
         }
     }
@@ -191,6 +195,14 @@ impl DaemonListener {
             .share_url
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = share_url;
+        self
+    }
+
+    /// Reports `store_id`, the id kept in the daemon's data root, in every
+    /// handshake, including those of clients that connect while it starts.
+    #[must_use]
+    pub fn with_store_id(self, store_id: String) -> Self {
+        let _ = self.shared.store_id.set(store_id);
         self
     }
 

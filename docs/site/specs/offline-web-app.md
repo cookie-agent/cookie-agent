@@ -381,3 +381,34 @@ waiting). Recommended as written.
   pointing here for what changed.
 - The client protocol reference for `web_build`, `store_id`, and resume or
   tail.
+
+## 10. Implementation notes (phase 2, daemon and protocol)
+
+Landed as client protocol 4.8.0 (`ServerHello.store_id`, resume or tail).
+What the spec left open, and where it was settled:
+
+- **`store_id`** is 32 hex digits in `<data_root>/store_id`, made once
+  (linked into place, so two starting daemons agree) and set on the
+  listener before the daemon takes connections, so a hello sent while the
+  daemon starts carries it too. **Guests get none**: their page caches
+  nothing, and the id is the daemon's. A daemon whose data root cannot hold
+  the file logs it and sends none; a page then keeps nothing it cannot
+  check.
+- **Resume or tail** needs `cursor` and `max_bytes` and no `from`. It also
+  refuses a `limit` (`validate`), since paging and a budget ask two
+  things. The daemon checks the fit by reading the log after the cursor and
+  summing each event's size in the request's view, as the tail window
+  measures it, stopping at the first event over the budget; it loads no
+  tree and registers no tail for that check. A log that grows between the
+  check and the answer can make a "fits" answer a little over the budget;
+  it is still only events after the cursor.
+- **Client library**: `Client::subscribe_events_resuming(session, cursor,
+  cursor_timestamp, max_bytes)`. It asks the new form only of a daemon from
+  `RESUME_OR_TAIL_SINCE` (4.8.0), for a client reading with
+  `HistoryReading::Newest` and a nonzero cursor; otherwise it is
+  `subscribe_events_at`. An answer that is a tail is delivered as a rebuild
+  (`ClientDelivery::ReplayStart { rebuild: true, history: Some(window) }`)
+  in the next generation of the subscription, which `client_state` folds as
+  it folds any tail answer; one that is not continues the held session
+  (`rebuild: false`). A recovery replay after a dropped connection still
+  pages from the cursor as before.

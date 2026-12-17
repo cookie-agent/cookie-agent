@@ -186,6 +186,17 @@ pub(super) async fn run_daemon(
             .clone()
             .or_else(|| configuration.runtime.server.page_url.clone()),
     );
+    // A daemon whose data root cannot hold the id says none: a client then
+    // keeps nothing it could not check.
+    let listener = match super::data_dir()
+        .and_then(|root| cookie_agent_server::load_or_create_store_id(&root).map_err(Into::into))
+    {
+        Ok(store_id) => listener.with_store_id(store_id),
+        Err(error) => {
+            eprintln!("the daemon's store id is unavailable: {error:#}");
+            listener
+        }
+    };
     let public_listen = configuration.runtime.public.listen;
     let mut signals =
         cookie_agent_protocol::StopSignals::new().context("listen for stop signals")?;

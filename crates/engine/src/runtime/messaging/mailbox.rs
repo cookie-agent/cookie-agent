@@ -296,6 +296,23 @@ impl Engine {
             .snapshot_events(session, cursor, cursor_timestamp, limit)?)
     }
 
+    /// Whether `session`'s events after `cursor` fit in `budget` bytes of
+    /// `view`: the check of `event.subscribe`'s resume or tail. It loads no
+    /// tree and registers no tail.
+    pub fn resume_fit(
+        &self,
+        session: SessionId,
+        cursor: Option<u64>,
+        cursor_timestamp: Option<jiff::Timestamp>,
+        view: cookie_agent_protocol::EventsView,
+        budget: usize,
+    ) -> Result<crate::session::ResumeFit, EngineError> {
+        let store = Arc::clone(&self.inner.store);
+        Ok(off_worker(|| {
+            store.resume_fit(session, cursor, cursor_timestamp, view, budget)
+        })?)
+    }
+
     /// The newest-first answer to `event.subscribe` with `from: "tail"`:
     /// the newest events within `budget` bytes in `view`, the history
     /// window before them, and the live tail, registered where they end.

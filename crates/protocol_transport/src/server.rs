@@ -205,6 +205,7 @@ impl ServerContext {
             default_permission_mode: about.default_permission_mode,
             guest: None,
             server_time: Some(jiff::Timestamp::now()),
+            store_id: about.store_id.clone(),
         };
         match &self.guard {
             Some(guard) => guard.hello(answer),
@@ -492,6 +493,12 @@ pub trait ServerProtocol: Send + Sync + 'static {
         None
     }
 
+    /// The id the daemon keeps in its data root (client protocol 4.8.0);
+    /// `None` when it has none to say.
+    fn store_id(&self) -> Option<String> {
+        None
+    }
+
     /// What the handshake says about the daemon.
     fn about(&self) -> About {
         About {
@@ -500,6 +507,7 @@ pub trait ServerProtocol: Send + Sync + 'static {
             page_ticket: self.page_ticket(),
             share_url: self.share_url(),
             default_permission_mode: self.default_permission_mode(),
+            store_id: self.store_id(),
         }
     }
 
@@ -1696,6 +1704,8 @@ pub struct About {
     pub share_url: Option<String>,
     /// The mode a new session tree starts in, when the daemon says.
     pub default_permission_mode: Option<cookie_agent_protocol::PermissionMode>,
+    /// The id the daemon keeps in its data root ([`ServerHello::store_id`]).
+    pub store_id: Option<String>,
 }
 
 /// [`serve`] for a daemon that may still be starting. Until its server is

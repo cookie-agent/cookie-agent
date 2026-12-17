@@ -36,6 +36,7 @@ impl Starting {
                     engine_version: "0.4.0".into(),
                     page_url: Some("https://cookie.example/".into()),
                     page_ticket: None,
+                    store_id: None,
                     share_url: None,
                     default_permission_mode: None,
                 },

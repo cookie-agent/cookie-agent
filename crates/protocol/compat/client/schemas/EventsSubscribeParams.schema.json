@@ -54,7 +54,7 @@
           "type": "null"
         }
       ],
-      "description": "`tail` (client protocol 1.59.0): answer with the newest events within\n`max_bytes`, a [`HistoryWindow`], and the live tail, instead of\npaging forward from `cursor`. It takes no `cursor`,\n`cursor_timestamp`, or `limit`."
+      "description": "`tail` (client protocol 1.59.0): answer with the newest events within\n`max_bytes`, a [`HistoryWindow`], and the live tail, instead of\npaging forward from `cursor`. It takes no `cursor`,\n`cursor_timestamp`, or `limit`. To read on from a cursor or else get\nthe tail, send `cursor` and `max_bytes` without `from`."
     },
     "limit": {
       "description": "Most events to return. The server may end a page sooner to bound its\nsize, but a page always holds at least one event while any remain.\nWhen more remain after them, the result sets `has_more` and registers\nno live tail; the client asks again from the last returned sequence.\nOnly the final page subscribes.",
@@ -66,7 +66,7 @@
       ]
     },
     "max_bytes": {
-      "description": "The byte budget of a `tail` answer's events, measured before\ncompression: [`HISTORY_WINDOW_DEFAULT_BYTES`] when absent, at most\n[`HISTORY_WINDOW_MAX_BYTES`].",
+      "description": "The byte budget of a `tail` answer's events, measured before\ncompression: [`HISTORY_WINDOW_DEFAULT_BYTES`] when absent, at most\n[`HISTORY_WINDOW_MAX_BYTES`].\n\nWith `cursor` and no `from` (client protocol 4.8.0), the request\nreads on from the cursor or else gives the tail: the events after\n`cursor` when they fit this budget, as they do without it, and\notherwise the same answer as `from: \"tail\"`, with its `window` and\nlive tail. A `cursor` that no longer matches `cursor_timestamp` still\nanswers `stale_cursor`. It takes no `limit`.",
       "format": "uint32",
       "minimum": 1,
       "type": [

@@ -220,6 +220,7 @@ impl ConnectionGuard for GuestGuard {
         hello.machine = None;
         hello.page_url = None;
         hello.page_ticket = None;
+        hello.store_id = None;
         hello.share_url = None;
         hello.default_permission_mode = None;
         hello.guest = Some(GuestHello {
@@ -465,6 +466,7 @@ pub(super) async fn guest_upgrade(
                         page_ticket: None,
                         share_url: None,
                         default_permission_mode: None,
+                        store_id: None,
                     },
                     guard: Some(guard),
                 },

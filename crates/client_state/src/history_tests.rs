@@ -34,10 +34,18 @@ fn open(store: &mut StateStore, events: &[Arc<StoredEvent>], window: Window) -> 
 }
 
 fn window_deliveries(session_id: SessionId, window: Window) -> Vec<ClientDelivery> {
+    window_deliveries_in(session_id, 0, window)
+}
+
+fn window_deliveries_in(
+    session_id: SessionId,
+    generation: u64,
+    window: Window,
+) -> Vec<ClientDelivery> {
     let final_seq = window.events.last().unwrap().seq;
     let mut deliveries = vec![ClientDelivery::ReplayStart {
         session_id,
-        generation: 0,
+        generation,
         final_seq,
         rebuild: true,
         history: Some(Box::new(ReplayHistory {
@@ -59,11 +67,38 @@ fn window_deliveries(session_id: SessionId, window: Window) -> Vec<ClientDeliver
             .iter()
             .map(|event| ClientDelivery::ReplayEvent {
                 session_id,
-                generation: 0,
+                generation,
                 final_seq,
                 event: Box::new((**event).clone()),
             }),
     );
+    deliveries.push(ClientDelivery::ReplayEnd {
+        session_id,
+        generation,
+        final_seq,
+    });
+    deliveries
+}
+
+/// What the client folds of an answer that continues a held session: the
+/// events after its cursor, in the display view, as a resume the daemon
+/// answered with events is delivered (not a rebuild, no window).
+fn catch_up_deliveries(session_id: SessionId, after: &[Arc<StoredEvent>]) -> Vec<ClientDelivery> {
+    let (events, cut) = display_view::display_events(after, true);
+    let final_seq = events.last().unwrap().seq;
+    let mut deliveries = vec![ClientDelivery::ReplayStart {
+        session_id,
+        generation: 0,
+        final_seq,
+        rebuild: false,
+        history: Some(Box::new(ReplayHistory { window: None, cut })),
+    }];
+    deliveries.extend(events.iter().map(|event| ClientDelivery::ReplayEvent {
+        session_id,
+        generation: 0,
+        final_seq,
+        event: Box::new((**event).clone()),
+    }));
     deliveries.push(ClientDelivery::ReplayEnd {
         session_id,
         generation: 0,
@@ -630,6 +665,55 @@ fn live_events_after_a_window_survive_a_fold() {
     assert_eq!(
         store.sessions[&session_id].last_seq,
         events.last().unwrap().seq
+    );
+}
+
+/// A session folded from a tail answer, then read on from its cursor, ends
+/// as one read whole from a fresh tail does: when the events after the cursor
+/// fit the budget the answer continues it, and when they do not the answer is
+/// a tail, which replaces it.
+#[test]
+fn a_session_read_on_from_its_cursor_ends_as_one_read_whole_from_a_tail() {
+    let events = log(CODING);
+    let split = events.len() - 10;
+    let budget = 1 << 20;
+    let whole = display_view::tail_window(&events, EventsView::Display, budget);
+    let mut fresh = StateStore::default();
+    let session_id = open(&mut fresh, &events, whole);
+    let expected = &fresh.sessions[&session_id];
+
+    // The events after the cursor fit: the held view continues.
+    let mut resumed = StateStore::default();
+    let kept = display_view::tail_window(&events[..split], EventsView::Display, budget);
+    open(&mut resumed, &events, kept);
+    for delivery in catch_up_deliveries(session_id, &events[split..]) {
+        assert_eq!(resumed.apply_delivery(delivery), DeliveryOutcome::Applied);
+    }
+    let state = &resumed.sessions[&session_id];
+    assert_eq!(rows(state), rows(expected));
+    assert_eq!(settings(state), settings(expected));
+    assert_eq!(state.last_seq, expected.last_seq);
+
+    // They do not: the answer is a tail, a rebuild of the next generation.
+    let small = 16 * 1024;
+    let mut replaced = StateStore::default();
+    let kept = display_view::tail_window(&events[..split], EventsView::Display, small);
+    open(&mut replaced, &events, kept);
+    let tail = display_view::tail_window(&events, EventsView::Display, small);
+    let mut direct = StateStore::default();
+    open(&mut direct, &events, tail.clone());
+    for delivery in window_deliveries_in(session_id, 1, tail) {
+        assert_eq!(replaced.apply_delivery(delivery), DeliveryOutcome::Applied);
+    }
+    let state = &replaced.sessions[&session_id];
+    let expected = &direct.sessions[&session_id];
+    assert_eq!(rows(state), rows(expected));
+    assert_eq!(settings(state), settings(expected));
+    assert_eq!(state.last_seq, expected.last_seq);
+    assert_eq!(
+        replaced.next_history(session_id),
+        direct.next_history(session_id),
+        "older history is read from where the new window starts"
     );
 }
 

@@ -1401,6 +1401,14 @@ fn view_size(event: &Arc<StoredEvent>, view: EventsView) -> usize {
     }
 }
 
+/// What `event` counts for in a byte budget in `view`: the size a tail
+/// window measures it by, so a read that asks "does everything after a
+/// cursor fit" agrees with the window it would otherwise answer.
+#[must_use]
+pub fn budget_size(event: &Arc<StoredEvent>, view: EventsView) -> usize {
+    view_size(event, view)
+}
+
 /// The size of each event as the display view sends it, measured when a
 /// window first needs it.
 struct Sizes<'a> {
