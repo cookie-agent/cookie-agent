@@ -44,6 +44,7 @@ pub mod modes;
 mod morph;
 mod near_view;
 pub mod oauth;
+pub mod offline_store;
 pub mod panics;
 pub mod places;
 pub mod push;

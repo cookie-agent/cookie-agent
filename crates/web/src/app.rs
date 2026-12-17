@@ -90,8 +90,13 @@ pub(crate) struct Connection {
     generation: StoredValue<u64>,
     /// What the page shows of the daemon; it outlives a redial.
     workspace: Workspace,
-    /// The workspace has had a connection, so a redial keeps it on screen.
+    /// The workspace is on screen: it has had a connection, so a redial
+    /// keeps it, or it was shown from what the browser kept.
     attached: RwSignal<bool>,
+    /// A connection answered since the page last had no workspace: one that
+    /// is refused before then ends on the connect screen, and after it a
+    /// redial keeps trying.
+    connected_once: StoredValue<bool>,
     /// The session a notification asked to open, until a connection that
     /// answered opens it: one that dies unnoticed leaves it for the redial.
     pending_session: StoredValue<Option<String>>,
@@ -203,6 +208,7 @@ impl Connection {
             generation: StoredValue::new(0),
             workspace: Workspace::new(),
             attached: RwSignal::new(false),
+            connected_once: StoredValue::new(false),
             pending_session: StoredValue::new(pending_session),
             pending_asset: StoredValue::new(pending_asset),
             daemon: RwSignal::new(None),
@@ -280,7 +286,33 @@ impl Connection {
         let generation = self.next_generation();
         self.phase.set(Phase::Connecting);
         self.daemon.set(None);
+        let show_cache = !self.attached.get_untracked();
+        if show_cache {
+            self.connected_once.set_value(false);
+        }
         spawn_local(async move {
+            // The browser keeps the session list and the recent sessions of
+            // a daemon it connected to: a launch shows them while it
+            // connects, and goes on showing them if the daemon does not
+            // answer (spec 4.4).
+            let mut from_cache = false;
+            if !self.is_guest {
+                self.workspace.enable_cache(&url);
+                let pending = self.pending_session.get_value();
+                from_cache = self
+                    .workspace
+                    .read_cache(&url, pending.as_deref(), show_cache)
+                    .await;
+                if !self.is_current(generation) {
+                    return;
+                }
+                if from_cache {
+                    self.attached.set(true);
+                    self.phase.set(Phase::Reconnecting {
+                        reason: "connecting to the daemon".into(),
+                    });
+                }
+            }
             let opened = self.open_ready(generation, &url, &token).await;
             if !self.is_current(generation) {
                 return;
@@ -298,7 +330,12 @@ impl Connection {
                 Err(error) if waits_for_daemon(&error) => {
                     self.reconnect(generation, crate::errors::describe(&error), false);
                 }
-                Err(error) => self.phase.set(failure(&error)),
+                Err(error) => {
+                    if from_cache {
+                        self.attached.set(false);
+                    }
+                    self.phase.set(failure(&error));
+                }
             }
         });
     }
@@ -391,6 +428,11 @@ impl Connection {
             spawn_local(browser::update_and_reload());
         }
         self.workspace.guest.set(hello.guest.clone());
+        if hello.guest.is_none() {
+            // Whose sessions the browser kept under this address.
+            self.workspace.cache_hello(hello.store_id.as_deref());
+        }
+        self.connected_once.set_value(true);
         if let Some(ticket) = hello.page_ticket.as_deref().filter(|_| serves_page) {
             crate::browser::set_page_ticket(ticket);
         }
@@ -562,7 +604,8 @@ impl Connection {
                         // A first connection that is refused (a token or
                         // protocol the daemon will not take) ends there:
                         // waiting would not change it.
-                        if !self.attached.get_untracked() && !waits_for_daemon(&error) {
+                        if !self.connected_once.get_value() && !waits_for_daemon(&error) {
+                            self.attached.set(false);
                             self.phase.set(failure(&error));
                             return;
                         }
@@ -668,6 +711,8 @@ impl Connection {
             }
         });
         browser::forget(&token_key(self.url.get_untracked().trim()));
+        // Its sessions kept in the browser go with its token.
+        self.workspace.forget_cache(self.url.get_untracked().trim());
         self.token.set(String::new());
         self.attached.set(false);
         self.phase.set(Phase::Idle);
@@ -739,6 +784,7 @@ pub fn App() -> impl IntoView {
     if let Some(callback) = callback {
         spawn_local(land(callback, workspace, landing));
     }
+    workspace.install_offline_cache();
     browser::on_visible(move |hidden_ms| connection.shown(hidden_ms));
     browser::on_resumed(move || connection.check());
     // Push notifications: a click opens its session, and the daemon hears

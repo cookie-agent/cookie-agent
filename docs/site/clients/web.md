@@ -46,7 +46,8 @@ address bar.
   from the daemon's `config.toml`.
 - **Connecting.** With both a URL and a token, the page connects without a
   click.
-- **Forget this daemon** deletes the stored token and stops the daemon's
+- **Forget this daemon** deletes the stored token, the sessions the browser
+  [kept](#sessions-kept-on-the-device) of it, and stops the daemon's
   [notifications](#notifications) in this browser. Once connected, the
   same button is in the connection panel and in Settings › This browser,
   behind a confirmation.
@@ -1127,9 +1128,11 @@ The page works from 360 px wide, in portrait and landscape.
 The page installs to a phone's home screen, or as a desktop app, and then
 opens in its own window without the browser's address bar. It keeps its own
 files on the device, so it opens without a network, or while the daemon does
-not answer, and connects by itself once the daemon is back. Sessions still
-come from the daemon, so with no connection there is nothing to read yet:
-the page says it is waiting for the daemon, with **Retry now** and
+not answer, and connects by itself once the daemon is back. It also keeps
+[recent sessions](#sessions-kept-on-the-device), so the session list and the
+session you had open show at once, to read, while the page reconnects. A
+page that has none of them yet (the first launch of a daemon, or after
+**Forget**) says it is waiting for the daemon, with **Retry now** and
 **Change** (to enter another URL or token).
 
 With a network, the page always matches the daemon's own build: a page
@@ -1169,9 +1172,38 @@ Where the browser can install the page, the page offers it:
 
 The app opens at the page's own address and connects with the token the
 browser stored. Uninstall it as you would any web app. The browser keeps
-the token, the page's settings, and the page's files in site storage
-afterwards: **Forget this daemon** deletes the token, and clearing the
-site's data removes the rest.
+the token, the page's settings, the sessions it kept, and the page's files
+in site storage afterwards: **Forget this daemon** deletes the token and
+the kept sessions, and clearing the site's data removes the rest.
+
+### Sessions kept on the device
+
+The page keeps, for each daemon it connects to, the session list and the
+newest part of the sessions of the 8 trees (a session and its subagents) you
+viewed most recently, in the browser's IndexedDB. A launch shows them while
+it connects: with a phone's page closed in the background, or with the
+daemon not answering, the list and the session you had open (or the one a
+notification opened) are there to read, with the same "Reconnecting" pill as
+a dropped connection. Nothing can be sent until the connection is back. A
+session you open that has no kept copy loads as usual, or waits for the
+connection.
+
+Once connected, a kept session reads only what came after its copy; if
+that is more than a window of events, it reads its newest window again. Older
+history you scrolled back to, whole tool results, files, and the reply that
+was streaming when the page closed are not kept. A session whose kept copy
+passes 2 MiB, or a daemon whose copies pass 32 MiB, loses the copy (the least
+recently viewed trees first), and a session that is deleted or archived
+loses it at once.
+
+**What is kept is not encrypted.** It is stored as the daemon sent it, in the
+page's site storage, beside the token: anyone who can open the unlocked
+device's browser data can read those sessions, including the commands they
+ran and the file contents they read. **Forget this daemon** deletes it, as
+does clearing the site's data. A browser that cannot keep it (some private
+windows) keeps nothing. A conversation share's guest page keeps nothing.
+If another daemon starts answering at the same address, the page deletes what
+it kept of the old one before showing any of it.
 
 ## Notifications
 

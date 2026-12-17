@@ -6661,11 +6661,17 @@ def kept_page(browser):
     )
 
 
+def without_cache(browser, base):
+    """Deletes what the page kept of its sessions in the browser, so the
+    next launch has nothing to show before the daemon answers."""
+    browser.cdp("Storage.clearDataForOrigin", {"origin": base.rstrip("/"), "storageTypes": "indexeddb"})
+
+
 def offline_launch():
-    """The app opens with its daemon not answering: a reload opens the page
-    from the service worker's files, which says it is waiting for the
-    daemon instead of ending on an error, and it connects by itself once
-    the daemon answers."""
+    """The app opens with its daemon not answering and nothing of its
+    sessions kept: a reload opens the page from the service worker's files,
+    which says it is waiting for the daemon instead of ending on an error,
+    and it connects by itself once the daemon answers."""
     with open(os.path.join(HOME, "daemon.pid")) as file:
         daemon = int(file.read())
     browser = Browser()
@@ -6674,6 +6680,7 @@ def offline_launch():
         browser.wait("the connection", lambda: browser.text("#connected") != "")
         kept_page(browser)
         base = LINK.split("#")[0]
+        without_cache(browser, base)
         os.kill(daemon, signal.SIGSTOP)
         try:
             # Network first within a second, then the kept page; its files
@@ -6698,6 +6705,7 @@ def offline_launch():
         assert count(browser, "#waiting-for-daemon") == 0
         print("with the daemon not answering the page opens from its files, waits, and connects once it answers")
         # Change leaves the wait for the form.
+        without_cache(browser, base)
         os.kill(daemon, signal.SIGSTOP)
         try:
             browser.go(base)
@@ -6709,6 +6717,227 @@ def offline_launch():
         print("Change leaves the wait for the connect form")
     finally:
         browser.close()
+
+
+# What the page keeps in its IndexedDB: the daemon records and the session
+# copies and index entries, parsed, and the names of the stores.
+IDB_DUMP = """
+const done = arguments[arguments.length - 1];
+const opened = indexedDB.open('cookie-cache');
+opened.onerror = () => done(null);
+opened.onsuccess = () => {
+  const db = opened.result;
+  const names = [...db.objectStoreNames];
+  const all = (name) => new Promise((resolve) => {
+    if (!names.includes(name)) return resolve([]);
+    const store = db.transaction(name).objectStore(name);
+    const values = store.getAll(), keys = store.getAllKeys();
+    let pending = 2;
+    const finish = () => { if (--pending === 0) resolve(keys.result.map((k, i) => [k, values.result[i]])); };
+    values.onsuccess = finish;
+    keys.onsuccess = finish;
+  });
+  Promise.all([all('daemons'), all('sessions'), all('index'), all('inbox')]).then(([daemons, sessions, index, inbox]) => {
+    db.close();
+    done({
+      stores: names,
+      daemons: daemons.map(([key, v]) => ({key, store_id: v.store_id, last_open: v.last_open, list: v.list && JSON.parse(v.list)})),
+      sessions: sessions.map(([key, v]) => ({key, json: v.copy, copy: JSON.parse(v.copy)})),
+      index: index.map(([key, v]) => v),
+      inbox: inbox.length,
+    });
+  });
+};
+"""
+
+# Records what the page's sockets send and receive of `event.subscribe`.
+WIRE = """
+(() => {
+  const Native = window.WebSocket;
+  window.__wire = {subscribes: [], replies: []};
+  window.WebSocket = new Proxy(Native, {construct(target, args) {
+    const socket = new target(...args);
+    const send = socket.send.bind(socket);
+    socket.send = (data) => {
+      try { const m = JSON.parse(data); if (m.method === 'event.subscribe') window.__wire.subscribes.push(m.params); } catch (e) {}
+      return send(data);
+    };
+    socket.addEventListener('message', (event) => {
+      try {
+        const m = JSON.parse(event.data);
+        if (m.result && Array.isArray(m.result.events)) window.__wire.replies.push({events: m.result.events.length, window: !!m.result.window});
+      } catch (e) {}
+    });
+    return socket;
+  }});
+})();
+"""
+
+# Stores `arguments[0]` as the id the daemon record was kept under, as if
+# another daemon had written the copies.
+IDB_OTHER_DAEMON = """
+const done = arguments[arguments.length - 1];
+const opened = indexedDB.open('cookie-cache');
+opened.onsuccess = () => {
+  const db = opened.result;
+  const tx = db.transaction('daemons', 'readwrite');
+  const store = tx.objectStore('daemons');
+  store.getAllKeys().onsuccess = (e) => {
+    for (const key of e.target.result) {
+      store.get(key).onsuccess = (g) => { const v = g.target.result; v.store_id = arguments[0]; store.put(v, key); };
+    }
+  };
+  tx.oncomplete = () => { db.close(); done(true); };
+};
+"""
+
+
+def idb(browser):
+    return browser.script_async(IDB_DUMP)
+
+
+def offline_cache():
+    """The page keeps the session list and recent sessions in the browser. A
+    reload with the daemon not answering shows the list and the last open
+    session under the reconnecting pill; once the daemon answers, the
+    session reads only the events after its copy. Forget deletes it all, and
+    a daemon with another id than the copy's drops the copy."""
+    with open(os.path.join(HOME, "daemon.pid")) as file:
+        daemon = int(file.read())
+    base = LINK.split("#")[0]
+    visibility = (
+        "Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => arguments[0]});"
+        "document.dispatchEvent(new Event('visibilitychange'))"
+    )
+    browser = Browser()
+    other = None
+    try:
+        browser.go(LINK)
+        browser.wait("the connection", lambda: browser.text("#connected") != "")
+        new_session(browser)
+        send(browser, "cached one")
+        idle(browser, text="cached one")
+        send(browser, "cached two")
+        idle(browser, text="cached two")
+        session = open_session_id(browser)
+        # Hiding the page writes what is waiting at once.
+        browser.script(visibility, "hidden")
+
+        def kept():
+            dump = idb(browser)
+            if not dump or not dump["sessions"] or not dump["daemons"]:
+                return None
+            copy = dump["sessions"][0]
+            return dump if copy["json"].count('"type":"run_finished"') >= 2 else None
+
+        for _ in range(60):
+            if kept() is not None:
+                break
+            time.sleep(0.5)
+        else:
+            dump = idb(browser)
+            print("the browser's cache:", json.dumps(dump)[:3000] if dump else dump, file=sys.stderr)
+            raise AssertionError("no copy was kept")
+        browser.script(visibility, "visible")
+        dump = kept()
+        record = dump["daemons"][0]
+        assert sorted(dump["stores"]) == ["daemons", "inbox", "index", "sessions"], dump["stores"]
+        assert dump["inbox"] == 0
+        assert record["last_open"] == session and record["store_id"], record
+        assert any(row["session_id"] == session for row in record["list"]["sessions"]), "the list lacks the session"
+        assert [entry["session"] for entry in dump["index"]] == [session], dump["index"]
+        cached_events = len(dump["sessions"][0]["copy"]["events"])
+        cached_seq = dump["sessions"][0]["copy"]["last_seq"]
+        store_id = record["store_id"]
+        print("a session's copy and the list were kept in the browser, unencrypted, under the daemon's id")
+
+        # Another page adds to the session while this one is away.
+        browser.go("about:blank")
+        other = Browser()
+        other.go(LINK)
+        other.wait("the other page's connection", lambda: other.text("#connected") != "")
+        click_row(other, 'aside [data-session="%s"]' % session)
+        other.wait("the session on the other page", lambda: open_session_id(other) == session)
+        send(other, "while away")
+        idle(other, text="while away")
+        other.close()
+        other = None
+
+        # The daemon does not answer: the page opens with the list and the
+        # last session from the browser, under the reconnecting pill.
+        browser.cdp("Page.addScriptToEvaluateOnNewDocument", {"source": WIRE})
+        os.kill(daemon, signal.SIGSTOP)
+        try:
+            browser.go(base)
+            browser.wait("the pill", lambda: count(browser, "#reconnecting") == 1, timeout=60)
+            browser.wait("the kept session", lambda: "cached two" in browser.text("#transcript"), timeout=30)
+            assert "while away" not in browser.text("#transcript")
+            assert count(browser, "#waiting-for-daemon") == 0 and count(browser, "#connected") == 0
+            assert count(browser, "aside [data-session-row]") >= 1
+            assert count(browser, 'aside [data-session="%s"]' % session) == 1
+            assert open_session_id(browser) == session
+            assert count(browser, "#transcript [data-skeleton]") == 0
+            for scheme in ("dark", "light"):
+                browser.cdp("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": scheme}]})
+                time.sleep(0.5)
+                browser.shot("offline-cache-" + scheme)
+            browser.check()
+        finally:
+            os.kill(daemon, signal.SIGCONT)
+        print("with the daemon not answering the page shows the kept list and session under the reconnecting pill")
+
+        browser.script("const retry = document.querySelector('#retry-now'); if (retry) retry.click()")
+        browser.wait("the connection", lambda: browser.text("#connected") != "" and count(browser, "#reconnecting") == 0, timeout=90)
+        browser.wait("what came while away", lambda: "while away" in browser.text("#transcript"), timeout=30)
+        wire = browser.script("return window.__wire")
+        mine = [params for params in wire["subscribes"] if params.get("session") == session or params.get("session_id") == session]
+        assert mine, wire
+        assert mine[0].get("cursor") == cached_seq and mine[0].get("max_bytes"), mine[0]
+        received = [reply["events"] for reply in wire["replies"] if not reply["window"] and reply["events"]]
+        assert received and max(received) < cached_events, (received, cached_events)
+        assert not any(reply["window"] for reply in wire["replies"][:1]), wire["replies"]
+        print("back online, the session read only the %d event(s) after its copy, not its %d" % (max(received), cached_events))
+
+        # Forget deletes the copies with the token.
+        open_section(browser, "settings", "browser")
+        browser.click("#page [data-forget]")
+        browser.click("#page [data-forget-confirm]")
+        browser.wait("the empty database", lambda: (lambda dump: dump is not None and not dump["daemons"] and not dump["sessions"] and not dump["index"])(idb(browser)))
+        print("Forget deleted everything kept of the daemon")
+
+        # Another daemon at the address: its id differs from the copy's.
+        browser.go("about:blank")
+        browser.go(LINK)
+        browser.wait("the connection again", lambda: browser.text("#connected") != "")
+        click_row(browser, 'aside [data-session="%s"]' % session)
+        browser.wait("the copy again", lambda: (lambda dump: dump is not None and len(dump["sessions"]) == 1)(idb(browser)))
+        browser.script(visibility, "hidden")
+        browser.script_async(IDB_OTHER_DAEMON, "another-daemon")
+        browser.script(visibility, "visible")
+        browser.script("sessionStorage.setItem('loads', '0')")
+        browser.cdp(
+            "Page.addScriptToEvaluateOnNewDocument",
+            {"source": "sessionStorage.setItem('loads', String(Number(sessionStorage.getItem('loads') || 0) + 1))"},
+        )
+        browser.go(base)
+        # The copy is dropped before anything of it stays: the page reloads
+        # onto a connection with nothing kept, and the daemon's id is kept.
+        browser.wait(
+            "the copy dropped",
+            lambda: (lambda dump: dump is not None and not dump["sessions"] and dump["daemons"] and dump["daemons"][0]["store_id"] == store_id)(idb(browser)),
+            timeout=60,
+        )
+        browser.wait("the connection after the drop", lambda: browser.text("#connected") != "" and count(browser, "#reconnecting") == 0, timeout=60)
+        time.sleep(2)
+        loads = browser.script("return sessionStorage.getItem('loads')")
+        assert loads == "2", "the page loaded %s times: once for the launch and once after the drop" % loads
+        print("a copy written by another daemon is dropped and the page reloads without it")
+        browser.check()
+    finally:
+        if other is not None:
+            other.close()
+        browser.close()
+
 
 
 # Makes this page believe it is another build than its daemon's, and counts
@@ -9918,6 +10147,7 @@ SCENARIOS = [
     ("reconnects", reconnects, "chat", []),
     # They pause the daemon.
     ("offline_launch", offline_launch, "chat", []),
+    ("offline_cache", offline_cache, "chat", []),
     ("stale_build", stale_build, "chat", []),
     ("foreign_session", foreign_session, "chat", []),
     ("desktop_layout", desktop_layout, "chat", ["basics"]),

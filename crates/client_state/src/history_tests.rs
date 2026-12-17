@@ -1252,3 +1252,177 @@ fn a_prompt_composed_inside_a_run_is_the_one_its_row_shows() {
         "the rest of the run's agent stays"
     );
 }
+
+/// What a recorder keeps of a tail answer and what arrives after it, folded
+/// into a new store as a tail answer, ends as the store that watched it all
+/// happen does: a replay after the window, then live events.
+#[test]
+fn a_session_folded_from_its_kept_copy_ends_as_the_store_that_saw_it_arrive() {
+    use crate::offline_cache::{CachedSession, Change, Recorder};
+
+    let events = log(CODING);
+    let split = events.len() - 10;
+    let middle = split + 4;
+    let budget = 1 << 20;
+    let kept = display_view::tail_window(&events[..split], EventsView::Display, budget);
+    let session_id = events[0].session_id;
+    let live = |event: &Arc<StoredEvent>| ClientDelivery::Live {
+        message: Box::new(cookie_agent_protocol::EventSubscriptionMessage::Event {
+            event: Arc::clone(event),
+        }),
+        generation: 0,
+    };
+    let mut deliveries = window_deliveries(session_id, kept);
+    deliveries.extend(catch_up_deliveries(session_id, &events[split..middle]));
+    deliveries.extend(events[middle..].iter().map(live));
+
+    let mut watching = StateStore::default();
+    let mut recorder = Recorder::default();
+    for delivery in deliveries {
+        recorder.observe(&delivery);
+        assert_eq!(watching.apply_delivery(delivery), DeliveryOutcome::Applied);
+    }
+    let changes = recorder.take_changes();
+    let [Change::Write { json, last_seq, .. }] = changes.as_slice() else {
+        panic!("one copy to write: {changes:?}");
+    };
+    assert_eq!(*last_seq, events.last().unwrap().seq);
+
+    // The copy comes back from the device as it was written.
+    let copy = CachedSession::from_json(json).expect("a copy");
+    let mut resumed = StateStore::default();
+    for delivery in copy.deliveries(session_id) {
+        assert_eq!(resumed.apply_delivery(delivery), DeliveryOutcome::Applied);
+    }
+    let (state, expected) = (
+        &resumed.sessions[&session_id],
+        &watching.sessions[&session_id],
+    );
+    assert_eq!(rows(state), rows(expected));
+    assert_eq!(settings(state), settings(expected));
+    assert_eq!(
+        (state.last_seq, state.last_event_at),
+        (expected.last_seq, expected.last_event_at)
+    );
+    assert_eq!(
+        resumed.next_history(session_id),
+        watching.next_history(session_id)
+    );
+}
+
+/// A tail answer replaces the copy; a revert, a whole replay, and a copy over
+/// the limit drop it; a session the recorder was not given writes nothing.
+#[test]
+fn a_tail_replaces_a_copy_and_reverts_and_big_copies_drop_it() {
+    use crate::offline_cache::{Change, Recorder, SESSION_LIMIT_BYTES};
+
+    let events = log(CODING);
+    let session_id = events[0].session_id;
+    let window = |upto: usize| {
+        window_deliveries(
+            session_id,
+            display_view::tail_window(&events[..upto], EventsView::Display, 1 << 20),
+        )
+    };
+    let mut recorder = Recorder::default();
+    // Live events of a session with no copy are not a copy.
+    assert!(!recorder.observe(&ClientDelivery::Live {
+        message: Box::new(cookie_agent_protocol::EventSubscriptionMessage::Event {
+            event: Arc::clone(&events[0]),
+        }),
+        generation: 0,
+    }));
+    assert!(recorder.take_changes().is_empty());
+
+    for delivery in window(20) {
+        recorder.observe(&delivery);
+    }
+    let first = recorder.take_changes();
+    assert!(matches!(
+        first.as_slice(),
+        [Change::Write { last_seq: 20, .. }]
+    ));
+    // A tail answer, as a read after a long time away is, replaces it.
+    for delivery in window(events.len()) {
+        recorder.observe(&delivery);
+    }
+    let second = recorder.take_changes();
+    let last = events.last().unwrap().seq;
+    assert!(matches!(second.as_slice(), [Change::Write { last_seq, .. }] if *last_seq == last));
+
+    // A revert drops it, and so does being told to.
+    assert!(recorder.observe(&ClientDelivery::Live {
+        message: Box::new(cookie_agent_protocol::EventSubscriptionMessage::Rewound {
+            session_id,
+            through_seq: 5,
+        }),
+        generation: 0,
+    }));
+    assert_eq!(
+        recorder.take_changes(),
+        [Change::Drop {
+            session: session_id
+        }]
+    );
+    assert!(!recorder.holds(session_id));
+    for delivery in window(events.len()) {
+        recorder.observe(&delivery);
+    }
+    recorder.forget(session_id);
+    assert_eq!(
+        recorder.take_changes(),
+        [Change::Drop {
+            session: session_id
+        }]
+    );
+
+    // A copy over its limit is dropped, not trimmed.
+    let mut big = events.clone();
+    let mut padded = (*big[0]).clone();
+    padded.payload = cookie_agent_protocol::EventPayload::UserInputSubmitted {
+        content: "x".repeat(SESSION_LIMIT_BYTES as usize).into(),
+        client_input_id: None,
+    };
+    padded.seq = last + 1;
+    big.push(Arc::new(padded));
+    for delivery in window_deliveries(
+        session_id,
+        display_view::tail_window(&big, EventsView::Display, 4 << 20),
+    ) {
+        recorder.observe(&delivery);
+    }
+    assert_eq!(
+        recorder.take_changes(),
+        [Change::Drop {
+            session: session_id
+        }]
+    );
+}
+
+/// A session a tail answer rebuilt in a later generation is continued by the
+/// next connection, which counts its generations from the first again.
+#[test]
+fn a_new_connection_continues_a_session_a_tail_answer_rebuilt() {
+    let events = log(CODING);
+    let split = events.len() - 10;
+    let mut store = StateStore::default();
+    let tail = display_view::tail_window(&events[..split], EventsView::Display, 1 << 20);
+    let session_id = events[0].session_id;
+    for delivery in window_deliveries_in(session_id, 1, tail) {
+        assert_eq!(store.apply_delivery(delivery), DeliveryOutcome::Applied);
+    }
+    let rest = catch_up_deliveries(session_id, &events[split..]);
+    assert_eq!(
+        store.clone().apply_delivery(rest[0].clone()),
+        DeliveryOutcome::ReplayFailed { session_id },
+        "the old generation does not continue on a new connection"
+    );
+    store.restart_generations();
+    for delivery in rest {
+        assert_eq!(store.apply_delivery(delivery), DeliveryOutcome::Applied);
+    }
+    assert_eq!(
+        store.sessions[&session_id].last_seq,
+        events.last().unwrap().seq
+    );
+}

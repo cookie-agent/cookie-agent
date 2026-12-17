@@ -36,6 +36,7 @@ pub mod model_draft;
 pub mod model_input;
 pub mod model_menu;
 mod model_names;
+pub mod offline_cache;
 pub mod onboarding;
 pub mod outbox;
 pub mod ownership;
@@ -2956,6 +2957,18 @@ impl StateStore {
                 .sessions
                 .get(&session_id)
                 .is_none_or(SessionState::is_settled)
+    }
+
+    /// A new connection counts each session's subscription from its first
+    /// generation again, so a projection a replay of the last connection
+    /// rebuilt continues on the new one. A session with a replay staged
+    /// keeps its generation: that replay is the old connection's.
+    pub fn restart_generations(&mut self) {
+        for (session_id, state) in &mut self.sessions {
+            if !self.replays.contains_key(session_id) {
+                state.generation = 0;
+            }
+        }
     }
 
     /// Drops `session_id`'s projection once nothing shows it and its

@@ -26,6 +26,11 @@ next version so far.
   page and its daemon stay on one build: a page opened from kept files that
   finds the daemon on another build updates and reloads once
   ([Web client](clients/web.md#installing-as-an-app)).
+- The web app now keeps the session list and your most recent sessions in the
+  browser (unencrypted; **Forget this daemon** deletes them), so a launch
+  shows them while it connects, or while the daemon does not answer, and a
+  kept session reads only what came after its copy
+  ([Web client](clients/web.md#sessions-kept-on-the-device)).
 - A compaction now summarizes memory with the rest of the conversation: it
   no longer takes a new memory snapshot, and the memory turn leaves the
   model's context with what the summary replaces. Sessions compacted before

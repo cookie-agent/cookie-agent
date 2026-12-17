@@ -457,6 +457,37 @@ pub fn on_visible(shown: impl Fn(f64) + 'static) {
     }
 }
 
+/// Calls `leaving` whenever the page is hidden or going away
+/// (`visibilitychange` to hidden, `pagehide`): a phone may close a hidden
+/// page without warning, so what is not saved yet is saved now. Called once,
+/// at startup.
+pub fn on_leaving(leaving: impl Fn() + 'static) {
+    let (Some(window), Some(document)) = (window(), window().and_then(|window| window.document()))
+    else {
+        return;
+    };
+    let leaving = std::rc::Rc::new(leaving);
+    let watched = document.clone();
+    let hidden = std::rc::Rc::clone(&leaving);
+    if let Some(listener) = Listener::add(document.into(), "visibilitychange", move |_| {
+        if watched.visibility_state() == web_sys::VisibilityState::Hidden {
+            hidden();
+        }
+    }) {
+        listener.keep();
+    }
+    if let Some(listener) = Listener::add(window.into(), "pagehide", move |_| leaving()) {
+        listener.keep();
+    }
+}
+
+/// Reloads the page.
+pub fn reload() {
+    if let Some(window) = window() {
+        let _ = window.location().reload();
+    }
+}
+
 /// Calls `resumed` whenever the page may have lost its connection without
 /// being told: the network came back, the page came back from the
 /// back-forward cache, or the machine woke from sleep, which a desktop

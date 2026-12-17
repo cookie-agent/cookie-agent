@@ -413,6 +413,76 @@ What the spec left open, and where it was settled:
   (`rebuild: false`). A recovery replay after a dropped connection still
   pages from the cursor as before.
 
+## 10. Implementation notes (phase 2, web page)
+
+Landed with no protocol change. The pure decisions are
+`cookie_agent_client_state::offline_cache` (the `Recorder`, the limits and
+which copies go, the `store_id` verdict, the keys); the storage is
+`crates/web/src/offline_store.rs`; the joining is
+`crates/web/src/workspace/offline.rs`. Where it differs from sections 4.1 to
+4.5, or settles what they left open:
+
+- **Database layout** (`cookie-cache`, version 1): `daemons` (key: the
+  daemon URL; `store_id`, `last_open`, `list` as JSON), `sessions` (key: URL,
+  newline, session id; the copy's JSON), `index` (the same keys; session,
+  root, bytes, `last_seq`, `viewed_at`, small enough to read whole when
+  choosing what to evict), and the empty `inbox` (key: session) for phase 3.
+  A daemon's keys are one key range, which a URL that starts another's
+  (`:1`, `:10`) is not in.
+- **`spans` are not kept.** The client folds an answer's `spans` back into
+  its events before it delivers them, so the copy holds the events whole as
+  the page received them (a tail answer's cut results stay cut, and listed
+  in `cut`). Live events a copy appends are cut the way the display view cuts
+  them (`display_view::cut_result`). A copy's cursor is its newest event
+  kept: an event of a kind the build cannot read is not kept, and a resume
+  reads it again.
+- **A copy is folded as a tail answer of generation 0** (`CachedSession::
+  deliveries`), so resuming it needs nothing the store did not have. A new
+  connection counts subscription generations from the first again
+  (`StateStore::restart_generations`, called by `Workspace::adopt`): a
+  session a tail answer rebuilt in generation 1 would otherwise fail the
+  catch-up of the next connection.
+- **Every resubscribe from a cursor is resume-or-tail**, not only the first
+  after a launch: a reconnect after a long absence also reads at most one
+  window, and a tail answer replaces what the page held (older pages read by
+  scrolling are not kept then, D4).
+- **Which trees are kept** is decided in the database, by `viewed_at` and
+  size (`offline_cache::evictions`, run after a write): the 8 most recently
+  viewed trees, and past 32 MiB the least recently viewed first. A write of
+  a session whose tree is no longer recent (`Workspace::is_recent`) deletes
+  its copy instead. `viewed_at` is set when the page opens the session and
+  when its copy is first written; appends do not move it.
+- **`stale_cursor` replaces rather than deletes.** The protocol client
+  answers it with a full replay in the next generation, which the recorder
+  sees as a tail answer and writes over the copy; a revert the page sees
+  live (`rewound`) drops the copy at once. A tail with a lower `last_seq`
+  than the stored copy still loses to it (two tabs), and a stale copy is
+  caught by the next resume's `cursor_timestamp` check.
+- **A copy over 2 MiB** is deleted when it would be written, and the session
+  is recorded again from its next tail answer; it is never trimmed.
+- **The launch** reads the daemon's record before dialing. When it holds a
+  list, the page shows the workspace and goes to `Reconnecting` at once (a
+  new "connecting to the daemon" reason; the pill's countdown text is the
+  same) instead of waiting out the 10-second connect attempt. The first
+  connection then reads the open session on as a reconnect does
+  (`Workspace::adopt`'s `resumed`): from its cursor when the copy shows no
+  run going, from a fresh tail when it does. A refused token still ends on
+  the connect screen (`connected_once`, which `attached` no longer stands
+  for).
+- **`store_id` mismatch** deletes the daemon's records and, when the page
+  was showing them, reloads once afterwards, rather than clearing the live
+  store: the reload shows nothing of the old daemon and the new one's id is
+  kept before it. A hello with no `store_id` keeps the copy; a copy written
+  with none takes the first id announced.
+- **Which list is kept:** only the default list (no filter), written once
+  the daemon's own list has been read this page load, with the trees of the
+  recent roots and the open one.
+- **The last session** is written to the daemon's record when the page opens
+  one (the Archived page and the new-session form do not change it).
+- **`spawn_local`ed writes are best effort.** A write that fails (disk full,
+  no IndexedDB) is dropped silently and the page keeps nothing from then on;
+  a page unloaded mid-write may leave the previous copy, which resume checks.
+
 ## 10. Implementation notes (phase 1)
 
 Landed as client protocol 4.9.0. Where it differs from section 3:

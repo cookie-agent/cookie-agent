@@ -95,6 +95,11 @@ impl RecentTrees {
         self.0.contains(&root)
     }
 
+    /// The roots of the recent trees, newest first.
+    pub fn roots(&self) -> impl Iterator<Item = SessionId> + '_ {
+        self.0.iter().copied()
+    }
+
     /// Records `root` as the most recently viewed tree and returns the
     /// roots this pushed out of the recent set, oldest last: their settled
     /// sessions are released.
@@ -414,7 +419,12 @@ impl Subscriptions {
         self.states.remove(&session_id).is_some()
     }
 
-    /// Whether the tree rooted at `root` was viewed recently.
+    /// The roots of the recent trees, newest first.
+    pub fn recent_roots(&self) -> impl Iterator<Item = SessionId> + '_ {
+        self.recent_trees.roots()
+    }
+
+    /// Whether the tree rooted at `root` is a recent one.
     pub fn is_recent_tree(&self, root: SessionId) -> bool {
         self.recent_trees.contains(root)
     }

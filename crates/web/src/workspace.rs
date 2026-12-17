@@ -57,6 +57,7 @@ mod manage;
 mod nav;
 mod notifications;
 mod oauth;
+mod offline;
 mod onboarding;
 mod outbox;
 mod permissions;
@@ -322,6 +323,8 @@ pub struct Workspace {
     ownership_classifications: StoredValue<HashMap<SessionId, u64>>,
     next_ownership_classification: StoredValue<u64>,
     subscriptions: StoredValue<Subscriptions>,
+    /// What the page keeps of recent sessions in the browser.
+    offline: StoredValue<offline::OfflineCache>,
     /// The sessions loading with nothing of them shown yet: the transcript
     /// shows a skeleton and how much has loaded until their replay ends.
     pub opening: RwSignal<HashSet<SessionId>>,
@@ -870,6 +873,7 @@ impl Workspace {
             ownership_classifications: StoredValue::new(HashMap::new()),
             next_ownership_classification: StoredValue::new(0),
             subscriptions: StoredValue::new(Subscriptions::default()),
+            offline: StoredValue::new(offline::OfflineCache::default()),
             opening: RwSignal::new(HashSet::new()),
             draft: RwSignal::new(None),
             preset: RwSignal::new(None),
@@ -1146,7 +1150,13 @@ impl Workspace {
     /// viewed session from a full replay, the lists, approvals, and mode.
     pub fn adopt(self, client: Client) {
         let reconnected = self.connection.get_value() > 0;
+        // A page shown from the cache reads on from it as a redial reads on
+        // from what the page held.
+        let resumed = reconnected || self.take_launched_from_cache();
         self.connection.update_value(|connection| *connection += 1);
+        // This connection counts its subscriptions' generations from the
+        // first: what the last one rebuilt, or the cache folded, continues.
+        self.update_store(StateStore::restart_generations);
         // What the status line says now came before this connection: an
         // error of a request the old one dropped, or that the page was not
         // connected. Requests on the old connection all failed as it
@@ -1229,10 +1239,10 @@ impl Workspace {
                     .is_some_and(|page| page.session == *session_id)
             })
         });
-        if reconnected && let Some(session_id) = archived {
+        if resumed && let Some(session_id) = archived {
             self.syncing.set(None);
             self.read_archived_page(session_id);
-        } else if reconnected && let Some(session_id) = selected {
+        } else if resumed && let Some(session_id) = selected {
             self.syncing.set(Some(session_id));
             // What the page holds of a settled session is still good, so
             // it reads on from there. One with a run going reads again:
@@ -1268,7 +1278,7 @@ impl Workspace {
             self.syncing.set(None);
         }
         spawn_local(async move {
-            if reconnected
+            if resumed
                 && let Some(session_id) = selected
                 && archived.is_none()
             {
@@ -1380,6 +1390,7 @@ impl Workspace {
                     {
                         self.sessions.set(sessions);
                     }
+                    self.cache_list_read();
                     // Subagents may have changed while nobody listened.
                     self.refresh_row_trees();
                 }
@@ -1393,6 +1404,7 @@ impl Workspace {
 
     /// Applies one delivery of the connection's stream.
     pub fn handle(self, delivery: ClientDelivery) {
+        self.cache_observe(&delivery);
         match &delivery {
             ClientDelivery::SessionsChanged(change) => {
                 self.apply_sessions_change((**change).clone());
@@ -1663,6 +1675,9 @@ impl Workspace {
         }
         if let SessionsChangedNotification::Upserted { session } = &change {
             self.note_archiving(session);
+            if session.archived_at.is_some() {
+                self.cache_drop(session.session_id);
+            }
         }
         match change {
             SessionsChangedNotification::Upserted { .. } => {
@@ -1725,6 +1740,7 @@ impl Workspace {
     /// A session the daemon removed (deleted with its tree): out of the
     /// list and the store; a page viewing it starts a new session instead.
     fn forget_removed(self, session_id: SessionId) {
+        self.cache_drop(session_id);
         self.sessions.maybe_update(|sessions| {
             let before = sessions.len();
             sessions.retain(|session| session.session_id != session_id);
@@ -2210,15 +2226,20 @@ impl Workspace {
         self.refresh_approvals(session_id);
         self.load_permission_mode(session_id);
         self.refresh_cost(session_id);
+        self.cache_touch(session_id);
         let Some(client) = self.client() else {
             // Opened between connections, as a notification's session is,
-            // it loads behind the skeleton once the redial subscribes it.
+            // it shows what the browser kept of it, or loads behind the
+            // skeleton once the redial subscribes it.
             if self
                 .store
                 .with_value(|store| !store.sessions.contains_key(&session_id))
             {
                 self.opening.update(|opening| {
                     opening.insert(session_id);
+                });
+                spawn_local(async move {
+                    self.seed_session(session_id).await;
                 });
             }
             return;
@@ -2387,18 +2408,6 @@ impl Workspace {
             attempt,
             from_scratch,
         } = subscribe;
-        let (cursor, cursor_timestamp) = if from_scratch {
-            (None, None)
-        } else {
-            self.store.with_value(|store| {
-                store
-                    .sessions
-                    .get(&session_id)
-                    .map_or((None, None), |state| {
-                        (Some(state.last_seq), state.last_event_at)
-                    })
-            })
-        };
         if self
             .store
             .with_value(|store| !store.sessions.contains_key(&session_id))
@@ -2412,10 +2421,38 @@ impl Workspace {
         // they arrive; older history loads as the user scrolls up.
         client.use_history(cookie_agent_protocol_transport::HistoryReading::Newest);
         spawn_local(async move {
-            let outcome = match client
-                .subscribe_events_at(session_id, cursor, cursor_timestamp)
-                .await
-            {
+            // A session the page holds nothing of yet reads on from what
+            // the browser kept of it.
+            if !from_scratch {
+                self.seed_session(session_id).await;
+            }
+            let (cursor, cursor_timestamp) = if from_scratch {
+                (None, None)
+            } else {
+                self.store.with_value(|store| {
+                    store
+                        .sessions
+                        .get(&session_id)
+                        .map_or((None, None), |state| {
+                            (Some(state.last_seq), state.last_event_at)
+                        })
+                })
+            };
+            // From a cursor, the daemon answers the events after it if they
+            // fit a window, and a tail if they do not.
+            let subscribed = match cursor {
+                Some(cursor) if cursor > 0 => {
+                    client
+                        .subscribe_events_resuming(session_id, cursor, cursor_timestamp, None)
+                        .await
+                }
+                _ => {
+                    client
+                        .subscribe_events_at(session_id, cursor, cursor_timestamp)
+                        .await
+                }
+            };
+            let outcome = match subscribed {
                 Ok(()) => {
                     // Background calls are not in the event log: read them
                     // once subscribed; `background.changed` follows, and one
