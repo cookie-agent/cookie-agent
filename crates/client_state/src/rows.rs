@@ -87,13 +87,15 @@ pub fn producer_bubble(
                 label,
             })
         }
-        ProducerOwner::AcpAgent { .. } => {
+        ProducerOwner::AcpAgent { sender, .. } => {
             let label = description.and_then(source_label).or_else(|| {
                 (description == Some(cookie_agent_protocol::LEGACY_ACP_TASK_DESCRIPTION))
                     .then(|| "from parent agent".to_owned())
             })?;
             Some(MessageBubble {
-                sender: parent,
+                // One of the agent's own subagents that sent it, else the
+                // parent.
+                sender: sender.or(parent),
                 label,
             })
         }
@@ -890,7 +892,7 @@ pub fn producer_owner_label(owner: &ProducerOwner) -> String {
         ProducerOwner::Agent { session_id } => format!("agent {session_id}"),
         ProducerOwner::Tool { tool_call_id } => format!("background call {tool_call_id}"),
         ProducerOwner::Subagent { session_id } => format!("subagent {session_id}"),
-        ProducerOwner::AcpAgent { agent } => format!("{agent}, on its own"),
+        ProducerOwner::AcpAgent { agent, .. } => format!("{agent}, on its own"),
         ProducerOwner::Restart {} => "daemon restart".to_owned(),
         ProducerOwner::Unknown => "unknown producer".to_owned(),
     }
@@ -1668,5 +1670,39 @@ mod tests {
                 "old-idle"
             ]
         );
+    }
+
+    #[test]
+    fn an_acp_agents_message_links_to_the_subagent_that_sent_it_else_to_the_parent() {
+        use cookie_agent_protocol::{AgentId, SessionId};
+        let agent = AgentId::new("claude").expect("agent");
+        let (parent, child) = (SessionId::new_v7(), SessionId::new_v7());
+        let from_child = ProducerOwner::AcpAgent {
+            agent: agent.clone(),
+            sender: Some(child),
+        };
+        let bubble = producer_bubble(&from_child, Some("Message from subagent reviewer"), None)
+            .expect("a bubble");
+        assert_eq!(bubble.sender, Some(child));
+        assert!(bubble.label.starts_with("from subagent"));
+        // Even in a session that has a parent.
+        let bubble = producer_bubble(
+            &from_child,
+            Some("Message from subagent reviewer"),
+            Some(parent),
+        )
+        .expect("a bubble");
+        assert_eq!(bubble.sender, Some(child));
+        let from_parent = ProducerOwner::AcpAgent {
+            agent,
+            sender: None,
+        };
+        let bubble = producer_bubble(
+            &from_parent,
+            Some("Message from parent agent explore_1a2b3c4d"),
+            Some(parent),
+        )
+        .expect("a bubble");
+        assert_eq!(bubble.sender, Some(parent));
     }
 }

@@ -6258,6 +6258,7 @@ fn a_run_or_a_wake_ends_the_settling_of_an_ended_background_command() {
             ProducerMessageId::new_v7(),
             ProducerOwner::AcpAgent {
                 agent: AgentId::new("claude").expect("agent"),
+                sender: None,
             },
             "wake",
             None,

@@ -341,8 +341,14 @@ fn accepted(id: ProducerMessageId, owner: ProducerOwner, key: &str) -> EventPayl
 #[test]
 fn input_since_a_boundary_is_what_was_applied_and_admitted_after_it() {
     let run = RunId::new_v7();
-    let agent_owner = ProducerOwner::AcpAgent { agent: agent("a") };
-    let other_owner = ProducerOwner::AcpAgent { agent: agent("b") };
+    let agent_owner = ProducerOwner::AcpAgent {
+        agent: agent("a"),
+        sender: None,
+    };
+    let other_owner = ProducerOwner::AcpAgent {
+        agent: agent("b"),
+        sender: None,
+    };
     let (woken, gone) = (ProducerMessageId::new_v7(), ProducerMessageId::new_v7());
     let events = log(vec![
         (
@@ -406,7 +412,10 @@ fn input_since_a_boundary_is_what_was_applied_and_admitted_after_it() {
 fn a_message_counts_as_unadmitted_until_a_run_admits_or_discards_it() {
     let run = RunId::new_v7();
     let message = ProducerMessageId::new_v7();
-    let owner = ProducerOwner::AcpAgent { agent: agent("a") };
+    let owner = ProducerOwner::AcpAgent {
+        agent: agent("a"),
+        sender: None,
+    };
     let mut payloads = vec![(None, accepted(message, owner.clone(), "wake"))];
     assert!(fold(&log(payloads.clone())).producer_message_unadmitted());
     payloads.push((

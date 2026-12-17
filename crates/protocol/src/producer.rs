@@ -113,8 +113,14 @@ pub enum ProducerOwner {
         session_id: SessionId,
     },
     /// The session's ACP agent, starting work no prompt of cookie's started.
+    /// `sender` is the agent's own subagent session whose message started
+    /// it (client protocol 4.10.0), when it was one: clients link the
+    /// message's label to it. Absent for a message from the parent, from
+    /// any other session, and for work that no message started.
     AcpAgent {
         agent: AgentId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sender: Option<SessionId>,
     },
     /// The engine's restart notice: a daemon restart cut the session's run
     /// off (`docs/site/specs/restart-recovery.md` section 4, client protocol

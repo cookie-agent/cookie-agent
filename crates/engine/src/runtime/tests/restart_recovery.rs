@@ -1034,6 +1034,7 @@ async fn a_crash_during_a_subagent_wait_holds_only_the_root_once() {
         message_id: wake,
         producer_owner: ProducerOwner::AcpAgent {
             agent: selection.agent.clone(),
+            sender: None,
         },
         mode: ProducerDeliveryMode::Steer,
         idempotency_key: ProducerIdempotencyKey::new("wake").unwrap(),

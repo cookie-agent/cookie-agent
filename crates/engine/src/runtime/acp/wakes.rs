@@ -80,7 +80,7 @@ fn bound_carried(
 /// kept, such as a subagent's prompt from its parent: the wake's body. It
 /// is taken out of what the listener kept, so the run does not show it a
 /// second time.
-fn take_task(live: &LiveSession) -> Option<String> {
+fn take_task(live: &LiveSession) -> Option<WakeTask> {
     let mut carried = live
         .carried
         .lock()
@@ -89,30 +89,49 @@ fn take_task(live: &LiveSession) -> Option<String> {
         .iter()
         .enumerate()
         .rev()
-        .find_map(|(index, event)| task_text(live, event).map(|task| (index, task)))?;
+        .find_map(|(index, event)| wake_task(live, event).map(|task| (index, task)))?;
     carried.remove(index);
     Some(task)
 }
 
-/// The task `event` gives `live`'s session: the text of a message to it.
-fn task_text(live: &LiveSession, event: &SessionEvent) -> Option<String> {
+/// A message that started a wake: its text, and the ACP session that sent
+/// it, when it names one.
+struct WakeTask {
+    text: String,
+    sender: Option<String>,
+}
+
+/// The task `event` gives `live`'s session: a message to it.
+fn wake_task(live: &LiveSession, event: &SessionEvent) -> Option<WakeTask> {
     let SessionEvent::Update(update) = event else {
         return None;
     };
-    (update.get("sessionUpdate").and_then(Value::as_str) == Some("session_message")
-        && update.get("recipientSessionId").and_then(Value::as_str)
-            == Some(live.acp_session_id.as_str()))
-    .then(|| {
-        update
-            .get("content")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .map(super::wire::content_text)
-            .collect::<Vec<_>>()
-            .join("\n")
+    if update.get("sessionUpdate").and_then(Value::as_str) != Some("session_message")
+        || update.get("recipientSessionId").and_then(Value::as_str)
+            != Some(live.acp_session_id.as_str())
+    {
+        return None;
+    }
+    let text = update
+        .get("content")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(super::wire::content_text)
+        .collect::<Vec<_>>()
+        .join("\n");
+    (!text.trim().is_empty()).then(|| WakeTask {
+        text,
+        sender: update
+            .get("senderSessionId")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
     })
-    .filter(|text| !text.trim().is_empty())
+}
+
+/// [`wake_task`]'s text.
+fn task_text(live: &LiveSession, event: &SessionEvent) -> Option<String> {
+    wake_task(live, event).map(|task| task.text)
 }
 
 impl Engine {
@@ -309,7 +328,7 @@ impl Engine {
         &self,
         session: SessionId,
         agent: AgentId,
-        task: Option<String>,
+        task: Option<WakeTask>,
     ) -> Result<(), EngineError> {
         self.on_actor(session, move |engine| {
             let running = engine
@@ -324,28 +343,49 @@ impl Engine {
             if running {
                 return Ok(());
             }
-            // A task comes from the subagent's parent, which its label names.
-            let description = match &task {
-                Some(_) => {
-                    let parent = engine.acp_parent_short_id(session);
-                    let parent_session = match engine.inner.store.get(session)?.meta.origin {
-                        cookie_agent_protocol::SessionOrigin::Delegated {
-                            parent_session_id,
-                            ..
-                        } => parent_session_id,
-                        cookie_agent_protocol::SessionOrigin::Root => session,
-                    };
+            // A task comes from the session's parent, which its label
+            // names, unless one of the agent's own subagents sent it.
+            let child = task
+                .as_ref()
+                .and_then(|task| task.sender.as_deref())
+                .and_then(|sender| engine.acp_subagent_session(sender));
+            let description = match (&task, child) {
+                (Some(_), Some(child)) => {
+                    let name = engine.acp_session_label(child);
                     format!(
                         "{}{}",
                         cookie_agent_protocol::AGENT_MESSAGE_DESCRIPTION_PREFIX,
                         cookie_agent_protocol::message_source(
-                            cookie_agent_protocol::MessageSource::Parent,
-                            parent.as_deref(),
-                            parent_session,
+                            cookie_agent_protocol::MessageSource::Child,
+                            name.as_deref(),
+                            child,
                         )
                     )
                 }
-                None => "Woke on its own".to_owned(),
+                (Some(_), None) => match engine.inner.store.get(session)?.meta.origin {
+                    cookie_agent_protocol::SessionOrigin::Delegated {
+                        parent_session_id, ..
+                    } => {
+                        let parent = engine.acp_parent_short_id(session);
+                        format!(
+                            "{}{}",
+                            cookie_agent_protocol::AGENT_MESSAGE_DESCRIPTION_PREFIX,
+                            cookie_agent_protocol::message_source(
+                                cookie_agent_protocol::MessageSource::Parent,
+                                parent.as_deref(),
+                                parent_session_id,
+                            )
+                        )
+                    }
+                    // A root session has no parent: the sender is a session
+                    // the daemon cannot name, such as a subagent the agent
+                    // started before a restart.
+                    cookie_agent_protocol::SessionOrigin::Root => format!(
+                        "{}another agent session",
+                        cookie_agent_protocol::AGENT_MESSAGE_DESCRIPTION_PREFIX
+                    ),
+                },
+                (None, _) => "Woke on its own".to_owned(),
             };
             engine.append_direct(
                 session,
@@ -353,7 +393,10 @@ impl Engine {
                 event_origin("engine:acp"),
                 Event::ProducerMessageAccepted {
                     message_id: ProducerMessageId::new_v7(),
-                    producer_owner: ProducerOwner::AcpAgent { agent },
+                    producer_owner: ProducerOwner::AcpAgent {
+                        agent,
+                        sender: child,
+                    },
                     mode: ProducerDeliveryMode::Steer,
                     idempotency_key: ProducerIdempotencyKey::new(
                         ProducerMessageId::new_v7().to_string(),
@@ -366,7 +409,9 @@ impl Engine {
                             .collect::<String>(),
                     )
                     .expect("control-free bounded description"),
-                    body: UserContent::text(task.as_deref().unwrap_or(WAKE_BODY)),
+                    body: UserContent::text(
+                        task.as_ref().map_or(WAKE_BODY, |task| task.text.as_str()),
+                    ),
                     reminder: None,
                     agent_hop: None,
                     retained_output: None,

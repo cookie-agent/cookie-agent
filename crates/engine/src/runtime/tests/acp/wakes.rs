@@ -41,7 +41,7 @@ async fn work_the_agent_starts_on_its_own_is_a_run_its_wake_started() {
     assert!(events.iter().any(|event| matches!(
         &event.payload,
         EventPayload::ProducerMessageAccepted {
-            producer_owner: ProducerOwner::AcpAgent { agent },
+            producer_owner: ProducerOwner::AcpAgent { agent, .. },
             description,
             ..
         } if *agent == agent_id() && description.as_str() == "Woke on its own"

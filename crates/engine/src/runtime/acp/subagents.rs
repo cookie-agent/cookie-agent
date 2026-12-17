@@ -283,24 +283,33 @@ impl Engine {
         Ok(child)
     }
 
-    /// How a message between the agent's sessions names `peer`, the other
-    /// ACP session, from `session`: a subagent's title or handle, or
-    /// `parent` from a subagent of the agent's own.
-    pub(super) fn acp_peer_label(&self, session: SessionId, peer: &str) -> Option<String> {
-        let child = self
-            .inner
+    /// The cookie session of the agent's own subagent whose ACP session is
+    /// `peer`, when it is one.
+    pub(super) fn acp_subagent_session(&self, peer: &str) -> Option<SessionId> {
+        self.inner
             .acp
             .subagents
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .get(peer)
-            .copied();
-        if let Some(child) = child {
-            let meta = self.inner.store.get(child).ok()?.meta.clone();
-            return meta
-                .title
-                .map(|title| title.as_str().to_owned())
-                .or(meta.short_id);
+            .copied()
+    }
+
+    /// How a message names the subagent session `child`: its title, else
+    /// its handle.
+    pub(super) fn acp_session_label(&self, child: SessionId) -> Option<String> {
+        let meta = self.inner.store.get(child).ok()?.meta.clone();
+        meta.title
+            .map(|title| title.as_str().to_owned())
+            .or(meta.short_id)
+    }
+
+    /// How a message between the agent's sessions names `peer`, the other
+    /// ACP session, from `session`: a subagent's title or handle, or
+    /// `parent` from a subagent of the agent's own.
+    pub(super) fn acp_peer_label(&self, session: SessionId, peer: &str) -> Option<String> {
+        if let Some(child) = self.acp_subagent_session(peer) {
+            return self.acp_session_label(child);
         }
         let projection = self.inner.store.get(session).ok()?;
         projection.log.is_acp_subagent().then(|| {

@@ -108,6 +108,17 @@ Each prompt's last text block is a command:
                          (`mcp.cookie.<tool>`, raw input {server, tool,
                          arguments}), and the subagent's only after making it,
                          as Codex's report can trail its call
+  subagent-report <title> <s> <text>
+                         a subagent that finishes at once, then <s> seconds after
+                         the prompt's work ended reports <text> back to this
+                         session (session_message from the subagent) then in work of
+                         the agent's own that says "report received", as Claude
+                         Code does for a background subagent
+  stranger-report <s> <text>
+                         answers "later", then <s> seconds after its work ended
+                         gets <text> from an ACP session it never announced
+                         (session_message) and starts work of its own that says
+                         "report received"
   subagent-wait <title>  the same, but the subagent says "waiting" and waits (up to
                          10 s) for session/cancel, while this session answers
                          "subagent started" at once
@@ -577,12 +588,16 @@ def wait_out(session_id, spec):
     time.sleep(seconds)
 
 
-def wake_later(session_id, delay, work):
+def wake_later(session_id, delay, work, before=None):
     """Starts work of the agent's own `delay` seconds after now, once no
-    prompt's work runs."""
+    prompt's work runs; `before` runs just ahead of its `running`."""
     def later():
         import time
         time.sleep(delay)
+        with state_lock:
+            state_lock.wait_for(lambda: not running.get(session_id))
+        if before:
+            before()
         with state_lock:
             state_lock.wait_for(lambda: not running.get(session_id))
             running[session_id] = True
@@ -684,6 +699,29 @@ def run_command(request_id, session_id, session, word, rest, texts, kinds):
         if codex:
             tool_call(session_id, {"toolCallId": open_call["toolCallId"], "status": "failed"})
         say(session_id, "subagent done")
+    elif word == "stranger-report":
+        delay, text = (rest.split(" ", 1) + [""])[:2]
+        def before():
+            import time
+            update(session_id, {"sessionUpdate": "session_message", "messageId": next_message_id("report"),
+                                "senderSessionId": "unannounced-session", "recipientSessionId": session_id,
+                                "content": [{"type": "text", "text": text}]})
+            time.sleep(0.2)
+        wake_later(session_id, float(delay), lambda: say(session_id, "report received"), before)
+        say(session_id, "later")
+    elif word == "subagent-report":
+        title, delay, text = (rest.split(" ", 2) + ["", ""])[:3]
+        def work(child):
+            import time
+            say(child, "subagent done")
+            def before():
+                update(session_id, {"sessionUpdate": "session_message", "messageId": next_message_id("report"),
+                                    "senderSessionId": child, "recipientSessionId": session_id,
+                                    "content": [{"type": "text", "text": text}]})
+                time.sleep(0.2)
+            wake_later(session_id, float(delay), lambda: say(session_id, "report received"), before)
+        subagent(session_id, title, "report back", work)
+        say(session_id, "subagent started")
     elif word == "subagent-wait":
         def work(child):
             say(child, "waiting")

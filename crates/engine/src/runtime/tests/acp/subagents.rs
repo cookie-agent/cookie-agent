@@ -69,7 +69,7 @@ async fn the_agents_subagent_is_a_child_session_with_its_own_work() {
     assert!(logged.iter().any(|event| matches!(
         &event.payload,
         EventPayload::ProducerMessageAccepted {
-            producer_owner: ProducerOwner::AcpAgent { .. },
+            producer_owner: ProducerOwner::AcpAgent { sender: None, .. },
             description,
             body,
             ..
@@ -116,6 +116,107 @@ async fn the_agents_subagent_is_a_child_session_with_its_own_work() {
             ..
         }
     )));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagents_report_to_an_idle_session_is_labelled_a_subagent_message_and_names_it() {
+    let acp = acp_fixture(&[], &[]).await;
+    let engine = acp.engine();
+    let session = engine.create_session(selection()).unwrap().session_id;
+    turn(
+        engine,
+        session,
+        "first",
+        "subagent-report reviewer 0.3 all tests pass",
+    )
+    .await;
+    let child = subagent_of(engine, session).await;
+    // The report starts a wake of the idle session.
+    let accepted = await_event(engine, session, "the report's wake", |event| {
+        matches!(
+            &event.payload,
+            EventPayload::ProducerMessageAccepted {
+                producer_owner: ProducerOwner::AcpAgent {
+                    sender: Some(_),
+                    ..
+                },
+                ..
+            }
+        )
+    })
+    .await;
+    let EventPayload::ProducerMessageAccepted {
+        producer_owner: ProducerOwner::AcpAgent { sender, .. },
+        description,
+        body,
+        ..
+    } = accepted.payload
+    else {
+        unreachable!()
+    };
+    // It names the subagent, not the session's parent (it has none).
+    assert_eq!(sender, Some(child));
+    assert_eq!(body.as_plain_text(), "all tests pass");
+    let source = description
+        .as_str()
+        .strip_prefix(cookie_agent_protocol::AGENT_MESSAGE_DESCRIPTION_PREFIX)
+        .expect("a message from another agent");
+    assert_eq!(
+        source,
+        cookie_agent_protocol::message_source(
+            cookie_agent_protocol::MessageSource::Child,
+            Some("reviewer"),
+            child,
+        )
+    );
+    assert!(!source.contains(&session.to_string()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_to_an_idle_root_session_from_a_session_it_cannot_name_names_no_parent() {
+    let acp = acp_fixture(&[], &[]).await;
+    let engine = acp.engine();
+    let session = engine.create_session(selection()).unwrap().session_id;
+    turn(
+        engine,
+        session,
+        "first",
+        "stranger-report 0.3 done elsewhere",
+    )
+    .await;
+    let accepted = await_event(engine, session, "the message's wake", |event| {
+        matches!(
+            &event.payload,
+            EventPayload::ProducerMessageAccepted {
+                producer_owner: ProducerOwner::AcpAgent { .. },
+                ..
+            }
+        )
+    })
+    .await;
+    let EventPayload::ProducerMessageAccepted {
+        producer_owner: ProducerOwner::AcpAgent { sender, .. },
+        description,
+        body,
+        ..
+    } = accepted.payload
+    else {
+        unreachable!()
+    };
+    assert_eq!(sender, None);
+    assert_eq!(body.as_plain_text(), "done elsewhere");
+    // A root session has no parent to name, least of all itself.
+    let parent = cookie_agent_protocol::message_source(
+        cookie_agent_protocol::MessageSource::Parent,
+        None,
+        session,
+    );
+    assert!(
+        !description.as_str().contains(&parent),
+        "{}",
+        description.as_str()
+    );
+    assert!(!description.as_str().contains(&session.to_string()));
 }
 
 #[tokio::test(flavor = "multi_thread")]

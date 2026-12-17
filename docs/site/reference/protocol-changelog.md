@@ -5,6 +5,14 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md)).
 
+## 4.10.0
+
+- The `acp_agent` producer owner adds `sender`, the agent's own subagent
+  session whose message started the work, when one did. Clients link the
+  message's label (`from subagent <name>`) to it. Absent when the parent or
+  no message started the work, and in older sessions. Plugin protocol 4.3.0
+  carries the same event addition.
+
 ## 4.9.0
 
 - `ServerHello` adds `web_build`: the build stamp of the web page the daemon

@@ -296,13 +296,20 @@
           "type": "object"
         },
         {
-          "description": "The session's ACP agent, starting work no prompt of cookie's started.",
+          "description": "The session's ACP agent, starting work no prompt of cookie's started.\n`sender` is the agent's own subagent session whose message started\nit (client protocol 4.10.0), when it was one: clients link the\nmessage's label to it. Absent for a message from the parent, from\nany other session, and for work that no message started.",
           "properties": {
             "agent": {
               "maxLength": 64,
               "minLength": 1,
               "pattern": "^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9]))*$",
               "type": "string"
+            },
+            "sender": {
+              "format": "uuid",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "type": {
               "const": "acp_agent",
