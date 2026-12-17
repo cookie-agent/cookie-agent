@@ -1,0 +1,380 @@
+# The web app offline: cached files, cached sessions, and fetching on push
+
+Status: **draft** (2026-12-17). Three phases, each shipped on its own:
+the app opens without a network (phase 1), recent sessions are kept in the
+browser (phase 2), and the service worker fetches a notified session's new
+events when the push arrives (phase 3). Client protocol minor bumps in
+phases 1 and 2, a new daemon HTTP route and push payload field in phase 3;
+no session history or `config.toml` change.
+
+## 1. Problem
+
+The installed web app is only a window onto a live connection:
+
+- **It does not open without a network.** The service worker caches nothing
+  ([web client](web-client.md) section 9), so with no network, or a daemon
+  that does not answer, tapping the app or a notification shows the
+  browser's own error page.
+- **A first connection that fails stops there.** A launch that cannot reach
+  the daemon ends on the connect screen's error. Only a connection that
+  dropped after working redials by itself.
+- **Nothing of a session outlives the page.** Sessions live in the page's
+  memory. When a phone closes the page in the background, which it does
+  often, the next launch reads the session list and the open session from
+  the daemon again before it shows anything.
+- **A notification's news is not on the phone.** The push says a run
+  finished, with a 160-character preview, but the turn itself is read only
+  after the tap, the app's start, the connection, and the session's read.
+
+Since 3542c110f, a page still alive in the background shows a clicked
+notification's session at once and redials at once after 30 seconds hidden
+([push notifications](push-notifications.md) section 9.3). This spec covers
+the page that is gone, and the network that is.
+
+## 2. Goals and non-goals
+
+Goals:
+
+- The app opens with no network, from its own files, and connects by itself
+  once the daemon answers.
+- The session list and recently viewed sessions show at once on launch,
+  online or not, read-only until the connection is back.
+- Back online, the page reads only what is new since its copy.
+- A tapped notification opens with the turn it announced already on the
+  phone, when the service worker could fetch it as the push arrived.
+- The page never runs a build other than its daemon's for longer than one
+  reload.
+
+Non-goals:
+
+- Sending, approving, or anything else that changes the daemon while
+  offline. The composer keeps what is typed (drafts already outlive the
+  page); sending waits for the connection as it does now.
+- Older history the user scrolled back to, beyond the newest window (D4).
+- Files and folders shown in a transcript (assets, attachments, cut tool
+  results): they are read from the daemon as now, and say so offline.
+- The TUI, and share guests' pages, which cache nothing.
+- Background sync on a schedule (Periodic Background Sync): only a push
+  wakes the service worker.
+
+## 3. Phase 1: the app opens offline
+
+### 3.1 The service worker caches the app's files
+
+`sw.js` keeps one Cache Storage cache per build, named `cookie-app-<build>`
+(the stamp `scripts/build-web.sh` already writes on its last line).
+
+- **Hashed files** (the WebAssembly, JS, CSS, and other files whose names
+  carry their content's hash, which the daemon serves `immutable`): cache
+  first. A miss is fetched, stored, and returned. They never go stale.
+- **`index.html`** (the navigation request): **D1** decides between network
+  first with a timeout, and cache first.
+- **Unhashed files** (`sw.js` itself, the manifest, icons, screenshots):
+  network first, falling back to the cache, as `index.html` with the
+  network-first choice.
+- Still left to the browser, as now: other origins, `/ws`, `/runtime`,
+  `/plugins/`, `/s/`, the new phase 3 route, and anything that is not
+  `GET`.
+- **Install** stores `index.html` and the hashed files it names, so the
+  first launch after an install or update works offline. `build-web.sh`
+  stamps the list of those files into `sw.js` beside the build, the same
+  way it stamps the build.
+- **Activate** deletes every `cookie-app-*` cache but its own.
+
+The worker still calls `skipWaiting` and `clients.claim`, and the page
+still registers it with `updateViaCache: "none"`, so a new build's worker
+replaces the old one on the next check.
+
+### 3.2 The page and its daemon stay on one build
+
+The daemon embeds the web bundle it serves, so it knows that build's stamp.
+
+- **`ServerHello.web_build`** (client protocol, next minor): the stamp of
+  the bundle the daemon serves; absent when it serves none. `build-web.sh`
+  writes the stamp into `index.html` as `<meta name="cookie-web-build">`
+  too, after computing it from the unstamped file, so the page knows its
+  own.
+- When the page connects to the daemon that serves it (`plugins::serves_page`
+  already tells) and the two stamps differ, it is running a cached old
+  build. It asks its worker to update (`registration.update()`), waits for
+  the new worker to take over or two seconds, and reloads once. The reload
+  is remembered in `sessionStorage` by the pair of stamps, so a daemon whose
+  bundle is broken cannot make the page reload in a loop.
+- A page connected to another daemon (a notification's `push_daemon_url`)
+  does not compare: that daemon does not serve it.
+- Client protocol versions are backward compatible, so the old build talks
+  to the new daemon safely until the reload.
+
+### 3.3 A first connection that fails waits for the daemon
+
+A launch with a stored URL and token (`connects_by_itself`) that cannot
+reach the daemon (the socket does not open, or the handshake times out)
+goes to `Reconnecting` with the shared backoff, as a dropped connection
+does, instead of `Failed`. The `online` event, the tab showing again, and
+**Retry** redial at once, as now. The connect screen shows the reconnect
+state over the daemon's URL with a **Change** link to the form.
+
+A refused token, or a daemon that refuses the protocol, still ends on
+`Failed`: waiting would not change either.
+
+Before phase 2, an offline launch shows this waiting screen; with phase 2,
+the cached workspace (section 4.4).
+
+## 4. Phase 2: recent sessions are kept in the browser
+
+### 4.1 What is kept
+
+The page keeps, per daemon, in one IndexedDB database (`cookie-cache`):
+
+- **The session list:** the `session.list` answer the sidebar shows, with
+  the session trees of the cached sessions (section 4.2), so their rows,
+  titles, projects, pins, and unread marks show.
+- **Sessions:** for each session of the **8 most recently viewed trees**
+  (the trees the page already keeps subscribed, `RECENT_SUBSCRIBED_TREES`;
+  **D2**), its newest window and everything after it:
+  - the `from: "tail"` answer the page opened it with: `window` (`header`,
+    `older_cursor`, `gap`), `events`, `cut`, and `spans`;
+  - every stored event that arrived after it, with its `cut` and `spans`;
+  - `last_seq` and `last_event_at`, the cursor to read on from;
+  - its size, and when it was last viewed.
+- **Not kept:** live deltas of a reply still streaming (the next read has
+  them), older pages read by scrolling (**D4**), and whole cut results read
+  with `event.read`.
+
+Events are kept as the protocol sends them (JSON of `StoredEvent` and the
+answer's types), not as the page's projection: the protocol is versioned
+and stable, so a cache written by one build is read by the next.
+
+**Limits (D3):** 2 MiB per session and 32 MiB per daemon. A session over
+its limit drops its copy and opens from a fresh tail read next time (it is
+not trimmed from the old end, which would leave its `header` wrong). Over
+the daemon's limit, the least recently viewed trees go first.
+
+### 4.2 Writing
+
+- The page writes a session's copy when its tail answer arrives, and appends
+  events as they arrive, batched: at most once a second, and at once when
+  the page is hidden (`visibilitychange`) or leaves (`pagehide`), since a
+  phone may close a hidden page without warning.
+- A tree leaving the 8 recent ones, a session deleted or archived, or
+  `stale_cursor` drops that copy.
+- Two tabs of the page write the same database: a write never replaces a
+  copy with one whose `last_seq` is older.
+- **Forget** (Settings › This browser) deletes the daemon's whole cache, as
+  it deletes its token. A share guest's page writes nothing.
+
+### 4.3 The daemon's identity
+
+- **`ServerHello.store_id`** (client protocol, next minor): a random id the
+  daemon makes once and keeps in its data root. A cache is kept under the
+  daemon URL and this id; a connection that answers with another id (a
+  different daemon now at that address, or a data root started afresh)
+  deletes the cache for that URL before anything of it is shown again.
+- Until the first connection answers, the page shows the copy kept under
+  its URL: the id cannot be checked before then.
+
+### 4.4 Launching from the cache
+
+1. Before connecting, the page reads the cached list and the session it is
+   about to open: a notification's `#session=`, else the last one open.
+   Other cached sessions are read when opened.
+2. It folds them into the store as it folds a tail answer (`header`, then
+   events), and shows the workspace with the reconnecting pill: the same
+   screen as a dropped connection today, so everything that needs the
+   daemon is already disabled or waits.
+3. A session opened from the cache that has none shows the transcript's
+   loading skeleton until it is read.
+
+### 4.5 Reading on from the copy
+
+When the connection is up, each cached session the page subscribes reads
+on from its copy: `event.subscribe` with `cursor: last_seq`,
+`cursor_timestamp: last_event_at`, the display view, and a byte budget.
+
+- **Resume or tail** (client protocol, next minor; **D6**): `cursor` with
+  `max_bytes`, which today only `from: "tail"` takes, means "the events
+  after the cursor if they fit in `max_bytes`, else a tail answer". The
+  answer to the second case carries `window`, and the page replaces the
+  copy with it. Without it, a phone offline for a day would read the whole
+  day's events of every cached session to catch up.
+- `stale_cursor` (a revert since): the copy is dropped and the session
+  reads its tail, as now.
+- A session whose copy shows a run going reads its tail instead, as a
+  reconnect already does: only a fresh read gets the reply streaming now.
+- The session list is read again whole, as now (**D7**).
+
+## 5. Phase 3: the service worker fetches on push
+
+### 5.1 A ticket in the push
+
+The push payload gains `fetch`, for the session it names:
+
+```json
+{
+  "v": 1,
+  "kind": "settled",
+  "session": "01JB…",
+  "fetch": { "ticket": "q9Zk…", "expires": "2026-12-17T14:12:11Z" },
+  "…": "the other fields, as now"
+}
+```
+
+- `ticket` is `HMAC-SHA256(daemon token, "cookie-push-events/1" ‖ session
+  ‖ expires)`, cut to 128 bits, base64url: derived like the page ticket
+  and folder keys ([folder artifacts](folder-artifacts.md) section 6.1).
+  Nothing is stored; rotating the token revokes every ticket.
+- It opens one session's display view, read-only, until `expires`: **10
+  minutes** after the push (**D8**).
+- The payload stays under its 3 KiB cap: the ticket adds about 80 bytes.
+- A worker that does not know `fetch` ignores it.
+
+### 5.2 The route
+
+`GET /push-events/<session>?ticket=…&expires=…&cursor=…&cursor_timestamp=…`
+on the daemon's listener (not the `[public]` one; **D9**):
+
+- Answers what `event.subscribe` would, as JSON: the display view, resume
+  or tail within 256 KiB (`HISTORY_WINDOW_DEFAULT_BYTES`), or a tail
+  without `cursor`. It registers no live tail and takes no ownership.
+- Refuses with 404 an expired or wrong ticket, a ticket for another
+  session, or an archived or deleted session, without saying which.
+- Sends `Access-Control-Allow-Origin: *` and no credentials: the ticket in
+  the URL is the whole authority, and the worker's origin may differ from
+  the daemon's (a page served by one daemon receives another's pushes).
+- `Cache-Control: no-store`, the same `Referrer-Policy` as `/s/`.
+
+### 5.3 The worker
+
+On a push with `fetch`:
+
+1. It shows the notification first, as now: the fetch never delays or
+   prevents it.
+2. Inside the same `waitUntil`, it reads the session's cursor from the
+   cache (section 4.1) and the daemon URL the page mirrored for it (the
+   page writes `push_daemon_url` to IndexedDB too, since a worker cannot
+   read `localStorage`), and fetches the route with a 20-second timeout.
+3. It writes the answer as it came to an `inbox` store, keyed by session,
+   without decoding events: only the page folds events.
+4. A failure (offline, expired, refused) is dropped silently: the page
+   reads the session itself on open, as without this phase.
+
+The page merges a session's inbox entries when it opens that session or
+reads its copy: events after its `last_seq` are appended, a tail answer
+replaces the copy, and entries older than the copy are discarded.
+
+A push for the session open in a visible page needs no fetch, but the
+daemon does not push to a user who is watching (push notifications
+section 8), so the worker does not check.
+
+## 6. Security and privacy
+
+- **Transcripts are stored on the device, unencrypted,** in the page's
+  origin storage, as the token already is (**D5**). Anyone with the
+  unlocked device and the browser's developer tools, or with the device's
+  storage, can read the cached sessions: tool output, file contents, and
+  commands included. **Forget** deletes them; clearing the site's data in
+  the browser does too.
+- Only the page's origin reads the cache, and whatever can read the
+  origin's storage can already read the daemon token beside it: the cache
+  adds no new reader. A share guest's page writes none.
+- The push ticket travels inside the end-to-end encrypted payload: the
+  push service cannot read it. Push notifications section 11's "the
+  service worker has no token and makes no daemon request" becomes: it
+  has no token, and makes one request, with a ticket for one session's
+  display view that expires in minutes.
+- `preview = "status"` keeps the lock screen free of content; it does not
+  stop the fetch, which only reaches the device's storage.
+
+## 7. Decisions for the user
+
+**D1: how `index.html` is served.**
+(a) **Network first, 1-second timeout,** then the cache. With a working
+network the page always matches its daemon, and a daemon update needs no
+reload; offline or on a slow network it opens from the cache within a
+second. (b) **Cache first,** fetching in the background: always instant,
+but every first launch after a daemon update starts the old build and
+reloads once (section 3.2). Recommended: **(a)**; the daemon here updates
+often.
+
+**D2: which sessions are kept.** (a) **The sessions of the 8 most
+recently viewed trees,** matching what the page keeps subscribed.
+(b) Every session opened in the last N days. Recommended: **(a)**.
+
+**D3: limits.** 2 MiB per session and 32 MiB per daemon (a tail window is
+256 KiB, so a session's copy holds several days of its newest work).
+Recommended as written.
+
+**D4: older history.** Pages read by scrolling up are not kept, and an
+offline transcript ends at its newest window's top. Recommended as
+written: keeping them makes the copy's size and its `header` harder to
+keep right.
+
+**D5: transcripts on the device.** Stored unencrypted in the browser, as
+the token is; deleted by **Forget**. Encrypting them with a key the page
+holds would protect nothing the token does not already open. Recommended:
+accept, and say so on the guide's install page.
+
+**D6: resume or tail.** A protocol addition so catching up after a long
+time offline costs at most one window per session. Recommended: **add it**
+in phase 2.
+
+**D7: the session list.** Read whole on every connection, as now, rather
+than adding `session.list` "changed since". The list is small and the
+cached copy already shows at once. Recommended: **leave the list read as
+it is**.
+
+**D8: the push ticket.** One session, display view, 10 minutes, derived
+from the token. Recommended as written.
+
+**D9: where the route listens.** The daemon's own listener only, not
+`[public]`, with `Access-Control-Allow-Origin: *`. Recommended as written.
+
+**D10: which pushes fetch.** Every push with a session: `settled`,
+`approval`, and `question` (an approval's session shows the command
+waiting). Recommended as written.
+
+## 8. Tests
+
+- **Phase 1:**
+  - Web unit tests: the worker caches hashed files and stores the build's
+    files on install, serves `index.html` network first and falls back to
+    the cache, deletes old builds' caches, and leaves `/ws`, `/runtime`,
+    `/plugins/`, `/s/`, and `/push-events/` alone (replacing
+    `the_service_worker_is_network_only`).
+  - Server tests: `web_build` matches the embedded bundle's stamp; the
+    existing "caches nothing" test is updated.
+  - Page scenarios: with the daemon stopped, a reload opens the page from
+    the cache and shows the waiting screen, and it connects once the
+    daemon starts; a page whose build differs from the daemon's reloads
+    once, and not twice.
+- **Phase 2:**
+  - `client_state` tests: a session folded from a kept copy and then read
+    on from its cursor ends equal to one read whole; a `stale_cursor` and a
+    resume-or-tail answer replace the copy; limits drop the least recently
+    viewed trees.
+  - Protocol and server tests: `cursor` with `max_bytes` answers events
+    when they fit and a tail answer when they do not; `store_id` is stable
+    across restarts.
+  - Page scenarios: after a reload with the daemon stopped, the session
+    list and the last session show, read-only, under the reconnecting
+    pill; once the daemon answers, only events after the copy are read
+    (counted on the socket); **Forget** empties the database; a different
+    `store_id` drops the copy.
+- **Phase 3:**
+  - Server tests: the route answers with a valid ticket, and 404 for an
+    expired one, another session's, a wrong one, and after token rotation;
+    it registers no tail; the payload stays under its cap.
+  - Page scenario: a push with a ticket, delivered with the page closed,
+    leaves an inbox entry; opening the session with the daemon stopped
+    shows the announced turn.
+
+## 9. Documentation
+
+- The guide's [web client page](../clients/web.md) "Installing as an app":
+  the app opens offline, keeps recent sessions on the device, and what
+  **Forget** deletes.
+- [Web client](web-client.md) section 9 and [push
+  notifications](push-notifications.md) sections 5.2, 9.2, and 11: notes
+  pointing here for what changed.
+- The client protocol reference for `web_build`, `store_id`, and resume or
+  tail.

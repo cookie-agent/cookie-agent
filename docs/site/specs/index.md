@@ -136,6 +136,7 @@ Each record's status is the word on its own Status line: **implemented**,
 - [The web transcript mounts only the rows near the view](web-transcript-virtualization.md): implemented
 - [Send feedback: a sent message stays visible until recorded](send-feedback.md): implemented
 - [The compaction divider](compaction-divider.md): implemented
+- [The web app offline: cached files, cached sessions, and fetching on push](offline-web-app.md): draft
 
 ## Refactors
 
