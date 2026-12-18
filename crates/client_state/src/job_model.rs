@@ -323,7 +323,7 @@ impl JobLevels {
 
     /// The effort to save when the user picks the level with `id`: the
     /// middle of its band, or none for the default level. `None` for an id
-    /// that is not a level too, so callers check [`Self::position`] first.
+    /// that is not a level too, so callers check it with [`Self::named`] first.
     pub fn effort_of(&self, id: &str) -> Option<i64> {
         let level = self.levels.levels.iter().find(|level| level.id == id)?;
         if self.is_default(level) {

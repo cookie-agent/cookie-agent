@@ -23,7 +23,7 @@
 //!   fetched_at }`, `answer` being the daemon's JSON text, undecoded. The page
 //!   folds it into the session's copy when it opens it
 //!   (`offline_cache::merge_inbox`) and deletes it.
-//! - `daemons` also holds, under the key [`PUSH_DAEMON`], what the worker
+//! - `daemons` also holds, under the key `push_daemon`, what the worker
 //!   cannot read from `localStorage`: `{ url, base }`, the daemon that
 //!   pushes to this browser and the address of its page, where the push
 //!   events route is.

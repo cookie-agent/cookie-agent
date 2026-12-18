@@ -47,7 +47,7 @@ async fn foreground_delegate_and_its_fork_page_after_delayed_compaction_releases
             false,
             None,
             None,
-            16_384,
+            32_768,
             None,
         );
     fixture.engine.register_tool_provider(

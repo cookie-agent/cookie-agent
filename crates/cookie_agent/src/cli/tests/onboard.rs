@@ -44,7 +44,7 @@ async fn cookie_onboard_sets_the_models() {
     assert!(
         io.output
             .iter()
-            .any(|line| line.contains("1. high (Enter)")),
+            .any(|line| line.trim() == "2. high (Enter)"),
         "the default model preselects its default variant: {:?}",
         io.output
     );
