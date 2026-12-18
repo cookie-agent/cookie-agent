@@ -2523,12 +2523,13 @@ def session_depth(browser):
     def reopen():
         # A load of its own: going to the address the page already shows can
         # return before the old page is gone, and the checks below read it.
+        # By a link to the root: the page's own reopen goes to the session the
+        # browser's copy last noted open, which is written a second after a
+        # change, so it can still be the subagent the scenario just left.
         browser.go("about:blank")
-        browser.go(LINK.split("#")[0])
+        browser.go(LINK.split("#")[0] + "#session=%s" % root)
         browser.wait("the connection", lambda: browser.text("#connected") != "")
         browser.wait("the session row", lambda: count(browser, 'aside [data-session="%s"]' % root) == 1)
-        if count(browser, 'aside [data-session="%s"][aria-current=true]' % root) == 0:
-            click_row(browser, 'aside [data-session="%s"]' % root)
         browser.wait("the session again", lambda: browser.text("#session-title") == root_title)
     reopen()
     browser.wait("the remembered expanded tree", lambda: tree_state(browser) == "expanded" and count(browser, group_fold) == 1)
