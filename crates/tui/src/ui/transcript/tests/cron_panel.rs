@@ -312,6 +312,7 @@ async fn a_subagent_on_screen_is_targeted_as_a_subagent() {
         ),
         &request,
         &[],
+        &Default::default(),
     )
     .expect("the form");
     assert_eq!(
@@ -358,7 +359,7 @@ async fn a_form_names_only_the_fields_of_a_job() {
         text: String::new(),
         original: String::new(),
     };
-    let parse = |text: &str| parse_form(text, &request, &[]).map(|_| ());
+    let parse = |text: &str| parse_form(text, &request, &[], &Default::default()).map(|_| ());
     assert_eq!(
         parse("name: a\nschedule: in 5m\n"),
         Err("the form needs the --- line before the prompt".into())
@@ -388,6 +389,7 @@ async fn a_form_names_only_the_fields_of_a_job() {
         "# comment\ntarget: new\nagent: builder\nschedule: at 2026-10-23T03:00:00Z\n---\nabove\n---\nbelow\n",
         &request,
         &[],
+        &Default::default(),
     )
     .expect("the form");
     assert_eq!(draft.prompt, "above\n---\nbelow\n");
@@ -397,15 +399,17 @@ async fn a_form_names_only_the_fields_of_a_job() {
         "target: new\nagent: builder\nthread_key: %Y-%m-%d\n---\nAdd an entry.\n--- thread prompt\nKeep a log.\n",
         &request,
         &[],
+        &Default::default(),
     )
     .expect("the form");
     assert_eq!(draft.prompt, "Add an entry.");
     assert_eq!(draft.thread_key, "%Y-%m-%d");
     assert_eq!(draft.thread_prompt, "Keep a log.");
     let again = parse_form(
-        &crate::ui::app::cron_panel::form_text(&draft, None, &[]),
+        &crate::ui::app::cron_panel::form_text(&draft, None, &[], &Default::default()),
         &request,
         &[],
+        &Default::default(),
     )
     .expect("the form again");
     assert_eq!(again.thread_key, draft.thread_key);
@@ -706,7 +710,7 @@ fn a_keyed_jobs_form_says_which_thread_its_next_fire_goes_to() {
     let mut draft = CronDraft::for_new_session(bare_template("builder".parse().unwrap()));
     draft.schedule = "0 3 * * *".to_owned();
     let preview = |draft: &CronDraft| {
-        crate::ui::app::cron_panel::form_text(draft, None, &[])
+        crate::ui::app::cron_panel::form_text(draft, None, &[], &Default::default())
             .lines()
             .filter(|line| line.starts_with('#') && line.contains("dailythread"))
             .count()
@@ -714,4 +718,124 @@ fn a_keyed_jobs_form_says_which_thread_its_next_fire_goes_to() {
     assert_eq!(preview(&draft), 0);
     draft.thread_key = "dailythread".to_owned();
     assert_eq!(preview(&draft), 1);
+}
+
+#[test]
+fn a_forms_level_line_saves_its_bands_middle_and_a_line_left_alone_keeps_the_number() {
+    use cookie_agent_client_state::cron::{CronDraft, bare_template};
+    use cookie_agent_client_state::job_model::JobModels;
+    use cookie_agent_protocol::{JobModel, effort_band_middle};
+
+    let models = [catalog_model("a/m", &["low", "mid", "high"], Some("mid"))];
+    let agents = [descriptor("builder", true)];
+    let known = JobModels {
+        models: &models,
+        agents: &agents,
+        defaults: None,
+    };
+    let opened = |effort| {
+        let mut template = bare_template("builder".parse().expect("agent"));
+        template.model = Some(JobModel {
+            model: Some("a/m".to_owned()),
+            effort,
+        });
+        let draft = CronDraft::for_new_session(template.clone());
+        let text = crate::ui::app::cron_panel::form_text(&draft, None, &[], &known);
+        CronEditRequest {
+            job: None,
+            session: None,
+            template: Some(template),
+            text: text.clone(),
+            original: text,
+        }
+    };
+    let parse = |request: &CronEditRequest, level: &str| {
+        let text = with_field(&request.text, "level", level);
+        parse_form(&text, request, &[], &known)
+    };
+
+    // The default level shows as an empty line; picking a level saves the
+    // middle of its band.
+    let fresh = opened(None);
+    assert!(fresh.text.contains("\nlevel: \n"), "{}", fresh.text);
+    assert_eq!(
+        parse(&fresh, "high").expect("form").effort,
+        effort_band_middle(2, 3)
+    );
+    assert_eq!(
+        parse(&fresh, "LOW").expect("form").effort,
+        effort_band_middle(0, 3)
+    );
+    assert_eq!(parse(&fresh, "mid").expect("form").effort, None);
+    let error = parse(&fresh, "huge").expect_err("not a level");
+    assert!(error.contains("low, mid, high"), "{error}");
+
+    // A number already there shows as its level, and stays while the line
+    // is left as shown.
+    let stored = opened(effort_band_middle(0, 3));
+    assert!(stored.text.contains("\nlevel: low\n"), "{}", stored.text);
+    assert_eq!(
+        parse(&stored, "low").expect("form").effort,
+        effort_band_middle(0, 3)
+    );
+    assert_eq!(parse(&stored, "").expect("form").effort, None);
+}
+
+/// Visual preview of the panel with a job that names a model and a level,
+/// dumped for `scripts/tui_preview_png.py`:
+///
+/// ```sh
+/// PREVIEW_OUT=/tmp/cron.jsonl cargo test -p cookie_agent_tui cron_panel_preview -- --ignored
+/// ```
+#[tokio::test]
+#[ignore = "manual visual preview"]
+async fn cron_panel_preview() {
+    use crate::theme::{ColorLevel, Theme, ThemeKind};
+    use cookie_agent_protocol::{CronTarget, JobModel};
+    use ratatui::{Terminal, backend::TestBackend};
+
+    let out = std::env::var("PREVIEW_OUT").expect("PREVIEW_OUT");
+    let (mut app, _, _) = cron_app().await;
+    app.theme = Theme::new(
+        if std::env::var("PREVIEW_DARK").is_ok() {
+            ThemeKind::Dark
+        } else {
+            ThemeKind::Default
+        },
+        ColorLevel::TrueColor,
+    );
+    app.models = vec![catalog_model("a/m", &["low", "mid", "high"], Some("mid"))];
+    app.agents = vec![descriptor("builder", true)];
+    let mut listing = crate::ui::app::cron_panel::sample_crons();
+    for job in &mut listing.jobs {
+        if let CronTarget::New(template) = &mut job.target {
+            template.model = Some(JobModel {
+                model: Some("a/m".to_owned()),
+                effort: Some(94),
+            });
+        }
+    }
+    app.run_command(SlashCommand::Cron).await;
+    app.cron_panel.install(Ok(listing));
+    app.handle_key(key(KeyCode::Down)).await;
+    let mut terminal = Terminal::new(TestBackend::new(140, 40)).unwrap();
+    terminal.draw(|frame| app.draw_for_test(frame)).unwrap();
+    let buffer = terminal.backend().buffer();
+    let mut dump = String::new();
+    for y in 0..buffer.area.height {
+        let row = (0..buffer.area.width)
+            .map(|x| {
+                let cell = &buffer[(x, y)];
+                json!([
+                    cell.symbol(),
+                    format!("{:?}", cell.fg),
+                    format!("{:?}", cell.bg),
+                    format!("{:?}", cell.modifier),
+                ])
+            })
+            .collect::<Vec<_>>();
+        dump.push_str(&serde_json::to_string(&row).unwrap());
+        dump.push('\n');
+    }
+    std::fs::write(out, dump).unwrap();
 }

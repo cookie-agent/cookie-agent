@@ -247,13 +247,13 @@ fn a_thread_prompt_label_names_its_owner_or_its_id() {
 fn details_name_the_target_session_and_new_session_fields() {
     let zone = TimeZone::UTC;
     let in_session = webhook(serde_json::json!({}));
-    let lines = detail_lines(&in_session, "u", &zone, &[], |_| None);
+    let lines = detail_lines(&in_session, "u", &zone, &[], &Default::default(), |_| None);
     let target = lines.iter().find(|line| line.label == "target").unwrap();
     assert_eq!(target.session, Some(session(1)));
     assert!(!lines.iter().any(|line| line.label == "thread key"));
 
     let threaded = new_session_webhook();
-    let lines = detail_lines(&threaded, "u", &zone, &[], |_| None);
+    let lines = detail_lines(&threaded, "u", &zone, &[], &Default::default(), |_| None);
     let labels: Vec<&str> = lines.iter().map(|line| line.label).collect();
     for label in [
         "thread key",
@@ -278,7 +278,11 @@ fn a_webhook_form_round_trips_and_changes_nothing() {
     // Through the text form too.
     let mut reread = draft.clone();
     reread
-        .apply_form(&draft.form_text("a new session", &[]), &[])
+        .apply_form(
+            &draft.form_text("a new session", &[], &Default::default()),
+            &[],
+            &Default::default(),
+        )
         .unwrap();
     assert_eq!(reread, draft);
     assert!(!update_changes_anything(
@@ -289,7 +293,11 @@ fn a_webhook_form_round_trips_and_changes_nothing() {
     let draft = WebhookDraft::of_webhook(&in_session);
     let mut reread = draft.clone();
     reread
-        .apply_form(&draft.form_text("this session", &[]), &[])
+        .apply_form(
+            &draft.form_text("this session", &[], &Default::default()),
+            &[],
+            &Default::default(),
+        )
         .unwrap();
     assert_eq!(reread, draft);
     assert!(!update_changes_anything(
@@ -404,7 +412,11 @@ fn a_session_title_is_checked_and_round_trips_through_the_text_form() {
     draft.title_auto = true;
     let mut reread = draft.clone();
     reread
-        .apply_form(&draft.form_text("a new session", &[]), &[])
+        .apply_form(
+            &draft.form_text("a new session", &[], &Default::default()),
+            &[],
+            &Default::default(),
+        )
         .unwrap();
     assert_eq!(reread.title.trim(), "Shop issues");
     assert!(reread.title_auto);
@@ -413,7 +425,11 @@ fn a_session_title_is_checked_and_round_trips_through_the_text_form() {
         draft.title = bad;
         assert!(draft.create_params().is_err(), "{:?}", draft.title);
     }
-    assert!(reread.apply_form("title_auto: maybe\n---\n", &[]).is_err());
+    assert!(
+        reread
+            .apply_form("title_auto: maybe\n---\n", &[], &Default::default())
+            .is_err()
+    );
 
     let mut in_session = WebhookDraft::for_session(session(1), false);
     in_session.title = "Issues".to_owned();
@@ -437,13 +453,19 @@ fn a_text_form_refuses_what_its_target_cannot_take() {
     ];
     for text in refused {
         let before = in_session.clone();
-        assert!(in_session.apply_form(text, &[]).is_err(), "{text:?}");
+        assert!(
+            in_session
+                .apply_form(text, &[], &Default::default())
+                .is_err(),
+            "{text:?}"
+        );
         assert_eq!(in_session, before, "a refused form changes nothing");
     }
     in_session
         .apply_form(
             "name: CI\nfilter: header:X-Event=failed\nfilter: json:/branch=main\n---\nLook.\n",
             &[],
+            &Default::default(),
         )
         .unwrap();
     assert_eq!(in_session.name, "CI");
@@ -455,12 +477,17 @@ fn a_text_form_refuses_what_its_target_cannot_take() {
     new.apply_form(
         "permission_mode: ask\nthread_key: json:/n\n---\nEvent.\n--- thread prompt\nOnce.\n",
         &[],
+        &Default::default(),
     )
     .unwrap();
     assert_eq!(new.permission_mode, Some(PermissionMode::Ask));
     assert_eq!(new.thread_prompt, "Once.");
     assert!(
-        new.apply_form("permission_mode: sometimes\n---\n", &[])
-            .is_err()
+        new.apply_form(
+            "permission_mode: sometimes\n---\n",
+            &[],
+            &Default::default()
+        )
+        .is_err()
     );
 }

@@ -727,7 +727,14 @@ button below the panel:
 A job is created and edited as a short form in `$VISUAL` or `$EDITOR`:
 `key: value` lines, then the prompt after a `---` line, and for a new-session
 job the thread prompt after a `--- thread prompt` line.
-Lines starting with `#` explain the fields and are ignored.
+Lines starting with `#` explain the fields and are ignored. `model:` takes
+the agent's own models (empty), `default_model`, `small_model`,
+`utility_model`, or a model key (for an ACP agent, one of its own model
+values), and `level:` one of that model's levels by name, such as `high`;
+empty is the model's default level, and a name the model does not have is
+refused with its levels listed. Leave `level:` as it was shown and the saved
+level stays, whatever model you change to. The list and details name the
+level (`small_model · medium`), never a number.
 
 ```text
 name: Nightly dependency check
@@ -791,7 +798,8 @@ refreshes when any client or agent changes a webhook.
 `/webhooks new` opens a new webhook's form for the session on screen
 directly. A webhook is edited as a form in your editor, as `/cron` edits its
 jobs, with the prompt after a `---` line and the thread prompt after a
-`--- thread prompt` line. The target is fixed when the form opens.
+`--- thread prompt` line. The target is fixed when the form opens. Its
+`model:` and `level:` lines work as a [job's](#scheduled-prompts).
 
 ```text
 name: GitHub issues

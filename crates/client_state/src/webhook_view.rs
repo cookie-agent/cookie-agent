@@ -23,10 +23,12 @@ pub struct TargetWords {
 }
 
 /// [`TargetWords`] for `webhook`. `title` names a session the client knows;
-/// `projects` is the client's `project.list`.
+/// `projects` is the client's `project.list`; `models` names the model and
+/// level of a new-session target.
 pub fn target_words(
     webhook: &Webhook,
     projects: &[ProjectInfo],
+    models: &crate::job_model::JobModels<'_>,
     title: impl Fn(SessionId) -> Option<String>,
 ) -> TargetWords {
     let name = |session: SessionId| {
@@ -47,6 +49,13 @@ pub fn target_words(
         },
         WebhookTarget::New(template) => {
             let mut rest = format!("new sessions · {}", template.agent);
+            if let Some(reading) = crate::cron::template_model_reading(
+                &template.agent,
+                template.model.as_ref(),
+                models,
+            ) {
+                rest.push_str(&format!(" · {reading}"));
+            }
             if template.project.is_some() {
                 rest.push_str(&format!(
                     " · {}",

@@ -131,6 +131,10 @@ pub(crate) struct WebhookCreateArgs {
     /// `small_model`, `utility_model`, or an ACP agent's model value.
     #[arg(long, conflicts_with = "session")]
     model: Option<String>,
+    /// New sessions: how much they think, a level of the model by name such
+    /// as `low` or `high`; the model's default level when omitted.
+    #[arg(long, value_name = "LEVEL", conflicts_with = "session")]
+    level: Option<String>,
     /// New sessions: their permission mode; `auto-approve-n` when omitted.
     #[arg(long, value_enum, conflicts_with = "session")]
     permission_mode: Option<PermissionModeArg>,
@@ -204,8 +208,13 @@ pub(crate) struct WebhookEditArgs {
     #[arg(long, value_enum)]
     delivery: Option<DeliveryArg>,
     /// New sessions: the model, as `create` takes it; an empty one removes it.
+    /// The level stays and lands on the new model's levels.
     #[arg(long)]
     model: Option<String>,
+    /// New sessions: a level of the model by name, as `create` takes it; an
+    /// empty one is the model's default level.
+    #[arg(long, value_name = "LEVEL")]
+    level: Option<String>,
     /// New sessions: their permission mode.
     #[arg(long, value_enum)]
     permission_mode: Option<PermissionModeArg>,
@@ -516,6 +525,7 @@ fn secret_line<I: MemoryIo>(io: &mut I, secret: Option<&str>) -> anyhow::Result<
 struct HookNames {
     titles: Vec<(SessionId, String)>,
     projects: Vec<ProjectInfo>,
+    catalog: super::cron::JobCatalog,
 }
 
 impl HookNames {
@@ -542,6 +552,15 @@ impl HookNames {
                 titles.push((session, title.as_str().to_owned()));
             }
         }
+        let names_model = hooks.iter().any(|hook| match &hook.target {
+            WebhookTarget::New(template) => template.model.is_some(),
+            _ => false,
+        });
+        let catalog = if names_model {
+            super::cron::JobCatalog::load(client).await
+        } else {
+            super::cron::JobCatalog::default()
+        };
         let names_project = hooks.iter().any(|hook| match &hook.target {
             WebhookTarget::New(template) => template.project.is_some(),
             _ => false,
@@ -555,7 +574,11 @@ impl HookNames {
         } else {
             Vec::new()
         };
-        Self { titles, projects }
+        Self {
+            titles,
+            projects,
+            catalog,
+        }
     }
 
     fn title(&self, session: SessionId) -> Option<String> {
@@ -566,7 +589,9 @@ impl HookNames {
     }
 
     fn target(&self, target: &WebhookTarget) -> String {
-        webhook::target_label(target, &self.projects, |session| self.title(session))
+        webhook::target_label(target, &self.projects, &self.catalog.view(), |session| {
+            self.title(session)
+        })
     }
 }
 
@@ -598,9 +623,14 @@ fn list_lines(hook: &Webhook, target: &str, url: &str) -> Vec<String> {
 fn show_lines(hook: &Webhook, url: &str, names: &HookNames, zone: &TimeZone) -> Vec<String> {
     let mut lines = vec![webhook::webhook_title(hook)];
     lines.extend(
-        webhook::detail_lines(hook, url, zone, &names.projects, |session| {
-            names.title(session)
-        })
+        webhook::detail_lines(
+            hook,
+            url,
+            zone,
+            &names.projects,
+            &names.catalog.view(),
+            |session| names.title(session),
+        )
         .into_iter()
         .map(|detail| match detail.session {
             Some(session) => format!("{}: {} · session {session}", detail.label, detail.value),
@@ -689,6 +719,10 @@ async fn create_draft(client: &Client, args: WebhookCreateArgs) -> anyhow::Resul
             }
             let mut draft = WebhookDraft::for_new_session(template);
             draft.model = args.model.unwrap_or_default();
+            if let Some(level) = &args.level {
+                draft.effort =
+                    super::cron::level_effort(client, &draft.agent, &draft.model, level).await?;
+            }
             draft.permission_mode = args.permission_mode.map(Into::into);
             draft.thread_key = args.thread_key.unwrap_or_default();
             draft.thread_prompt = args.thread_prompt.unwrap_or_default();
@@ -764,6 +798,10 @@ async fn edit_update(
             anyhow::ensure!(new, "{flag} is for a webhook that starts new sessions");
             *field = value;
         }
+    }
+    if let Some(level) = &changes.level {
+        anyhow::ensure!(new, "--level is for a webhook that starts new sessions");
+        draft.effort = super::cron::level_effort(client, &draft.agent, &draft.model, level).await?;
     }
     if let Some(auto) = changes.title_auto {
         anyhow::ensure!(

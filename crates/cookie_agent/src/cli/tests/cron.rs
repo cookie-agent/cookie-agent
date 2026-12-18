@@ -234,6 +234,29 @@ async fn cookie_cron_manages_the_daemon_jobs() {
         Some(cookie_agent_protocol::PermissionMode::Ask)
     );
 
+    // A level is looked up by name on the model's own levels; a model that
+    // has none refuses it, and the job is left alone.
+    let mut io = ScriptedMemoryIo::new(&[], &[]);
+    let refused = run_cron_with(
+        &client,
+        command(&[
+            "edit",
+            &id.to_string(),
+            "--model",
+            "custom.local/test",
+            "--level",
+            "high",
+        ]),
+        &mut io,
+    )
+    .await
+    .unwrap_err();
+    assert!(format!("{refused:#}").contains("no levels"), "{refused:#}");
+    assert_eq!(
+        client.list_crons().await.unwrap().jobs[0].target,
+        jobs[0].target
+    );
+
     let mut io = ScriptedMemoryIo::new(&[], &[]);
     run_cron_with(&client, CronCommand::List, &mut io)
         .await

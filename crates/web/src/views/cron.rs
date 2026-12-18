@@ -6,6 +6,7 @@
 
 use std::time::Duration;
 
+use cookie_agent_client_state::job_model::JobLevels;
 use cookie_agent_client_state::{
     cron::{
         CronDraft, CronDraftTarget, delivery_label, detail_lines, fire_outcome, job_title,
@@ -24,7 +25,7 @@ use super::{
     manage::{CONFIRM, EDITOR_ACTIONS, EDITOR_PAGE, FIELD, STATE},
 };
 use crate::{
-    cron::{clock_title, model_pins, session_name, zone_at},
+    cron::{JobModelData, clock_title, session_name, zone_at},
     icons::Glyph,
     modes::MODES,
     workspace::{CronForm, Workspace},
@@ -122,8 +123,9 @@ fn job_row(
     let title = job_title(&job);
     let reading = schedule_reading(&job.schedule, job.max_runs, &zone);
     let schedule = schedule_text(&job.schedule, &zone);
+    let data = JobModelData::of(workspace);
     let target = workspace.projects.with_untracked(|projects| {
-        target_label(&job.target, projects, |session| {
+        target_label(&job.target, projects, &data.models(), |session| {
             workspace
                 .sessions
                 .with_untracked(|sessions| session_name(sessions, session))
@@ -292,9 +294,19 @@ fn job_details(
             .sessions
             .with_untracked(|sessions| session_name(sessions, session))
     };
+    let data = JobModelData::of(workspace);
     let lines = workspace
         .projects
-        .with_untracked(|projects| detail_lines(&job, now.get_untracked(), &zone, projects, title))
+        .with_untracked(|projects| {
+            detail_lines(
+                &job,
+                now.get_untracked(),
+                &zone,
+                projects,
+                &data.models(),
+                title,
+            )
+        })
         .into_iter()
         .map(|detail| {
             let value = match detail.session {
@@ -455,6 +467,7 @@ fn cron_form(workspace: Workspace, form: CronForm) -> impl IntoView {
         draft.agent.clone()
     });
     let model = RwSignal::new(draft.model.clone());
+    let effort = RwSignal::new(draft.effort);
     let mode = RwSignal::new(draft.permission_mode);
     let thread_key = RwSignal::new(draft.thread_key.clone());
     let thread_prompt = RwSignal::new(draft.thread_prompt.clone());
@@ -481,8 +494,9 @@ fn cron_form(workspace: Workspace, form: CronForm) -> impl IntoView {
         }
     };
     let target_note = editing.as_ref().map(|job| {
+        let data = JobModelData::of(workspace);
         workspace.projects.with_untracked(|projects| {
-            target_label(&job.target, projects, |id| {
+            target_label(&job.target, projects, &data.models(), |id| {
                 workspace
                     .sessions
                     .with_untracked(|sessions| session_name(sessions, id))
@@ -510,14 +524,6 @@ fn cron_form(workspace: Workspace, form: CronForm) -> impl IntoView {
         }
         agents
     };
-    let pins = {
-        let mut pins = model_pins(&untrack(|| workspace.models()));
-        let current = model.get_untracked();
-        if !current.is_empty() && !pins.contains(&current) {
-            pins.insert(0, current);
-        }
-        pins
-    };
     let build = {
         let draft = draft.clone();
         let template = template.clone();
@@ -530,6 +536,7 @@ fn cron_form(workspace: Workspace, form: CronForm) -> impl IntoView {
                 delivery: delivery.get_untracked(),
                 permission_mode: mode.get_untracked(),
                 model: model.get_untracked(),
+                effort: effort.get_untracked(),
                 agent: agent.get_untracked(),
                 thread_key: thread_key.get_untracked(),
                 thread_prompt: thread_prompt.get_untracked(),
@@ -701,13 +708,7 @@ fn cron_form(workspace: Workspace, form: CronForm) -> impl IntoView {
                     </label>
                     <label class=LABEL>
                         <span class="font-bold">"Model"</span>
-                        <select id="cron-model" class=SELECT on:change=move |event| model.set(event_target_value(&event))>
-                            <option value="" selected=move || model.with(String::is_empty)>"the agent's own models"</option>
-                            {pins.clone().into_iter().map(|pin| {
-                                let (chosen, value) = (pin.clone(), pin.clone());
-                                view! { <option value=value selected=move || model.get() == chosen>{pin}</option> }
-                            }).collect_view()}
-                        </select>
+                        {model_select(workspace, "cron-model", "", agent, model)}
                     </label>
                     <label class=LABEL>
                         <span class="font-bold">"Permission mode"</span>
@@ -733,8 +734,9 @@ fn cron_form(workspace: Workspace, form: CronForm) -> impl IntoView {
                         </select>
                     </label>
                 </div>
+                {level_control(workspace, "cron-effort", agent, model, effort)}
                 {project_field(workspace, "cron-project", project)}
-                <p class=NOTE>"Each run starts a session of this agent in this project; only you can choose its model and permission mode, agents' jobs always start in auto-n."</p>
+                <p class=NOTE>"Each run starts a session of this agent in this project; only you can choose its permission mode, agents' jobs always start in auto-n; an agent may choose its model and level too."</p>
                 <label class=LABEL>
                     <span class="font-bold">"Thread key"</span>
                     <input
@@ -852,6 +854,70 @@ fn project_field(
             <span class="font-bold">"Project"</span>
             {project_select(workspace, id, project)}
         </label>
+    }
+}
+
+/// The model a new-session job's or webhook's sessions run: the agent's
+/// own, `default_model`, `small_model`, `utility_model`, or a model key; for
+/// an ACP agent, its own models. A value the list does not know stays as it
+/// is.
+pub(super) fn model_select(
+    workspace: Workspace,
+    id: &'static str,
+    label: &'static str,
+    agent: RwSignal<String>,
+    model: RwSignal<String>,
+) -> impl IntoView {
+    let choices = move || {
+        let agent = agent.get();
+        let current = model.get_untracked();
+        let data = JobModelData::of(workspace);
+        data.models().choices(&agent, &current)
+    };
+    view! {
+        <select id=id class=SELECT aria-label=label on:change=move |event| model.set(event_target_value(&event))>
+            {move || choices().into_iter().map(|choice| {
+                let chosen = choice.value.clone();
+                view! { <option value=choice.value selected=move || model.get() == chosen>{choice.label}</option> }
+            }).collect_view()}
+        </select>
+    }
+}
+
+/// The level of the model the job resolves to now, as a session's model
+/// chip offers it; the user sees level names, and picking one saves the
+/// middle of its band (`docs/site/specs/delegate-model-effort.md` section
+/// 8.4). Nothing is shown while no levels are known. Another model keeps
+/// the stored number, which lands on its levels.
+pub(super) fn level_control(
+    workspace: Workspace,
+    id: &'static str,
+    agent: RwSignal<String>,
+    model: RwSignal<String>,
+    effort: RwSignal<Option<i64>>,
+) -> impl IntoView {
+    move || {
+        let (agent, model) = (agent.get(), model.get());
+        let data = JobModelData::of(workspace);
+        let levels = data
+            .models()
+            .levels(&agent, &model)
+            .filter(JobLevels::choosable)?;
+        let current = levels
+            .selected(effort.get_untracked())
+            .map(|level| level.id.clone());
+        let shown = levels.levels.clone();
+        let on_choose = Callback::new(move |level: String| effort.set(levels.effort_of(&level)));
+        Some(view! {
+            <div class="px-1" id=id>
+                <super::effort::EffortControl
+                    levels=shown
+                    current
+                    on_choose
+                    large=workspace.narrow.get_untracked()
+                />
+            </div>
+        })
     }
 }
 

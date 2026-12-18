@@ -371,6 +371,21 @@ $acp_agents
 $memory_config
 $speech_config
 TOML
+    # Give the model three levels for the job editor's level control.
+    if [[ " $* " == *" cron "* ]]; then
+        sed -i 's/reasoning = false/reasoning = true/' "$allowing/.cookie-agent/config.toml"
+        cat >>"$allowing/.cookie-agent/config.toml" <<'TOML'
+
+[providers."custom.local".models.test.variants.low]
+reasoning = { type = "effort", value = "low" }
+
+[providers."custom.local".models.test.variants.medium]
+reasoning = { type = "effort", value = "medium" }
+
+[providers."custom.local".models.test.variants.high]
+reasoning = { type = "effort", value = "high" }
+TOML
+    fi
     # Give the Usage scenario a priced model so its cost chart has a real bucket.
     if [[ " $* " == *" workspace_usage "* ]]; then
         cat >>"$allowing/.cookie-agent/config.toml" <<'TOML'

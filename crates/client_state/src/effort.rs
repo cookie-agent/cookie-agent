@@ -183,7 +183,7 @@ pub fn chip_label(model: &str, level: Option<&str>) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use cookie_agent_protocol::{
         AcpConfigValue, AvailableVariantDescriptor, ModelCapabilities, VariantId,
     };
@@ -249,7 +249,7 @@ mod tests {
         assert_eq!(chip_label("GPT-6", None), "GPT-6");
     }
 
-    fn model(
+    pub(crate) fn model(
         variants: &[(&str, VariantOrigin)],
         order: &[&str],
         default: Option<&str>,

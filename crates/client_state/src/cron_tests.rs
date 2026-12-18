@@ -1,8 +1,9 @@
 use cookie_agent_protocol::{
-    CronJob, CronMaxRuns, CronSchedule, CronTarget, JobModel, ProducerDeliveryMode, ProjectInfo,
-    SessionId,
+    CronJob, CronMaxRuns, CronSchedule, CronTarget, ProducerDeliveryMode, ProjectInfo, SessionId,
 };
 use jiff::{Timestamp, tz::TimeZone};
+
+use crate::job_model::JobModels;
 
 use super::{
     CronDraft, cron_reading, detail_lines, fire_outcome, job_title, last_outcome, parse_max_runs,
@@ -129,18 +130,28 @@ fn a_job_without_a_name_shows_its_prompt_start() {
 #[test]
 fn targets_name_their_session_by_title() {
     let target = CronTarget::Root(session(1));
-    assert_eq!(target_label(&target, &[], |_| None), "0190a5b2");
     assert_eq!(
-        target_label(&target, &[], |_| Some("Build fixes".into())),
+        target_label(&target, &[], &JobModels::default(), |_| None),
+        "0190a5b2"
+    );
+    assert_eq!(
+        target_label(&target, &[], &JobModels::default(), |_| Some(
+            "Build fixes".into()
+        )),
         "Build fixes"
     );
     assert_eq!(
-        target_label(&CronTarget::Subagent(session(1)), &[], |_| None),
+        target_label(
+            &CronTarget::Subagent(session(1)),
+            &[],
+            &JobModels::default(),
+            |_| None
+        ),
         "subagent 0190a5b2"
     );
     let new = job(serde_json::json!({"target": {"new": {"agent": "builder"}}}));
     assert_eq!(
-        target_label(&new.target, &[], |_| None),
+        target_label(&new.target, &[], &JobModels::default(), |_| None),
         "new session · builder"
     );
 }
@@ -157,11 +168,13 @@ fn new_session_targets_name_their_project() {
         "target": {"new": {"agent": "builder", "project": id}}
     }));
     assert_eq!(
-        target_label(&in_project.target, &projects, |_| None),
+        target_label(&in_project.target, &projects, &JobModels::default(), |_| {
+            None
+        }),
         "new session · builder · 🍪 cookie"
     );
     assert_eq!(
-        target_label(&in_project.target, &[], |_| None),
+        target_label(&in_project.target, &[], &JobModels::default(), |_| None),
         "new session · builder · 0192f0c4"
     );
     let project_detail = |job: &CronJob| {
@@ -170,6 +183,7 @@ fn new_session_targets_name_their_project() {
             Timestamp::UNIX_EPOCH,
             &TimeZone::UTC,
             &projects,
+            &JobModels::default(),
             |_| None,
         )
         .into_iter()
@@ -193,6 +207,7 @@ fn details_link_the_target_and_the_creating_session() {
         Timestamp::UNIX_EPOCH,
         &TimeZone::UTC,
         &[],
+        &JobModels::default(),
         titles,
     );
     let linked: Vec<_> = details
@@ -217,6 +232,7 @@ fn details_link_the_target_and_the_creating_session() {
         Timestamp::UNIX_EPOCH,
         &TimeZone::UTC,
         &[],
+        &JobModels::default(),
         |_| None,
     );
     assert!(by_user.iter().all(|detail| detail.label != "created in"));
@@ -309,19 +325,13 @@ fn typed_schedules_runs_and_model_pins_parse() {
         .expect("some");
     assert_eq!(pin.model.as_deref(), Some("deepseek/deepseek-flash"));
     assert_eq!(pin.effort, None);
-    // The effort stays while the model does, and goes with another.
-    let had = JobModel {
-        model: Some("small_model".to_owned()),
-        effort: Some(25),
-    };
-    let same = parse_model_pin("small_model", Some(&had))
+    // The effort goes with whatever model the form names, or none.
+    let kept = parse_model_pin("utility_model", Some(25))
         .expect("pin")
         .expect("some");
-    assert_eq!(same.effort, Some(25));
-    let other = parse_model_pin("utility_model", Some(&had))
-        .expect("pin")
-        .expect("some");
-    assert_eq!(other.effort, None);
+    assert_eq!(kept.effort, Some(25));
+    let alone = parse_model_pin("", Some(75)).expect("pin").expect("some");
+    assert_eq!((alone.model, alone.effort), (None, Some(75)));
     assert!(parse_model_pin("two words", None).is_err());
 }
 
@@ -480,4 +490,28 @@ fn a_thread_preview_reads_the_key_at_the_next_fire() {
     assert_eq!(draft.thread_preview(now, &zone), None);
     let in_session = CronDraft::for_session(session(1), false);
     assert_eq!(in_session.thread_preview(now, &zone), None);
+}
+
+#[test]
+fn an_edit_keeps_the_stored_effort_across_a_model_change() {
+    let had = job(serde_json::json!({
+        "target": {"new": {"agent": "builder", "model": {"model": "small_model", "effort": 25}}}
+    }));
+    let mut draft = CronDraft::of_job(&had, &TimeZone::UTC);
+    assert_eq!(draft.effort, Some(25));
+    draft.model = "utility_model".to_owned();
+    let params = draft.update_params(&had, &TimeZone::UTC).expect("params");
+    let Some(CronTarget::New(template)) = params.target else {
+        panic!("the template changed");
+    };
+    let model = template.model.expect("a model");
+    assert_eq!(model.model.as_deref(), Some("utility_model"));
+    assert_eq!(model.effort, Some(25));
+    // Picking the default level saves none.
+    draft.effort = None;
+    let params = draft.update_params(&had, &TimeZone::UTC).expect("params");
+    let Some(CronTarget::New(template)) = params.target else {
+        panic!("the template changed");
+    };
+    assert_eq!(template.model.expect("a model").effort, None);
 }

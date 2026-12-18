@@ -310,7 +310,10 @@ of the `global` runtime. An agent may target its own session, a session
 below it, or new sessions, and may name a `model` and an `effort` for new
 sessions, as `delegate_subagent` takes them (the template's one model field,
 resolved at every event; a model that is gone runs the agent's own models and
-the session says so). It cannot set a permission mode, and it cannot read or
+the session says so). You pick the model and a level by name in the
+webhook's editor, as for a [scheduled prompt](scheduling.md#a-job):
+the lists and `cookie webhook show` read it back as `small_model · medium`,
+never as a number, and picking a level saves the middle of its band. It cannot set a permission mode, and it cannot read or
 rotate a secret after the call that created it.
 
 ### Permissions

@@ -29,6 +29,7 @@ pub mod format;
 pub mod forward;
 pub mod held;
 pub mod history;
+pub mod job_model;
 pub mod markdown;
 pub mod mcp;
 pub mod memory;

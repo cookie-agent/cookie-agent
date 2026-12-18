@@ -12,6 +12,7 @@ use cookie_agent_client_state::{
         fire_outcome, job_title, last_outcome, local_minute, schedule_reading, state_label,
         target_label, until, update_changes_anything,
     },
+    job_model::{DefaultModels, JobModels},
     memory::message_of,
 };
 use cookie_agent_protocol::{
@@ -171,7 +172,7 @@ impl CronPanelState {
         }
     }
 
-    fn install(&mut self, listing: Result<CronsListResult, String>) {
+    pub(in crate::ui) fn install(&mut self, listing: Result<CronsListResult, String>) {
         // The selection follows its job, not its place: another client's
         // add, delete, or reorder moves the job under it.
         let selected = self.selected_job().map(|job| job.id.clone());
@@ -214,7 +215,9 @@ pub(in crate::ui) fn form_text(
     draft: &CronDraft,
     session: Option<&str>,
     projects: &[cookie_agent_protocol::ProjectInfo],
+    models: &JobModels<'_>,
 ) -> String {
+    let help = models.form_help(&draft.agent, &draft.model);
     let target = if draft.target.is_new() {
         "new"
     } else {
@@ -231,8 +234,8 @@ pub(in crate::ui) fn form_text(
          # max_runs: cron schedules only: a whole number, 0 or less for no limit; empty is 1.\n\
          # target: session or new (a new session per fire); {session}.\n\
          # delivery: session targets: queue (after the current turn) or steer (into it).\n\
-         # agent, model, permission_mode, project: new-session targets. model is\n\
-         #   provider/model or provider/model[variant], empty for the agent's own;\n\
+         # agent, model, level, permission_mode, project: new-session targets.\n\
+         #   {help}\n\
          #   permission_mode is empty for auto_approve_n, or auto_approve, auto_approve_y,\n\
          #   ask, yolo; project is a project's name, or `no project`.\n\
          # thread_key: new-session targets: a time format of the fire's local time\n\
@@ -249,6 +252,7 @@ pub(in crate::ui) fn form_text(
          delivery: {}\n\
          agent: {}\n\
          model: {}\n\
+         level: {}\n\
          permission_mode: {}\n\
          project: {}\n\
          thread_key: {}\n\
@@ -267,6 +271,7 @@ pub(in crate::ui) fn form_text(
         delivery_label(draft.delivery),
         draft.agent,
         draft.model,
+        models.level_line(&draft.agent, &draft.model, draft.effort),
         draft.permission_mode.map_or("", mode_name),
         cookie_agent_client_state::projects::project_text(projects, draft.project.as_ref()),
         draft.thread_key,
@@ -289,6 +294,7 @@ pub(in crate::ui) fn parse_form(
     text: &str,
     request: &CronEditRequest,
     projects: &[cookie_agent_protocol::ProjectInfo],
+    models: &JobModels<'_>,
 ) -> Result<CronDraft, String> {
     let (header, prompt) = match text.split_once("\n---\n") {
         Some((header, prompt)) => (header, prompt),
@@ -323,6 +329,7 @@ pub(in crate::ui) fn parse_form(
                 | "delivery"
                 | "agent"
                 | "model"
+                | "level"
                 | "permission_mode"
                 | "project"
                 | "thread_key"
@@ -397,6 +404,28 @@ pub(in crate::ui) fn parse_form(
     } else {
         template_project
     };
+    // The number a form was opened with stays unless its level line
+    // changed; it maps onto whatever model the form names now.
+    let opened = match (&request.job, &request.template) {
+        (Some(job), _) => match &job.target {
+            cookie_agent_protocol::CronTarget::New(template) => template.model.as_ref(),
+            _ => None,
+        },
+        (None, Some(template)) if request.session.is_none() => template.model.as_ref(),
+        (None, _) => None,
+    }
+    .and_then(|model| model.effort);
+    let level_agent = match (agent, &request.template) {
+        ("", Some(template)) => template.agent.as_str(),
+        (agent, _) => agent,
+    };
+    let effort = models.effort_from_line(
+        level_agent,
+        field("model"),
+        field("level"),
+        level_line_of(&request.original),
+        opened,
+    )?;
     Ok(CronDraft {
         name: field("name").to_owned(),
         prompt: prompt.to_owned(),
@@ -406,6 +435,7 @@ pub(in crate::ui) fn parse_form(
         delivery,
         permission_mode,
         model: field("model").to_owned(),
+        effort,
         agent: agent.to_owned(),
         thread_key: field("thread_key").to_owned(),
         thread_prompt: thread_prompt.to_owned(),
@@ -413,6 +443,13 @@ pub(in crate::ui) fn parse_form(
         title_auto: cookie_agent_client_state::cron::parse_title_auto(field("title_auto"))?,
         project,
     })
+}
+
+/// What a form's `level:` line says; empty without one.
+fn level_line_of(text: &str) -> &str {
+    text.lines()
+        .find_map(|line| line.trim().strip_prefix("level:"))
+        .map_or("", str::trim)
 }
 
 /// A job's row: title, schedule reading, next fire, target, state, and
@@ -605,8 +642,25 @@ impl App {
 
     /// How the panel names a job's target.
     fn cron_target_label(&self, job: &CronJob) -> String {
-        target_label(&job.target, &self.projects, |session| {
-            self.cron_session_title(session)
+        self.with_job_models(|models| {
+            target_label(&job.target, &self.projects, models, |session| {
+                self.cron_session_title(session)
+            })
+        })
+    }
+
+    /// Runs `read` with what the forms and lists need to name a job's
+    /// model and level.
+    pub(in crate::ui) fn with_job_models<T>(&self, read: impl FnOnce(&JobModels<'_>) -> T) -> T {
+        let defaults = self
+            .onboarding
+            .status
+            .as_ref()
+            .map(DefaultModels::from_status);
+        read(&JobModels {
+            models: &self.models,
+            agents: &self.agents,
+            defaults: defaults.as_ref(),
         })
     }
 
@@ -616,7 +670,9 @@ impl App {
         } else {
             cookie_agent_protocol::CronTarget::Root(session.0)
         };
-        target_label(&target, &self.projects, |id| self.cron_session_title(id))
+        target_label(&target, &self.projects, &JobModels::default(), |id| {
+            self.cron_session_title(id)
+        })
     }
 
     /// Opens a new job's form: into the session on screen, or into a new
@@ -640,7 +696,8 @@ impl App {
             draft.project.clone_from(&template.project);
         }
         let label = session.map(|session| self.session_target_label(session));
-        let text = form_text(&draft, label.as_deref(), &self.projects);
+        let text = self
+            .with_job_models(|models| form_text(&draft, label.as_deref(), &self.projects, models));
         self.status = "editing a new cron job".into();
         self.pending_cron_editor = Some(CronEditRequest {
             job: None,
@@ -676,7 +733,8 @@ impl App {
             draft.project.clone_from(&template.project);
         }
         let label = session.map(|session| self.session_target_label(session));
-        let text = form_text(&draft, label.as_deref(), &self.projects);
+        let text = self
+            .with_job_models(|models| form_text(&draft, label.as_deref(), &self.projects, models));
         self.status = format!("editing {}", job_title(&job));
         self.pending_cron_editor = Some(CronEditRequest {
             job: Some(job),
@@ -710,7 +768,9 @@ impl App {
             return;
         }
         let request = CronEditRequest { text, ..request };
-        let draft = match parse_form(&request.text, &request, &self.projects) {
+        let draft = match self
+            .with_job_models(|models| parse_form(&request.text, &request, &self.projects, models))
+        {
             Ok(draft) => draft,
             Err(message) => return self.refuse_cron_form(request, message),
         };
@@ -962,13 +1022,16 @@ impl App {
                 .collect(),
         };
         let details = self.cron_panel.selected_job().map_or_else(Vec::new, |job| {
-            detail_lines(
-                job,
-                jiff::Timestamp::now(),
-                &TimeZone::system(),
-                &self.projects,
-                |session| self.cron_session_title(session),
-            )
+            self.with_job_models(|models| {
+                detail_lines(
+                    job,
+                    jiff::Timestamp::now(),
+                    &TimeZone::system(),
+                    &self.projects,
+                    models,
+                    |session| self.cron_session_title(session),
+                )
+            })
         });
         self.hit_map.cron = render_cron(
             frame,

@@ -4270,10 +4270,37 @@ def cron_jobs(browser):
     browser.shot("cron-thread")
     set_text(browser, "#cron-thread-key", "")
     browser.wait("no delivery", lambda: not shown(browser, "#cron-delivery"))
+    # The model is picked from a list: the agent's own, the three names,
+    # then the model keys; lists and details read it back by name.
+    options = browser.script("return [...document.querySelectorAll('#cron-model option')].map(o => o.value)")
+    assert options[:4] == ["", "default_model", "small_model", "utility_model"] and len(options) > 4, options
+    choose(browser, "#cron-model", "small_model")
+    # The level is a session's effort control, for the model the name
+    # resolves to; picking one saves its band, which reads back by name.
+    level = "#cron-effort [data-effort-level=high]"
+    browser.wait("the level control", lambda: count(browser, level) == 1)
+    assert count(browser, "#cron-effort [data-effort-level=low]") == 1
+    browser.script("document.querySelector('#cron-effort').scrollIntoView({block: 'center'})")
+    browser.shot("cron-level")
+    if SCREENSHOTS:
+        browser.cdp("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": "dark"}]})
+        browser.shot("cron-level-dark")
+        browser.cdp("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": "light"}]})
+    browser.click(level)
     browser.click("#cron-save")
     fresh = cron_row("E2E fresh")
     browser.wait("the new-session job", lambda: count(browser, fresh + " [data-cron-details]") == 1)
     assert "new session · " in browser.text(fresh + " [data-cron-target]"), browser.text(fresh)
+    assert "small_model" in browser.text(fresh + " [data-cron-target]"), browser.text(fresh)
+    assert browser.text(fresh + " [data-cron-detail=model]").lower() == "small_model · high"
+    assert "small_model · high" in browser.text(fresh + " [data-cron-target]").lower()
+    # Editing keeps the level shown, and the number never appears.
+    browser.click(fresh + " [data-cron-action=edit]")
+    browser.wait("the edit form", lambda: count(browser, "#cron-form") == 1)
+    browser.wait("the saved level", lambda: browser.script(
+        "return document.querySelector('#cron-effort .effort-segment-on')?.dataset.effortLevel") == "high")
+    browser.click("#cron-cancel")
+    browser.wait("the closed form", lambda: count(browser, "#cron-form") == 0)
     browser.click(fresh + " [data-cron-action=run]")
     browser.wait("the run session", lambda: count(browser, fresh + " [data-cron-fire-session]") == 1, timeout=40)
     run_session = browser.script(

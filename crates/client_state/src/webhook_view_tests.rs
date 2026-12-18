@@ -129,13 +129,15 @@ fn counters_show_the_four_always_and_the_rest_once_they_happen() {
 #[test]
 fn a_target_reads_as_words() {
     let session = webhook(serde_json::json!({}));
-    let words = target_words(&session, &[], |_| Some("Deploy watch".to_owned()));
+    let words = target_words(&session, &[], &Default::default(), |_| {
+        Some("Deploy watch".to_owned())
+    });
     assert_eq!(words.session.unwrap().1, "Deploy watch");
     let threaded = webhook(serde_json::json!({"target": {"new": {
         "agent": "builder",
         "thread_key": {"json": "/issue/number"},
     }}}));
-    let words = target_words(&threaded, &[], |_| None);
+    let words = target_words(&threaded, &[], &Default::default(), |_| None);
     assert!(words.session.is_none());
     assert!(words.rest.contains("builder"));
     assert!(words.rest.ends_with("issue.number"));

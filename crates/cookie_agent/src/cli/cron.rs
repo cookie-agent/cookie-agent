@@ -8,6 +8,7 @@ use cookie_agent::run::PermissionModeArg;
 use cookie_agent_client_state::cron::{
     self as cron, CronDraft, CronDraftTarget, bare_template, update_changes_anything,
 };
+use cookie_agent_client_state::job_model::{DefaultModels, JobModels};
 use cookie_agent_protocol::{
     CronActor, CronJob, CronJobId, CronTarget, CronUpdateParams, ProducerDeliveryMode, ProjectInfo,
     ProjectName, SessionGetParams, SessionId, SessionOrigin,
@@ -119,6 +120,11 @@ pub(crate) struct CronCreateArgs {
     /// `small_model`, `utility_model`, or an ACP agent's model value.
     #[arg(long, conflicts_with = "session")]
     model: Option<String>,
+    /// New-session jobs: how much the sessions think, a level of the model
+    /// by name such as `low` or `high`; the model's default level when
+    /// omitted.
+    #[arg(long, value_name = "LEVEL", conflicts_with = "session")]
+    level: Option<String>,
     /// New-session jobs: the run sessions' permission mode;
     /// `auto-approve-n` when omitted.
     #[arg(long, value_enum, conflicts_with = "session")]
@@ -170,8 +176,13 @@ pub(crate) struct CronEditArgs {
     #[arg(long)]
     agent: Option<String>,
     /// New-session jobs: the model, as `create` takes it; an empty one removes it.
+    /// The level stays and lands on the new model's levels.
     #[arg(long)]
     model: Option<String>,
+    /// New-session jobs: a level of the model by name, as `create` takes it;
+    /// an empty one is the model's default level.
+    #[arg(long, value_name = "LEVEL")]
+    level: Option<String>,
     /// New-session jobs: the run sessions' permission mode.
     #[arg(long, value_enum)]
     permission_mode: Option<PermissionModeArg>,
@@ -358,6 +369,69 @@ async fn find_job(client: &Client, id: &CronJobId) -> anyhow::Result<CronJob> {
 pub(crate) struct JobNames {
     titles: Vec<(SessionId, String)>,
     projects: Vec<ProjectInfo>,
+    catalog: JobCatalog,
+}
+
+/// The models, agents, and default-model names a job's model and level are
+/// read against, as far as the daemon tells.
+#[derive(Default)]
+pub(crate) struct JobCatalog {
+    models: Vec<cookie_agent_protocol::AvailableModelDescriptor>,
+    agents: Vec<cookie_agent_protocol::AgentDescriptor>,
+    defaults: Option<DefaultModels>,
+}
+
+impl JobCatalog {
+    pub(crate) async fn load(client: &Client) -> Self {
+        let (models, agents) = match client.runtime_snapshot().await {
+            Ok(result) => (result.snapshot.models, result.snapshot.agents),
+            Err(_) => (Vec::new(), Vec::new()),
+        };
+        let defaults = client
+            .get_onboarding()
+            .await
+            .ok()
+            .map(|status| DefaultModels::from_status(&status));
+        Self {
+            models,
+            agents,
+            defaults,
+        }
+    }
+
+    pub(crate) fn view(&self) -> JobModels<'_> {
+        JobModels {
+            models: &self.models,
+            agents: &self.agents,
+            defaults: self.defaults.as_ref(),
+        }
+    }
+}
+
+/// The effort a level named `level` saves for a job of `agent` on `model`:
+/// the middle of its band, none for the default level or no name. Refused,
+/// with the model's levels, for a name that is none.
+pub(crate) async fn level_effort(
+    client: &Client,
+    agent: &str,
+    model: &str,
+    level: &str,
+) -> anyhow::Result<Option<i64>> {
+    if level.trim().is_empty() {
+        return Ok(None);
+    }
+    let catalog = JobCatalog::load(client).await;
+    let levels = catalog.view().levels(agent, model).with_context(|| {
+        format!(
+            "`{level}` is not a level: no levels are known for {}",
+            if model.trim().is_empty() {
+                "the agent's own model"
+            } else {
+                model.trim()
+            }
+        )
+    })?;
+    levels.effort_named(level).map_err(anyhow::Error::msg)
 }
 
 impl JobNames {
@@ -380,6 +454,15 @@ impl JobNames {
                 titles.push((session, title.as_str().to_owned()));
             }
         }
+        let names_model = jobs.iter().any(|job| match &job.target {
+            CronTarget::New(template) => template.model.is_some(),
+            _ => false,
+        });
+        let catalog = if names_model {
+            JobCatalog::load(client).await
+        } else {
+            JobCatalog::default()
+        };
         let names_project = jobs.iter().any(|job| match &job.target {
             CronTarget::New(template) => template.project.is_some(),
             _ => false,
@@ -393,7 +476,11 @@ impl JobNames {
         } else {
             Vec::new()
         };
-        Self { titles, projects }
+        Self {
+            titles,
+            projects,
+            catalog,
+        }
     }
 
     fn title(&self, session: SessionId) -> Option<String> {
@@ -404,7 +491,9 @@ impl JobNames {
     }
 
     fn target(&self, target: &CronTarget) -> String {
-        cron::target_label(target, &self.projects, |session| self.title(session))
+        cron::target_label(target, &self.projects, &self.catalog.view(), |session| {
+            self.title(session)
+        })
     }
 }
 
@@ -448,9 +537,14 @@ pub(crate) fn show_lines(
 ) -> Vec<String> {
     let mut lines = vec![cron::job_title(job)];
     lines.extend(
-        cron::detail_lines(job, now, zone, &names.projects, |session| {
-            names.title(session)
-        })
+        cron::detail_lines(
+            job,
+            now,
+            zone,
+            &names.projects,
+            &names.catalog.view(),
+            |session| names.title(session),
+        )
         .into_iter()
         .map(|detail| match detail.session {
             Some(session) => format!("{}: {} · session {session}", detail.label, detail.value),
@@ -534,6 +628,9 @@ async fn create_draft(client: &Client, args: CronCreateArgs) -> anyhow::Result<(
             }
             let mut draft = CronDraft::for_new_session(template);
             draft.model = args.model.unwrap_or_default();
+            if let Some(level) = &args.level {
+                draft.effort = level_effort(client, &draft.agent, &draft.model, level).await?;
+            }
             draft.permission_mode = args.permission_mode.map(Into::into);
             draft.thread_key = args.thread_key.unwrap_or_default();
             draft.thread_prompt = args.thread_prompt.unwrap_or_default();
@@ -589,6 +686,13 @@ async fn edit_update(
             "--model is for a job that starts a new session per fire"
         );
         draft.model = model;
+    }
+    if let Some(level) = &changes.level {
+        anyhow::ensure!(
+            new,
+            "--level is for a job that starts a new session per fire"
+        );
+        draft.effort = level_effort(client, &draft.agent, &draft.model, level).await?;
     }
     if let Some(mode) = changes.permission_mode {
         anyhow::ensure!(

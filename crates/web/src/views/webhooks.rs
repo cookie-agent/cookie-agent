@@ -190,9 +190,10 @@ fn session_link(workspace: Workspace, session: SessionId, name: String) -> impl 
 
 /// Where a webhook's events go, in words, the session linked (H1).
 fn target_line(workspace: Workspace, webhook: &Webhook) -> impl IntoView + use<> {
-    let words = workspace
-        .projects
-        .with_untracked(|projects| target_words(webhook, projects, name_of(workspace)));
+    let data = crate::cron::JobModelData::of(workspace);
+    let words = workspace.projects.with_untracked(|projects| {
+        target_words(webhook, projects, &data.models(), name_of(workspace))
+    });
     view! {
         // Inline text, so a phone wraps it as a sentence; one line, cut
         // short, in a wide window.
@@ -429,9 +430,10 @@ fn webhook_page(
     let title = webhook_title(&webhook);
     let url = workspace.webhook_url(&webhook);
     let subtitle = {
-        let words = workspace
-            .projects
-            .with_untracked(|projects| target_words(&webhook, projects, name_of(workspace)));
+        let data = crate::cron::JobModelData::of(workspace);
+        let words = workspace.projects.with_untracked(|projects| {
+            target_words(&webhook, projects, &data.models(), name_of(workspace))
+        });
         let target = match words.session {
             Some((_, name)) => format!("into {name}"),
             None => words.rest,
@@ -984,9 +986,19 @@ fn event_request(workspace: Workspace, path: String) -> impl IntoView {
 /// prompts, and when it was made.
 fn rules_tab(workspace: Workspace, webhook: &Webhook, url: &str) -> impl IntoView + use<> {
     let zone = zone_at(crate::clock::now());
+    let data = crate::cron::JobModelData::of(workspace);
     let lines = workspace
         .projects
-        .with_untracked(|projects| detail_lines(webhook, url, &zone, projects, name_of(workspace)))
+        .with_untracked(|projects| {
+            detail_lines(
+                webhook,
+                url,
+                &zone,
+                projects,
+                &data.models(),
+                name_of(workspace),
+            )
+        })
         .into_iter()
         // The URL, the counts, and the switch have their own places.
         .filter(|detail| !matches!(detail.label, "url" | "requests" | "state" | "thread prompt"))

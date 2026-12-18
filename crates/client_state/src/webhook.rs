@@ -45,10 +45,23 @@ pub fn webhook_title(webhook: &Webhook) -> String {
 /// when its sessions go in one and `· thread <source>` when it has a
 /// thread key.
 /// `title` names a session the client knows; `projects` is the client's
-/// `project.list`.
+/// `project.list`; `models` resolves the template's model and level, which
+/// follow the agent (`· <model> · <level>`).
 pub fn target_label(
     target: &WebhookTarget,
     projects: &[ProjectInfo],
+    models: &crate::job_model::JobModels<'_>,
+    title: impl Fn(SessionId) -> Option<String>,
+) -> String {
+    target_text(target, projects, Some(models), title)
+}
+
+/// [`target_label`], without the model and level when `models` is `None`:
+/// for details, which list them on a line of their own.
+fn target_text(
+    target: &WebhookTarget,
+    projects: &[ProjectInfo],
+    models: Option<&crate::job_model::JobModels<'_>>,
     title: impl Fn(SessionId) -> Option<String>,
 ) -> String {
     let name = |session: SessionId| title(session).unwrap_or_else(|| short_session(session));
@@ -57,6 +70,15 @@ pub fn target_label(
         WebhookTarget::Subagent(id) => format!("subagent {}", name(*id)),
         WebhookTarget::New(template) => {
             let mut label = format!("new session · {}", template.agent);
+            if let Some(reading) = models.and_then(|models| {
+                crate::cron::template_model_reading(
+                    &template.agent,
+                    template.model.as_ref(),
+                    models,
+                )
+            }) {
+                label.push_str(&format!(" · {reading}"));
+            }
             if template.project.is_some() {
                 label.push_str(&format!(" · {}", template_project(template, projects)));
             }
@@ -392,12 +414,14 @@ pub fn thread_prompt_label(
 
 /// The details of a webhook, in the order clients show them. `url` is its
 /// address ([`webhook_url`]); `title` names a session the client knows and
-/// `projects` is the client's `project.list`.
+/// `projects` is the client's `project.list`; `models` resolves the model
+/// and level a template names.
 pub fn detail_lines(
     webhook: &Webhook,
     url: &str,
     zone: &TimeZone,
     projects: &[ProjectInfo],
+    models: &crate::job_model::JobModels<'_>,
     title: impl Fn(SessionId) -> Option<String>,
 ) -> Vec<CronDetail> {
     let detail = |label: &'static str, value: String| CronDetail {
@@ -410,7 +434,7 @@ pub fn detail_lines(
         detail("url", url.to_owned()),
         CronDetail {
             label: "target",
-            value: target_label(&webhook.target, projects, &title),
+            value: target_text(&webhook.target, projects, None, &title),
             session: webhook.target.session(),
         },
         detail("state", state_label(webhook)),
@@ -427,8 +451,10 @@ pub fn detail_lines(
                 None => template.agent.to_string(),
             },
         ));
-        if let Some(model) = &template.model {
-            lines.push(detail("model", crate::cron::model_pin_text(model)));
+        if let Some(reading) =
+            crate::cron::template_model_reading(&template.agent, template.model.as_ref(), models)
+        {
+            lines.push(detail("model", reading));
         }
         lines.push(detail("project", template_project(template, projects)));
         if let Some(source) = &template.thread_key {
@@ -565,6 +591,9 @@ pub struct WebhookDraft {
     pub permission_mode: Option<PermissionMode>,
     /// For a new-session target, as [`crate::cron::parse_model_pin`] reads it.
     pub model: String,
+    /// For a new-session target: the effort the level picker saved, the
+    /// middle of the picked level's band. Editors show levels, not this.
+    pub effort: Option<i64>,
     /// For a new-session target: the template's agent.
     pub agent: String,
     /// For a new-session target, as [`parse_value_source`] reads it.
@@ -606,6 +635,7 @@ impl WebhookDraft {
             delivery: ProducerDeliveryMode::Queue,
             permission_mode: None,
             model: String::new(),
+            effort: None,
             agent: String::new(),
             thread_key: String::new(),
             thread_prompt: String::new(),
@@ -644,6 +674,7 @@ impl WebhookDraft {
             .as_ref()
             .map(crate::cron::model_pin_text)
             .unwrap_or_default();
+        self.effort = template.model.as_ref().and_then(|model| model.effort);
         self.thread_key = template
             .thread_key
             .as_ref()
@@ -728,7 +759,7 @@ impl WebhookDraft {
         };
         let mut template = template.clone();
         template.agent = agent;
-        template.model = crate::cron::parse_model_pin(&self.model, template.model.as_ref())?;
+        template.model = crate::cron::parse_model_pin(&self.model, self.effort)?;
         let thread_key = self.thread_key.trim();
         template.thread_key = if thread_key.is_empty() {
             None
@@ -865,8 +896,15 @@ impl WebhookDraft {
     /// The form as the `key: value` text a user edits: comment lines, the
     /// fields, then the prompt after a `---` line and the thread prompt
     /// after a `--- thread prompt` line. The target is fixed when the form
-    /// opens; `target` names it in a comment.
-    pub fn form_text(&self, target: &str, projects: &[ProjectInfo]) -> String {
+    /// opens; `target` names it in a comment. `models` lists the models
+    /// and levels the form takes.
+    pub fn form_text(
+        &self,
+        target: &str,
+        projects: &[ProjectInfo],
+        models: &crate::job_model::JobModels<'_>,
+    ) -> String {
+        let help = models.form_help(&self.agent, &self.model);
         let mut text = format!(
             "# A webhook. Lines starting with # are ignored; the prompt sent with every\n\
              # event follows the --- line, and a thread prompt, sent once to each session\n\
@@ -877,7 +915,7 @@ impl WebhookDraft {
              #   target, or a new-session one with a thread_key.\n\
              # agent, model, permission_mode, project, thread_key, max_concurrent: new-session\n\
              #   targets. project is a project's name, or `no project`.\n\
-             #   model is provider/model or provider/model[variant], empty for the agent's own;\n\
+             #   {help}\n\
              #   thread_key is json:/pointer or header:Name; events with the same key share a\n\
              #   session.\n\
              # title: new-session targets: what the sessions are called, followed by\n\
@@ -897,9 +935,10 @@ impl WebhookDraft {
         );
         if self.target.is_new() {
             text.push_str(&format!(
-                "agent: {}\nmodel: {}\npermission_mode: {}\nproject: {}\nthread_key: {}\ntitle: {}\ntitle_auto: {}\n",
+                "agent: {}\nmodel: {}\nlevel: {}\npermission_mode: {}\nproject: {}\nthread_key: {}\ntitle: {}\ntitle_auto: {}\n",
                 self.agent,
                 self.model,
+                models.level_line(&self.agent, &self.model, self.effort),
                 self.permission_mode.map_or("", permission_mode_code),
                 crate::projects::project_text(projects, self.project.as_ref()),
                 self.thread_key,
@@ -942,7 +981,12 @@ impl WebhookDraft {
 
     /// Reads [`Self::form_text`]'s text back into this form, keeping its
     /// target, or says what is wrong.
-    pub fn apply_form(&mut self, text: &str, projects: &[ProjectInfo]) -> Result<(), String> {
+    pub fn apply_form(
+        &mut self,
+        text: &str,
+        projects: &[ProjectInfo],
+        models: &crate::job_model::JobModels<'_>,
+    ) -> Result<(), String> {
         let (header, prompts) = match text.split_once("\n---\n") {
             Some((header, prompts)) => (header, prompts),
             None => match text.strip_suffix("\n---") {
@@ -962,6 +1006,7 @@ impl WebhookDraft {
         next.thread_prompt = thread_prompt.trim_end().to_owned();
         let mut seen: Vec<&str> = Vec::new();
         let mut filters: Vec<&str> = Vec::new();
+        let mut level: Option<&str> = None;
         for line in header.lines() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -985,6 +1030,7 @@ impl WebhookDraft {
                 key,
                 "agent"
                     | "model"
+                    | "level"
                     | "permission_mode"
                     | "project"
                     | "thread_key"
@@ -1010,6 +1056,7 @@ impl WebhookDraft {
                 }
                 "agent" => next.agent = value.to_owned(),
                 "model" => next.model = value.to_owned(),
+                "level" => level = Some(value),
                 "permission_mode" => {
                     next.permission_mode = if value.is_empty() {
                         None
@@ -1037,6 +1084,11 @@ impl WebhookDraft {
             }
         }
         next.filter = filters.join("\n");
+        if let Some(level) = level {
+            let shown = models.level_line(&self.agent, &self.model, self.effort);
+            next.effort =
+                models.effort_from_line(&next.agent, &next.model, level, &shown, self.effort)?;
+        }
         if !self.target.is_new() && !next.thread_prompt.is_empty() {
             return Err("a thread prompt is for a webhook that starts new sessions".to_owned());
         }

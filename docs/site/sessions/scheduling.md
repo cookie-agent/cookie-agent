@@ -133,7 +133,14 @@ Each run session:
   effort lands on the model's levels as they are then. A model that is gone
   by a fire runs the agent's own models, and the run session says so. A job
   that runs in an existing session uses that session's model and takes
-  neither argument;
+  neither argument. In a client you pick the model from a list (the agent's
+  own models, `default_model`, `small_model`, `utility_model`, or a model
+  key; an ACP agent's own models for an ACP agent) and a **level** by name
+  (`low`, `medium`, ...) from the same control a session's model chip uses,
+  for the model the field resolves to now. You never see the number: picking
+  a level saves the middle of that level's band, and the lists and `cookie
+  cron show` read the job back as `small_model · medium`. Changing the model
+  keeps the saved number, which lands on the new model's levels;
 - is titled `<name or the prompt's start> · <local time of the fire>`, which
   you can rename as usual;
 - appears in the session list with a clock mark, and records the job and the

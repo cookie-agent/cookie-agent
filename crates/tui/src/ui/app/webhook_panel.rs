@@ -579,8 +579,10 @@ impl App {
     }
 
     fn webhook_target_label(&self, target: &WebhookTarget) -> String {
-        target_label(target, &self.projects, |session| {
-            self.webhook_session_title(session)
+        self.with_job_models(|models| {
+            target_label(target, &self.projects, models, |session| {
+                self.webhook_session_title(session)
+            })
         })
     }
 
@@ -602,7 +604,7 @@ impl App {
             },
         };
         let target = self.webhook_target_label(&draft.target.target());
-        let text = draft.form_text(&target, &self.projects);
+        let text = self.with_job_models(|models| draft.form_text(&target, &self.projects, models));
         self.status = "editing a new webhook".into();
         self.pending_webhook_editor = Some(WebhookEditRequest {
             webhook: None,
@@ -615,7 +617,7 @@ impl App {
     fn begin_webhook_edit(&mut self, webhook: Webhook) {
         let draft = WebhookDraft::of_webhook(&webhook);
         let target = self.webhook_target_label(&webhook.target);
-        let text = draft.form_text(&target, &self.projects);
+        let text = self.with_job_models(|models| draft.form_text(&target, &self.projects, models));
         self.status = format!("editing {}", webhook_title(&webhook));
         self.pending_webhook_editor = Some(WebhookEditRequest {
             webhook: Some(webhook),
@@ -648,7 +650,9 @@ impl App {
         }
         let request = WebhookEditRequest { text, ..request };
         let mut draft = request.draft.clone();
-        if let Err(message) = draft.apply_form(&request.text, &self.projects) {
+        if let Err(message) =
+            self.with_job_models(|models| draft.apply_form(&request.text, &self.projects, models))
+        {
             return self.refuse_webhook_form(request, message);
         }
         match &request.webhook {
@@ -1066,13 +1070,16 @@ impl App {
             |webhook| {
                 let (url, private) = url_of(&self.webhook_panel, webhook, self.page_url.as_deref());
                 (
-                    detail_lines(
-                        webhook,
-                        &url,
-                        &TimeZone::system(),
-                        &self.projects,
-                        |session| self.webhook_session_title(session),
-                    ),
+                    self.with_job_models(|models| {
+                        detail_lines(
+                            webhook,
+                            &url,
+                            &TimeZone::system(),
+                            &self.projects,
+                            models,
+                            |session| self.webhook_session_title(session),
+                        )
+                    }),
                     private,
                 )
             },

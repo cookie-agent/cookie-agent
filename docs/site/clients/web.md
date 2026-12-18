@@ -1031,8 +1031,10 @@ agent changes a job.
   (for the open session), opens it with the job's fields: **Name**,
   **Prompt**, **Schedule** (read back as you type), **Runs**, **Target**
   (the open session or **A new session each run**) and its **Delivery**,
-  and for a new-session job its **Agent**, **Model**, **Permission mode**,
-  **Project**, **Thread key** and **Thread prompt**, and **Session title**.
+  and for a new-session job its **Agent**, **Model** (the agent's own
+  models, `default_model`, `small_model`, `utility_model`, or a model key;
+  an ACP agent's own models for an ACP agent), the model's effort **level**
+  by name, **Permission mode**, **Project**, **Thread key** and **Thread prompt**, and **Session title**.
   [A job](../sessions/scheduling.md#a-job) says what each does. The daemon
   checks the job when it is saved and says what it refused under the form.
 
@@ -1043,7 +1045,8 @@ agent changes a job.
 agent changes one.
 
 - **The list.** Each webhook is a row: its check, its name, where its
-  events go in words (`→ new sessions · primary · one per issue.number`),
+  events go in words (`→ new sessions · primary · small_model · medium ·
+  one per issue.number`),
   and how it is doing, with its last event and its last refused request.
   Then its switch and a ⋯ with **Edit**, **Send a test event**, **New
   URL…**, **New secret…**, and **Delete…**. A note says when the URLs work
@@ -1064,7 +1067,7 @@ agent changes one.
   menu (for the open session), opens it. A new webhook **Starts from**
   **GitHub**, **Standard Webhooks**, **Bearer token**, or **Anything** (no
   check), which only fills in fields. Then: **Name and target** (the open
-  session or new sessions, with their agent, model, mode, project, **One
+  session or new sessions, with their agent, model and effort level, mode, project, **One
   session per**, and **Session title**); **What the agent is told** (the
   thread prompt and the prompt); **Who may send it** (the check and its
   secret); **Which requests count** (the filter; **Edit as text** shows it

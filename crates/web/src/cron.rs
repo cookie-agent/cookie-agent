@@ -5,11 +5,13 @@
 //! time.
 
 use cookie_agent_client_state::cron::{bare_template, job_title};
+use cookie_agent_client_state::job_model::{DefaultModels, JobModels};
 use cookie_agent_protocol::{
-    AgentId, AvailableModelDescriptor, CronJob, CronTemplate, ModelKey, ProjectId, SessionCron,
-    SessionId, SessionMeta, SessionOrigin,
+    AgentDescriptor, AgentId, AvailableModelDescriptor, CronJob, CronTemplate, ProjectId,
+    SessionCron, SessionId, SessionMeta, SessionOrigin,
 };
 use jiff::{Timestamp, tz::TimeZone};
+use leptos::prelude::*;
 
 /// The session a job made from the ⋮ menu fires into: the open one, and
 /// whether it is a subagent's. A session the list does not hold is a
@@ -58,13 +60,42 @@ pub fn new_template(
     }
 }
 
-/// The models the form offers: each model's key.
-pub fn model_pins(models: &[AvailableModelDescriptor]) -> Vec<String> {
-    pins_of(models.iter().map(|model| &model.key))
+/// What the editors and lists need to name a job's model and level: the
+/// daemon's models and agents, and what the default-model names point to.
+/// A snapshot at the time it is taken.
+pub struct JobModelData {
+    models: Vec<AvailableModelDescriptor>,
+    agents: Vec<AgentDescriptor>,
+    defaults: Option<DefaultModels>,
 }
 
-fn pins_of<'a>(models: impl Iterator<Item = &'a ModelKey>) -> Vec<String> {
-    models.map(ToString::to_string).collect()
+impl JobModelData {
+    pub fn of(workspace: crate::workspace::Workspace) -> Self {
+        let (models, agents) = workspace.with_runtime(|runtime| {
+            runtime.snapshot().map_or_else(
+                || (Vec::new(), Vec::new()),
+                |snapshot| (snapshot.models.clone(), snapshot.agents.clone()),
+            )
+        });
+        let defaults = workspace
+            .onboarding
+            .status
+            .with_untracked(|status| status.as_ref().map(DefaultModels::from_status));
+        Self {
+            models,
+            agents,
+            defaults,
+        }
+    }
+
+    /// The data as the shared logic reads it.
+    pub fn models(&self) -> JobModels<'_> {
+        JobModels {
+            models: &self.models,
+            agents: &self.agents,
+            defaults: self.defaults.as_ref(),
+        }
+    }
 }
 
 /// What a run session's clock mark says: the job that started it, by its
@@ -104,7 +135,7 @@ const fn offset_at(_: Timestamp) -> jiff::tz::Offset {
 mod tests {
     use cookie_agent_protocol::{SessionCron, SessionId, SessionMeta};
 
-    use super::{clock_title, model_pins, new_template, pins_of, session_name, session_target};
+    use super::{clock_title, new_template, session_name, session_target};
 
     fn session(id: u8, delegated: bool, title: Option<&str>) -> SessionMeta {
         let origin = if delegated {
@@ -194,14 +225,6 @@ mod tests {
         assert!(template.global);
         assert_eq!(template.runtimes, None);
         assert_eq!(template.model, None);
-    }
-
-    #[test]
-    fn pins_list_each_model_key() {
-        let key: cookie_agent_protocol::ModelKey =
-            "deepseek/deepseek-flash".parse().expect("model key");
-        assert_eq!(pins_of([&key].into_iter()), ["deepseek/deepseek-flash"]);
-        assert!(model_pins(&[]).is_empty());
     }
 
     #[test]

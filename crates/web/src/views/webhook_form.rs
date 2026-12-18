@@ -25,7 +25,7 @@ use super::{
     manage::{EDITOR_ACTIONS, EDITOR_PAGE, FIELD},
 };
 use crate::{
-    cron::{model_pins, session_name},
+    cron::{JobModelData, session_name},
     icons::Glyph,
     modes::MODES,
     workspace::{WebhookForm, Workspace},
@@ -184,6 +184,7 @@ pub(super) fn webhook_form(workspace: Workspace, form: WebhookForm) -> impl Into
         draft.agent.clone()
     });
     let model = RwSignal::new(draft.model.clone());
+    let effort = RwSignal::new(draft.effort);
     let mode = RwSignal::new(draft.permission_mode);
     // A form opened on an in-session target offers the open session's
     // project for a new session per event.
@@ -195,8 +196,9 @@ pub(super) fn webhook_form(workspace: Workspace, form: WebhookForm) -> impl Into
     let preset = RwSignal::new(None::<Preset>);
     let threaded = move || new.get() && thread_by_choice.get() != ThreadBy::Event;
     let target_note = editing.as_ref().map(|webhook| {
+        let data = JobModelData::of(workspace);
         workspace.projects.with_untracked(|projects| {
-            target_label(&webhook.target, projects, |id| {
+            target_label(&webhook.target, projects, &data.models(), |id| {
                 workspace
                     .sessions
                     .with_untracked(|sessions| session_name(sessions, id))
@@ -223,14 +225,6 @@ pub(super) fn webhook_form(workspace: Workspace, form: WebhookForm) -> impl Into
             agents.insert(0, agent.get_untracked());
         }
         agents
-    };
-    let pins = {
-        let mut pins = model_pins(&untrack(|| workspace.models()));
-        let current = model.get_untracked();
-        if !current.is_empty() && !pins.contains(&current) {
-            pins.insert(0, current);
-        }
-        pins
     };
     let apply_preset = move |chosen: Preset| {
         let fields = chosen.fields();
@@ -335,6 +329,7 @@ pub(super) fn webhook_form(workspace: Workspace, form: WebhookForm) -> impl Into
                 max_consecutive_failures: max_failures.get_untracked(),
                 permission_mode: mode.get_untracked(),
                 model: model.get_untracked(),
+                effort: effort.get_untracked(),
                 agent: agent.get_untracked(),
                 ..draft.clone()
             };
@@ -519,13 +514,7 @@ pub(super) fn webhook_form(workspace: Workspace, form: WebhookForm) -> impl Into
                                 view! { <option value=value selected=move || agent.get() == chosen>{id}</option> }
                             }).collect_view()}
                         </select>
-                        <select id="webhook-model" class=SELECT aria-label="Model" on:change=move |event| model.set(event_target_value(&event))>
-                            <option value="" selected=move || model.with(String::is_empty)>"the agent's own models"</option>
-                            {pins.clone().into_iter().map(|pin| {
-                                let (chosen, value) = (pin.clone(), pin.clone());
-                                view! { <option value=value selected=move || model.get() == chosen>{pin}</option> }
-                            }).collect_view()}
-                        </select>
+                        {super::cron::model_select(workspace, "webhook-model", "Model", agent, model)}
                         <select
                             id="webhook-mode"
                             class=SELECT
@@ -548,6 +537,7 @@ pub(super) fn webhook_form(workspace: Workspace, form: WebhookForm) -> impl Into
                             }).collect_view()}
                         </select>
                     </div>
+                    {super::cron::level_control(workspace, "webhook-effort", agent, model, effort)}
                     <span class=LABEL>"Project"</span>
                     {super::cron::project_select(workspace, "webhook-project", project)}
                     <span class=LABEL>"One session per"</span>

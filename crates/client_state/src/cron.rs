@@ -11,6 +11,7 @@ use cookie_agent_protocol::{
 };
 use jiff::{Timestamp, tz::TimeZone};
 
+use crate::job_model::JobModels;
 use crate::session_actions::permission_mode_label;
 
 /// The most characters of a prompt a job without a name shows as its title.
@@ -309,24 +310,44 @@ pub fn cron_reading(expression: &str) -> Option<String> {
 
 /// How lists name a job's target: the session's title,
 /// `subagent <title>` for a delegated one, or `new session · <agent>`,
-/// followed by ` · <project>` when the new sessions go in one.
+/// then ` · <model> · <level>` when the template names a model or effort
+/// and ` · <project>` when the new sessions go in one.
 /// `title` names a session the client knows; another shows its id's start.
-/// `projects` is the client's `project.list`.
+/// `projects` is the client's `project.list`; `models` resolves the model
+/// and level.
 pub fn target_label(
     target: &CronTarget,
     projects: &[ProjectInfo],
+    models: &JobModels<'_>,
+    title: impl Fn(SessionId) -> Option<String>,
+) -> String {
+    target_text(target, projects, Some(models), title)
+}
+
+/// [`target_label`], without the model and level when `models` is `None`:
+/// for details, which list them on a line of their own.
+fn target_text(
+    target: &CronTarget,
+    projects: &[ProjectInfo],
+    models: Option<&JobModels<'_>>,
     title: impl Fn(SessionId) -> Option<String>,
 ) -> String {
     let name = |session: SessionId| title(session).unwrap_or_else(|| short_session(session));
     match target {
         CronTarget::Root(id) => name(*id),
         CronTarget::Subagent(id) => format!("subagent {}", name(*id)),
-        CronTarget::New(template) if template.project.is_some() => format!(
-            "new session · {} · {}",
-            template.agent,
-            template_project(template, projects)
-        ),
-        CronTarget::New(template) => format!("new session · {}", template.agent),
+        CronTarget::New(template) => {
+            let mut label = format!("new session · {}", template.agent);
+            if let Some(reading) = models.and_then(|models| {
+                template_model_reading(&template.agent, template.model.as_ref(), models)
+            }) {
+                label.push_str(&format!(" · {reading}"));
+            }
+            if template.project.is_some() {
+                label.push_str(&format!(" · {}", template_project(template, projects)));
+            }
+            label
+        }
     }
 }
 
@@ -472,12 +493,14 @@ impl CronDetail {
 /// The details of a job, in the order clients show them: its target and,
 /// for an agent's job, the session that created it name their sessions.
 /// `title` names a session the client knows, as `target_label` reads it;
-/// `projects` is the client's `project.list`.
+/// `projects` is the client's `project.list`; `models` resolves the model
+/// and level a template names.
 pub fn detail_lines(
     job: &CronJob,
     now: Timestamp,
     zone: &TimeZone,
     projects: &[ProjectInfo],
+    models: &JobModels<'_>,
     title: impl Fn(SessionId) -> Option<String>,
 ) -> Vec<CronDetail> {
     let mut lines = vec![
@@ -486,7 +509,7 @@ pub fn detail_lines(
         CronDetail::new("reads", schedule_reading(&job.schedule, job.max_runs, zone)),
         CronDetail {
             label: "target",
-            value: target_label(&job.target, projects, &title),
+            value: target_text(&job.target, projects, None, &title),
             session: job.target.session(),
         },
         CronDetail::new("state", state_label(job)),
@@ -512,8 +535,10 @@ pub fn detail_lines(
     }
     if let CronTarget::New(template) = &job.target {
         lines.push(CronDetail::new("agent", template_agent(template)));
-        if let Some(model) = &template.model {
-            lines.push(CronDetail::new("model", model_pin_text(model)));
+        if let Some(reading) =
+            template_model_reading(&template.agent, template.model.as_ref(), models)
+        {
+            lines.push(CronDetail::new("model", reading));
         }
         lines.push(CronDetail::new(
             "project",
@@ -700,29 +725,29 @@ pub fn parse_title_auto(text: &str) -> Result<bool, String> {
 }
 
 /// Reads a model as typed: empty for none, else a model key, a default-model
-/// name, or an ACP agent's model value. `previous` is what the template had:
-/// its effort stays while the model is the same one
+/// name, or an ACP agent's model value; with the `effort` the form holds, the
+/// number a level pick saved, which stays when the model changes and lands
+/// on the new model's levels
 /// (`docs/site/specs/delegate-model-effort.md` section 8.4).
-pub fn parse_model_pin(
-    text: &str,
-    previous: Option<&JobModel>,
-) -> Result<Option<JobModel>, String> {
+pub fn parse_model_pin(text: &str, effort: Option<i64>) -> Result<Option<JobModel>, String> {
     let text = text.trim();
-    if text.is_empty() {
-        return Ok(None);
-    }
     if text.chars().any(char::is_whitespace) {
         return Err(
             "a model is a model key, a default-model name, or an agent's model value".to_owned(),
         );
     }
-    let effort = previous
-        .filter(|previous| previous.model.as_deref() == Some(text))
-        .and_then(|previous| previous.effort);
-    Ok(Some(JobModel {
-        model: Some(text.to_owned()),
-        effort,
-    }))
+    let model = (!text.is_empty()).then(|| text.to_owned());
+    Ok((model.is_some() || effort.is_some()).then_some(JobModel { model, effort }))
+}
+
+/// A new-session template's model and level as lists and details show them
+/// (`small_model · medium`): never the number.
+pub fn template_model_reading(
+    agent: &AgentId,
+    model: Option<&JobModel>,
+    models: &JobModels<'_>,
+) -> Option<String> {
+    models.reading(agent.as_str(), model?)
 }
 
 /// Where a form's job fires.
@@ -780,6 +805,9 @@ pub struct CronDraft {
     pub permission_mode: Option<PermissionMode>,
     /// For a new-session job, as [`parse_model_pin`] reads it.
     pub model: String,
+    /// For a new-session job: the effort the level picker saved, the middle
+    /// of the picked level's band. Editors show levels, not this number.
+    pub effort: Option<i64>,
     /// For a new-session job: the template's agent.
     pub agent: String,
     /// For a new-session job: the thread key's time format; none when
@@ -809,6 +837,7 @@ impl CronDraft {
             delivery: ProducerDeliveryMode::Queue,
             permission_mode: None,
             model: String::new(),
+            effort: None,
             agent: String::new(),
             thread_key: String::new(),
             thread_prompt: String::new(),
@@ -826,6 +855,7 @@ impl CronDraft {
             .as_ref()
             .map(model_pin_text)
             .unwrap_or_default();
+        let effort = template.model.as_ref().and_then(|model| model.effort);
         let thread_key = template.thread_key.clone().unwrap_or_default();
         let thread_prompt = template.thread_prompt.clone().unwrap_or_default();
         let title = template.title.clone().unwrap_or_default();
@@ -840,6 +870,7 @@ impl CronDraft {
             delivery: ProducerDeliveryMode::Queue,
             permission_mode: None,
             model,
+            effort,
             agent,
             thread_key,
             thread_prompt,
@@ -864,7 +895,7 @@ impl CronDraft {
                 template: template.clone(),
             },
         };
-        let (agent, model) = match &job.target {
+        let (agent, model, effort) = match &job.target {
             CronTarget::New(template) => (
                 template.agent.to_string(),
                 template
@@ -872,8 +903,9 @@ impl CronDraft {
                     .as_ref()
                     .map(model_pin_text)
                     .unwrap_or_default(),
+                template.model.as_ref().and_then(|model| model.effort),
             ),
-            _ => (String::new(), String::new()),
+            _ => (String::new(), String::new(), None),
         };
         let (thread_key, thread_prompt, title, title_auto) = match &job.target {
             CronTarget::New(template) => (
@@ -903,6 +935,7 @@ impl CronDraft {
             delivery: job.mode.unwrap_or(ProducerDeliveryMode::Queue),
             permission_mode: job.permission_mode,
             model,
+            effort,
             agent,
             thread_key,
             thread_prompt,
@@ -954,7 +987,7 @@ impl CronDraft {
                 };
                 let mut template = template.clone();
                 template.agent = agent;
-                template.model = parse_model_pin(&self.model, template.model.as_ref())?;
+                template.model = parse_model_pin(&self.model, self.effort)?;
                 let thread_key = self.thread_key.trim();
                 template.thread_key = (!thread_key.is_empty()).then(|| thread_key.to_owned());
                 template.thread_prompt = (!self.thread_prompt.trim().is_empty())
