@@ -353,7 +353,7 @@ mod tests {
     #[test]
     fn a_payload_with_a_fetch_ticket_still_fits_its_cap() {
         let (ticket, expires) =
-            crate::service::push_events::issue("token", SessionId::new_v7(), Timestamp::now());
+            crate::service::push_events::issue("token", SessionId::new_v7(), Timestamp::now(), 600);
         let mut payload = Payload::test().with_fetch(Some(Fetch { ticket, expires }));
         payload.body = "x".repeat(10_000);
         let bytes = payload.into_bytes();

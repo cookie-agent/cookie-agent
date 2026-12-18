@@ -128,8 +128,12 @@ the configuration.
 A push that names a session also carries a ticket for the daemon's
 `GET /push-events/<session>` route, which the web app's service worker uses
 to read the session's new events as the push arrives. The ticket is an HMAC of
-the daemon token, the session, and an expiry 10 minutes after the push, so
-the route stores nothing and rotating the token ends every ticket. It
+the daemon token, the session, and an expiry: as long as the push service
+keeps the push (a day, or an approval's deadline) and 10 minutes more, so a
+push that arrives late still reads its session. The route stores nothing,
+and rotating the token ends every ticket. The ticket travels in the
+`cookie-push-ticket` request header, not the URL, so access logs on the way
+do not keep it. The route
 answers what `event.subscribe` would, in the display view, read-only and
 with no live tail, with `Access-Control-Allow-Origin: *`, no credentials, and
 `Cache-Control: no-store`. An expired, wrong, or another session's ticket,

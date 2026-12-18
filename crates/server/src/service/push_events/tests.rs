@@ -7,9 +7,11 @@ use cookie_agent_protocol::{SessionId, WebhookCreateParams, WebhookTarget};
 use jiff::Timestamp;
 use tokio::{io::AsyncReadExt as _, io::AsyncWriteExt as _, net::TcpStream};
 
-use super::{issue, ticket};
+use super::{TICKET_HEADER, TICKET_MARGIN_SECONDS, issue, ticket};
 
 const WAIT: Duration = Duration::from_secs(10);
+/// The lifetime, in seconds, of the pushes the tests' tickets come with.
+const LIFETIME: u64 = 600;
 
 struct Answer {
     status: u16,
@@ -17,11 +19,12 @@ struct Answer {
     body: String,
 }
 
-async fn request(port: u16, method: &str, path: &str, body: &str) -> Answer {
+/// `headers` are extra header lines, each ending in CRLF.
+async fn request(port: u16, method: &str, path: &str, headers: &str, body: &str) -> Answer {
     let stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
     let (mut reader, mut writer) = stream.into_split();
     let text = format!(
-        "{method} {path} HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        "{method} {path} HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-type: application/json\r\n{headers}content-length: {}\r\nconnection: close\r\n\r\n{body}",
         body.len()
     );
     let writing = tokio::spawn(async move {
@@ -131,14 +134,14 @@ impl Daemon {
 
     /// A webhook post: an event in the session.
     async fn post(&self) {
-        let accepted = request(self.port(), "POST", &self.hook, "{}").await;
+        let accepted = request(self.port(), "POST", &self.hook, "", "{}").await;
         assert_eq!(accepted.status, 202, "{}", accepted.body);
     }
 
     /// The route for `session`, with a ticket the daemon's own token made
-    /// valid for ten minutes, and `extra` query members.
+    /// for a push kept [`LIFETIME`], and `extra` query members.
     async fn fetch(&self, session: SessionId, extra: &str) -> Answer {
-        let (ticket, expires) = issue(&self.token, session, Timestamp::now());
+        let (ticket, expires) = issue(&self.token, session, Timestamp::now(), LIFETIME);
         self.fetch_with(session, &ticket, &expires, extra).await
     }
 
@@ -149,10 +152,16 @@ impl Daemon {
         expires: &str,
         extra: &str,
     ) -> Answer {
+        let header = if ticket.is_empty() {
+            String::new()
+        } else {
+            format!("{TICKET_HEADER}: {ticket}\r\n")
+        };
         request(
             self.port(),
             "GET",
-            &format!("/push-events/{session}?ticket={ticket}&expires={expires}{extra}"),
+            &format!("/push-events/{session}?expires={expires}{extra}"),
+            &header,
             "",
         )
         .await
@@ -240,19 +249,20 @@ async fn every_other_ticket_is_the_same_404() {
     let session = daemon.session;
     let other = SessionId::new_v7();
     let now = Timestamp::now();
-    let (good, expires) = issue(&daemon.token, session, now);
+    let (good, expires) = issue(&daemon.token, session, now, LIFETIME);
     assert_eq!(
         daemon.fetch_with(session, &good, &expires, "").await.status,
         200
     );
 
-    let past = Timestamp::from_second(now.as_second() - 2 * super::TICKET_SECONDS).unwrap();
-    let (expired, past_expires) = issue(&daemon.token, session, past);
+    let lived = i64::try_from(LIFETIME).unwrap() + TICKET_MARGIN_SECONDS;
+    let past = Timestamp::from_second(now.as_second() - lived - 60).unwrap();
+    let (expired, past_expires) = issue(&daemon.token, session, past, LIFETIME);
     let rotated = crate::generate_token().unwrap();
-    let (after_rotation, rotated_expires) = issue(&rotated, session, now);
-    let (for_other, other_expires) = issue(&daemon.token, other, now);
+    let (after_rotation, rotated_expires) = issue(&rotated, session, now, LIFETIME);
+    let (for_other, other_expires) = issue(&daemon.token, other, now, LIFETIME);
     // A longer expiry than the ticket was made for.
-    let later = Timestamp::from_second(now.as_second() + 10 * super::TICKET_SECONDS)
+    let later = Timestamp::from_second(now.as_second() + 10 * lived)
         .unwrap()
         .to_string();
     let refused = [
@@ -289,7 +299,7 @@ async fn every_other_ticket_is_the_same_404() {
     assert_eq!(answer.status, 404);
     // A valid ticket for a session the daemon does not have (deleted, or
     // never made) is the same 404.
-    let (gone_ticket, gone_expires) = issue(&daemon.token, other, now);
+    let (gone_ticket, gone_expires) = issue(&daemon.token, other, now, LIFETIME);
     let answer = daemon
         .fetch_with(other, &gone_ticket, &gone_expires, "")
         .await;
@@ -299,12 +309,66 @@ async fn every_other_ticket_is_the_same_404() {
     let post = request(
         daemon.port(),
         "POST",
-        &format!("/push-events/{session}?ticket={good}&expires={expires}"),
+        &format!("/push-events/{session}?expires={expires}"),
+        &format!("{TICKET_HEADER}: {good}\r\n"),
         "{}",
     )
     .await;
     assert_eq!(post.status, 404);
-    let junk = request(daemon.port(), "GET", "/push-events/nonsense", "").await;
+    let junk = request(daemon.port(), "GET", "/push-events/nonsense", "", "").await;
+    // The ticket is read from its header only: one in the URL opens nothing.
+    let in_url = request(
+        daemon.port(),
+        "GET",
+        &format!("/push-events/{session}?ticket={good}&expires={expires}"),
+        "",
+        "",
+    )
+    .await;
+    assert_eq!(in_url.status, 404);
     assert_eq!(junk.status, 404);
+    daemon.stop().await;
+}
+
+/// A ticket lasts as long as its push can arrive: one made for a push the
+/// push service keeps a day still opens the session after most of that day.
+#[tokio::test]
+async fn a_ticket_lasts_as_long_as_its_push() {
+    let daemon = Daemon::start().await;
+    daemon.post().await;
+    let session = daemon.session;
+    let day = 86_400;
+    let sent = Timestamp::from_second(Timestamp::now().as_second() - day + 60).unwrap();
+    let (late, expires) = issue(&daemon.token, session, sent, day.unsigned_abs());
+    assert_eq!(
+        daemon.fetch_with(session, &late, &expires, "").await.status,
+        200
+    );
+    daemon.stop().await;
+}
+
+/// A worker on another origin sends the ticket header, so the browser asks
+/// first; the answer allows that one header on a `GET`, from any origin.
+#[tokio::test]
+async fn the_preflight_allows_the_ticket_header() {
+    let daemon = Daemon::start().await;
+    let answer = request(
+        daemon.port(),
+        "OPTIONS",
+        &format!("/push-events/{}", daemon.session),
+        &format!(
+            "origin: https://elsewhere.example\r\naccess-control-request-method: GET\r\naccess-control-request-headers: {TICKET_HEADER}\r\n"
+        ),
+        "",
+    )
+    .await;
+    assert_eq!(answer.status, 204, "{}", answer.head);
+    let head = answer.head.to_ascii_lowercase();
+    assert!(head.contains("access-control-allow-origin: *"), "{head}");
+    assert!(head.contains("access-control-allow-methods: get"), "{head}");
+    assert!(
+        head.contains(&format!("access-control-allow-headers: {TICKET_HEADER}")),
+        "{head}"
+    );
     daemon.stop().await;
 }

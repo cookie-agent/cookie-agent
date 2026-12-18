@@ -715,17 +715,20 @@ async fn a_push_with_a_session_carries_its_fetch_ticket() {
         }
     }));
     fixture.wait_for_requests(3).await;
-    let bodies = fixture
+    let pushes = fixture
         .recorded
         .lock()
         .unwrap()
         .requests
         .iter()
         .skip(1)
-        .map(|(_, body)| browser.decrypt(body))
+        .map(|(headers, body)| {
+            let ttl: i64 = headers["ttl"].to_str().unwrap().parse().unwrap();
+            (ttl, browser.decrypt(body))
+        })
         .collect::<Vec<_>>();
-    assert_eq!(bodies.len(), 2, "a settled push and the gathered approvals");
-    for payload in bodies {
+    assert_eq!(pushes.len(), 2, "a settled push and the gathered approvals");
+    for (ttl, payload) in pushes {
         let session: SessionId = payload["session"].as_str().unwrap().parse().unwrap();
         let expires = payload["fetch"]["expires"].as_str().unwrap();
         assert_eq!(
@@ -733,12 +736,18 @@ async fn a_push_with_a_session_carries_its_fetch_ticket() {
             crate::service::push_events::ticket(&token, session, expires),
             "{payload}"
         );
+        // The ticket lasts as long as the push service keeps the push, and
+        // a margin.
         let left = expires.parse::<Timestamp>().unwrap().as_second() - Timestamp::now().as_second();
-        assert!((590..=600).contains(&left), "{left} seconds");
+        let lasts = ttl + crate::service::push_events::TICKET_MARGIN_SECONDS;
+        assert!(
+            (lasts - 10..=lasts).contains(&left),
+            "{left} of {lasts} seconds"
+        );
     }
 
     // A test push names no session, so carries no ticket.
     let test = super::payload::Payload::test();
-    assert!(fixture.service.fetch_for(&test).is_none());
+    assert!(fixture.service.fetch_for(&test, 60).is_none());
     fixture.shutdown().await;
 }

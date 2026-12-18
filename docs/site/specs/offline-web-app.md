@@ -224,24 +224,31 @@ The push payload gains `fetch`, for the session it names:
   ‖ expires)`, cut to 128 bits, base64url: derived like the page ticket
   and folder keys ([folder artifacts](folder-artifacts.md) section 6.1).
   Nothing is stored; rotating the token revokes every ticket.
-- It opens one session's display view, read-only, until `expires`: **10
-  minutes** after the push (**D8**).
+- It opens one session's display view, read-only, until `expires`: the
+  push's own lifetime (the push service's TTL: a day, or an approval's
+  deadline) and 10 minutes more for delivery retries and the fetch
+  (**D8**). A push can arrive hours late (a phone that was off, Android
+  holding normal-urgency pushes), and the ticket must still work then.
 - The payload stays under its 3 KiB cap: the ticket adds about 80 bytes.
 - A worker that does not know `fetch` ignores it.
 
 ### 5.2 The route
 
-`GET /push-events/<session>?ticket=…&expires=…&cursor=…&cursor_timestamp=…`
-on the daemon's listener (not the `[public]` one; **D9**):
+`GET /push-events/<session>?expires=…&cursor=…&cursor_timestamp=…`, with
+the ticket in the `cookie-push-ticket` request header, on the daemon's
+listener (not the `[public]` one; **D9**). The ticket is not in the URL, so
+access logs on the way (a reverse proxy's, a tunnel's) do not keep it:
 
 - Answers what `event.subscribe` would, as JSON: the display view, resume
   or tail within 256 KiB (`HISTORY_WINDOW_DEFAULT_BYTES`), or a tail
   without `cursor`. It registers no live tail and takes no ownership.
 - Refuses with 404 an expired or wrong ticket, a ticket for another
   session, or an archived or deleted session, without saying which.
-- Sends `Access-Control-Allow-Origin: *` and no credentials: the ticket in
-  the URL is the whole authority, and the worker's origin may differ from
-  the daemon's (a page served by one daemon receives another's pushes).
+- Sends `Access-Control-Allow-Origin: *` and no credentials: the ticket is
+  the whole authority, and the worker's origin may differ from the daemon's
+  (a page served by one daemon receives another's pushes). The header makes
+  a cross-origin request preflighted: `OPTIONS` answers 204 allowing `GET`
+  and `cookie-push-ticket`, and says nothing about the session.
 - `Cache-Control: no-store`, the same `Referrer-Policy` as `/s/`.
 
 ### 5.3 The worker
@@ -282,7 +289,7 @@ section 8), so the worker does not check.
   push service cannot read it. Push notifications section 11's "the
   service worker has no token and makes no daemon request" becomes: it
   has no token, and makes one request, with a ticket for one session's
-  display view that expires in minutes.
+  display view that expires when the push could no longer arrive.
 - `preview = "status"` keeps the lock screen free of content; it does not
   stop the fetch, which only reaches the device's storage.
 
@@ -326,8 +333,11 @@ than adding `session.list` "changed since". The list is small and the
 cached copy already shows at once. Recommended: **leave the list read as
 it is**.
 
-**D8: the push ticket.** One session, display view, 10 minutes, derived
-from the token. Recommended as written.
+**D8: the push ticket.** One session, display view, derived from the token.
+Recommended as written. *Revised 2026-12-17:* the ticket lasted 10 minutes,
+which failed for pushes delivered late; it now lasts as long as the push
+(plus 10 minutes), and travels in a request header instead of the URL so
+the longer lifetime is not left in access logs.
 
 **D9: where the route listens.** The daemon's own listener only, not
 `[public]`, with `Access-Control-Allow-Origin: *`. Recommended as written.

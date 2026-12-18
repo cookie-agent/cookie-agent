@@ -27,7 +27,8 @@ next version so far.
 - `list_agents` now also lists the models its agents can take: every native model once, grouped by provider under what `default_model`, `small_model`, and `utility_model` point to, and each ACP agent's own model values ([tools reference](reference/tools.md#list_agents)).
 - The cron job and webhook editors in the web app and the terminal UI now pick a model from a list (the agent's own, `default_model`, `small_model`, `utility_model`, or a model key) and an effort level by name, and lists, `cookie cron show` and `cookie webhook show` read them as `small_model · medium`, never as a number; `cookie cron` and `cookie webhook` take `--level <NAME>` ([Scheduling](sessions/scheduling.md#a-job), [Webhooks](sessions/webhooks.md), [CLI](clients/cli.md)).
 - The web app's service worker now reads a notified session's new events as
-  the push arrives, with a 10-minute ticket in the push for that one session,
+  the push arrives, with a ticket in the push for that one session that lasts
+  as long as the push can arrive and is sent in a header, not the URL,
   and keeps them in the browser, so opening the notification shows the turn it
   announced even with no network or while the daemon does not answer; the
   daemon gains a `/push-events/` route for it

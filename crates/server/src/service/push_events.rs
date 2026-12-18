@@ -1,16 +1,19 @@
 //! The push events route (`docs/site/specs/offline-web-app.md` section 5):
-//! `GET /push-events/<session>?ticket=…&expires=…&cursor=…&cursor_timestamp=…`
-//! answers what `event.subscribe` would for one session, as JSON, to the
-//! service worker that a push woke. The ticket in the push payload is the
-//! whole authority: an HMAC of the daemon token, the session, and the expiry,
-//! computed as the page ticket and the content keys are, so nothing is stored
-//! and rotating the token revokes every ticket.
+//! `GET /push-events/<session>?expires=…&cursor=…&cursor_timestamp=…`, with
+//! the ticket in the [`TICKET_HEADER`] header, answers what `event.subscribe`
+//! would for one session, as JSON, to the service worker that a push woke.
+//! The ticket in the push payload is the whole authority: an HMAC of the
+//! daemon token, the session, and the expiry, computed as the page ticket and
+//! the content keys are, so nothing is stored and rotating the token revokes
+//! every ticket. It travels in a header, not the URL, so access logs on the
+//! way (a proxy's, a tunnel's) do not keep it.
 //!
 //! The answer is the display view, read from the session's log alone: it
 //! registers no live tail and takes no ownership. Every failure (an expired
 //! or wrong ticket, another session's, an archived or deleted session)
 //! answers the same 404. Any origin may read it, without credentials: the
-//! worker's origin may differ from the daemon's.
+//! worker's origin may differ from the daemon's, so the route also answers
+//! the browser's preflight for the ticket header.
 
 use axum::{
     extract::{Request, State},
@@ -27,8 +30,12 @@ pub(crate) const PREFIX: &str = "/push-events/";
 const TICKET_LABEL: &[u8] = b"cookie-push-events/1";
 /// The bytes of a ticket, before base64.
 const TICKET_BYTES: usize = 16;
-/// How long a ticket opens its session after the push.
-pub(crate) const TICKET_SECONDS: i64 = 10 * 60;
+/// The request header that carries the ticket.
+pub(crate) const TICKET_HEADER: &str = "cookie-push-ticket";
+/// How long a ticket outlives its push's own lifetime: the push service
+/// counts that from when it accepts the push, which delivery retries can
+/// delay, and the worker's fetch takes time after the push arrives.
+pub(crate) const TICKET_MARGIN_SECONDS: i64 = 10 * 60;
 
 /// The ticket for `session` until `expires` (as the payload spells it), for
 /// daemon token `token`: `HMAC-SHA256(token, label ‖ 0 ‖ session ‖ 0 ‖
@@ -46,17 +53,31 @@ pub(crate) fn ticket(token: &str, session: SessionId, expires: &str) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&tag.as_ref()[..TICKET_BYTES])
 }
 
-/// A ticket for `session` that opens it for [`TICKET_SECONDS`] from `now`:
+/// A ticket for `session` that opens it for as long as a push kept for
+/// `lifetime` seconds from `now` can arrive, plus [`TICKET_MARGIN_SECONDS`]:
 /// the ticket and its expiry.
-pub(crate) fn issue(token: &str, session: SessionId, now: Timestamp) -> (String, String) {
-    let expires = Timestamp::from_second(now.as_second() + TICKET_SECONDS)
-        .unwrap_or(now)
-        .to_string();
+pub(crate) fn issue(
+    token: &str,
+    session: SessionId,
+    now: Timestamp,
+    lifetime: u64,
+) -> (String, String) {
+    let lifetime = i64::try_from(lifetime).unwrap_or(i64::MAX / 2);
+    let expires = Timestamp::from_second(
+        now.as_second()
+            .saturating_add(lifetime)
+            .saturating_add(TICKET_MARGIN_SECONDS),
+    )
+    .unwrap_or(now)
+    .to_string();
     (ticket(token, session, &expires), expires)
 }
 
 /// Serves `/push-events/<session>`.
 pub(super) async fn push_events(State(state): State<WebSocketState>, request: Request) -> Response {
+    if request.method() == Method::OPTIONS {
+        return preflight();
+    }
     if request.method() != Method::GET {
         return gone();
     }
@@ -69,9 +90,11 @@ pub(super) async fn push_events(State(state): State<WebSocketState>, request: Re
         return gone();
     };
     let query = request.uri().query();
-    let (Some(given), Some(expires)) =
-        (query_value(query, "ticket"), query_value(query, "expires"))
-    else {
+    let given = request
+        .headers()
+        .get(TICKET_HEADER)
+        .and_then(|value| value.to_str().ok());
+    let (Some(given), Some(expires)) = (given, query_value(query, "expires")) else {
         return gone();
     };
     let expected = ticket(state.token.as_str(), session, &expires);
@@ -124,6 +147,25 @@ fn common_headers() -> HeaderMap {
         HeaderValue::from_static("nosniff"),
     );
     headers
+}
+
+/// The answer to the browser's CORS preflight: a cross-origin `GET` with
+/// the ticket header. It says nothing about the session or the ticket.
+fn preflight() -> Response {
+    let mut headers = common_headers();
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_METHODS,
+        HeaderValue::from_static("GET"),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_HEADERS,
+        HeaderValue::from_static(TICKET_HEADER),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_MAX_AGE,
+        HeaderValue::from_static("86400"),
+    );
+    (StatusCode::NO_CONTENT, headers).into_response()
 }
 
 /// The one answer to every request that does not work.

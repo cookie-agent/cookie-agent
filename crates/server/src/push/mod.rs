@@ -169,19 +169,21 @@ impl PushService {
     }
 
     /// The ticket that lets the service worker read `payload`'s session as
-    /// the push arrives; none for a push without a session, or before the
-    /// listener has a token.
-    fn fetch_for(&self, payload: &Payload) -> Option<Fetch> {
+    /// the push arrives, for as long as a push kept `ttl` seconds can
+    /// arrive; none for a push without a session, or before the listener has
+    /// a token.
+    fn fetch_for(&self, payload: &Payload, ttl: u64) -> Option<Fetch> {
         let session = payload.session()?;
         let token = self.shared.get()?.token.get()?;
         let (ticket, expires) =
-            crate::service::push_events::issue(token.as_str(), session, Timestamp::now());
+            crate::service::push_events::issue(token.as_str(), session, Timestamp::now(), ttl);
         Some(Fetch { ticket, expires })
     }
 
-    /// `payload`, with its fetch ticket, as the bytes of a push.
-    fn payload_bytes(&self, payload: Payload) -> Vec<u8> {
-        let fetch = self.fetch_for(&payload);
+    /// `payload`, with its fetch ticket, as the bytes of a push kept `ttl`
+    /// seconds.
+    fn payload_bytes(&self, payload: Payload, ttl: u64) -> Vec<u8> {
+        let fetch = self.fetch_for(&payload, ttl);
         payload.with_fetch(fetch).into_bytes()
     }
 
@@ -236,7 +238,10 @@ impl PushService {
                 let message = Message {
                     urgency: if settled.failed() { "high" } else { "normal" },
                     topic: Some(payload::topic(settled.root)),
-                    payload: self.payload_bytes(Payload::settled(&settled, config.preview)),
+                    payload: self.payload_bytes(
+                        Payload::settled(&settled, config.preview),
+                        DEFAULT_TTL_SECONDS,
+                    ),
                     ttl: DEFAULT_TTL_SECONDS,
                     deadline: None,
                 };
@@ -291,7 +296,8 @@ impl PushService {
                 .max(1)
         });
         let message = Message {
-            payload: self.payload_bytes(Payload::needs_you(first, items.len(), config.preview)),
+            payload: self
+                .payload_bytes(Payload::needs_you(first, items.len(), config.preview), ttl),
             ttl,
             urgency: "high",
             topic: Some(payload::topic(root)),

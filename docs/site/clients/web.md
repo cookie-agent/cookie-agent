@@ -1244,7 +1244,8 @@ or a question opens ready to answer.
 
 **The news is already there.** When a notification arrives, the app's
 service worker also asks the daemon for what is new in that session, with a
-ticket in the push that opens only that session's transcript for 10 minutes,
+ticket in the push that opens only that session's transcript for as long as
+the push can arrive,
 and keeps the answer in the browser. Opening the session shows the turn the
 notification announced at once, even with the phone offline or the daemon not
 answering. It is the same copy [recent sessions](#installing-as-an-app) are

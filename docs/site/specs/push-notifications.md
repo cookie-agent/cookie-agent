@@ -320,7 +320,7 @@ The daemon sends a small JSON payload; the service worker renders it.
   approval's or question's session otherwise.
 - **`fetch`:** present on every push that names a `session`: a ticket that
   opens that one session's events on the daemon's `/push-events/` route
-  for 10 minutes, so the worker can read the news as the push arrives
+  for as long as the push can arrive, so the worker can read the news as the push arrives
   ([offline web app](offline-web-app.md) section 5). A worker that does not
   know it ignores it.
 - The service worker shows it with:
@@ -645,9 +645,10 @@ contact = "mailto:me@example.com"  # optional VAPID `sub` override; absent: the 
 - The VAPID private key and subscriptions are files of mode 0600 under the
   data root; neither is in a protocol response.
 - The service worker has no token. It makes one request to the daemon per
-  push, with a ticket for one session's display view that expires in 10
-  minutes ([offline web app](offline-web-app.md) section 5.1); the ticket
-  travels inside the encrypted payload, so the push service cannot read it.
+  push, with a ticket for one session's display view that expires when the
+  push could no longer arrive ([offline web app](offline-web-app.md) section
+  5.1); the ticket travels inside the encrypted payload, so the push service
+  cannot read it, and in a request header, so no access log keeps it.
 
 ## 12. Documentation
 

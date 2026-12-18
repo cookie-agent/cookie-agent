@@ -226,7 +226,8 @@ async function fetchSessionEvents(session, fetchInfo) {
     if (!daemon || typeof daemon.url !== "string" || typeof daemon.base !== "string") return;
     const key = daemon.url + "\n" + session;
     const kept = await read("index", key);
-    const query = new URLSearchParams({ ticket: fetchInfo.ticket, expires: fetchInfo.expires });
+    // The ticket goes in a header, so access logs on the way do not keep it.
+    const query = new URLSearchParams({ expires: fetchInfo.expires });
     let cursor = null;
     let cursorTimestamp = null;
     if (kept && typeof kept.last_seq === "number" && kept.last_seq > 0 && typeof kept.last_event_at === "string") {
@@ -242,6 +243,7 @@ async function fetchSessionEvents(session, fetchInfo) {
     let answer;
     try {
       const response = await fetch(url.href, {
+        headers: { "cookie-push-ticket": fetchInfo.ticket },
         credentials: "omit",
         cache: "no-store",
         referrerPolicy: "no-referrer",
