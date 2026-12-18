@@ -1406,8 +1406,12 @@ def history_gap(browser):
         "return document.querySelector('#transcript').textContent.includes(arguments[0])", text
     )
     session = open_session_id(browser)
-    browser.script("location.reload()")
-    time.sleep(0.5)
+    # Afresh: without the copy the browser keeps, which would resume the
+    # session whole from its cursor instead of a tail with a gap.
+    base = LINK.split("#")[0]
+    browser.go("about:blank")
+    without_cache(browser, base)
+    browser.go(base)
     browser.wait("the connection", lambda: browser.text("#connected") != "")
     browser.wait("the session row", lambda: count(browser, 'aside [data-session="%s"]' % session) == 1)
     click_row(browser, 'aside [data-session="%s"]' % session)
@@ -2446,7 +2450,7 @@ def session_depth(browser):
     # ends.
     browser.click(nested)
     browser.wait("the running child session", lambda: "child task" in browser.text("#transcript"))
-    browser.wait("the child's answer", lambda: "word59" in browser.text("#transcript"), timeout=60)
+    browser.wait("the child's answer", lambda: "word59" in browser.text("#transcript"), timeout=120)
     browser.wait("the child's end", lambda: count(browser, nested + " [data-session-activity=running]") == 0, timeout=30)
     time.sleep(1)
     assert "word59" in browser.text("#transcript"), "the finished subagent's transcript went blank"
@@ -2729,7 +2733,8 @@ def session_depth(browser):
     save_session_log(browser, "compacting-session")
     # The compaction is no run: `idle` would not wait for it.
     browser.wait("the compaction's end", lambda: count(browser, compacting) == 0, timeout=60)
-    assert "context compacted" in browser.text("#transcript").lower(), "the compaction left no row"
+    # Its row comes with the next frame or so, not always the same one.
+    browser.wait("the compaction's row after it", lambda: "context compacted" in browser.text("#transcript").lower(), timeout=10)
     browser.wait(
         "the queued message's answer",
         lambda: "after the compaction" in browser.text("#transcript")

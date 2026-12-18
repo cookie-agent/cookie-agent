@@ -1504,6 +1504,11 @@ fn WaitingScreen(connection: Connection, reason: String) -> impl IntoView {
                 <p class="text-sm text-muted break-words">
                     "It did not answer: " {reason} ". The page connects by itself once it does."
                 </p>
+                // A first connection that never answered may name the wrong
+                // daemon: say what to check, as the connect form did.
+                <p class="text-sm text-muted break-words">
+                    "Check the daemon URL and that the daemon is running; Change edits them."
+                </p>
                 <StartingProgress connection=connection />
                 <div class="flex flex-wrap gap-3">
                     <button

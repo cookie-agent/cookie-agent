@@ -2452,6 +2452,23 @@ impl Workspace {
                         .await
                 }
             };
+            // Archived while the page was away (or shown from the browser's
+            // copy): the open session turns into its Archived page, and any
+            // other is let go, as a `session.changed` would have done.
+            if let Err(error) = &subscribed
+                && error.error_code() == Some("session_archived")
+            {
+                if self.is_current(connection) {
+                    let open = self.selected.get_untracked() == Some(session_id)
+                        && !self.new_session.get_untracked();
+                    if open && !self.shows_archived(session_id) {
+                        self.open_archived(session_id, None);
+                    } else {
+                        self.let_go_archived(session_id);
+                    }
+                }
+                return;
+            }
             let outcome = match subscribed {
                 Ok(()) => {
                     // Background calls are not in the event log: read them

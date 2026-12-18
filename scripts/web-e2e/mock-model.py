@@ -582,6 +582,10 @@ def reply(request):
         return tool_reply()
     if "very slow" in text:
         return text_reply(["word%d " % index for index in range(60)], pause=0.6)
+    # The session_depth subagent: slower than "slow", so that it still runs
+    # when a slow runner gets round to clicking it.
+    if "child task: answer slowly" in text:
+        return text_reply(["word%d " % index for index in range(60)], pause=0.75)
     if "slow" in text:
         return text_reply(["word%d " % index for index in range(60)], pause=0.25)
     return text_reply(["ok"])
