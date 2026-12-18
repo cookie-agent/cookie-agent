@@ -129,6 +129,7 @@ Each record's status is the word on its own Status line: **implemented**,
 - [Web client and local daemon use](web-client.md): implemented
 - [Quiet Ink: a new look for both clients](quiet-ink.md): implemented
 - [Web polish: a second pass after Quiet Ink](web-polish.md): implemented
+- [UX review of the web app and the TUI (2026-12)](ux-review-2026-12.md): implemented
 - [Reduced transcript display](reduced-transcript.md): implemented
 - [Full tool headers on open rows](tool-header-wrap.md): implemented
 - [Unread sessions and selecting several sessions](unread-sessions.md): implemented

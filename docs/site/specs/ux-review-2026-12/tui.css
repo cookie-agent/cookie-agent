@@ -1,0 +1,59 @@
+/* TUI half: terminal mockups drawn as <pre class="tm"> grids.
+   Colours are the Quiet Ink palette of crates/tui/src/theme.rs (light = Default, .dark = Dark).
+   Everything here is scoped under .tm / .tm-* classes. */
+.tm-fig { margin:0 0 14px; }
+.tm-fig:last-child { margin-bottom:0; }
+.tm-wrap { container-type:inline-size; overflow-x:auto; }
+.tm-cap { font-size:12px; color:#6b6b74; margin-top:4px; }
+.tm-cap b { color:#3f3f46; }
+.tm-shot { margin:0 0 12px; }
+.tm-shot:last-child { margin-bottom:0; }
+.tm-shot .tm-cap { margin:0 0 4px; }
+/* Several states of one item: one per row, so wide grids keep a readable size. */
+.p-variants.tm-vstack { grid-template-columns:1fr; }
+
+.tm {
+  --surface:#FFFFFF; --sunken:#F4F4F5; --terminal:#F7F7F8; --pan:#EFEFF1; --hover:#E6E6EB; --sel:#EAEAFA;
+  --text-sel:#D4D4F7; --line:#D4D4D8; --line-strong:#A1A1AA; --fg:#18181B; --fg2:#52525B; --muted:#71717A;
+  --quiet:#52525B; --faint:#A1A1AA; --accent:#5B5BD6; --ok:#26935F; --bad:#D1343B; --warn:#B26B00;
+  --link:#1D6FB8; --code:#4A4AC2; --magenta:#A3398E; --orange:#C2410C; --teal:#0E7C86;
+  --allow-tint:#DFF3E8; --deny-tint:#FBE3E4; --neutral-tint:#ECECEF; --added-tint:#E3F4EA; --removed-tint:#FBE7E8;
+  --match:#FBE7B5;
+  --cols:80;
+  margin:0; padding:0; display:block;
+  width:calc(var(--cols) * 1ch);
+  font-family:"DejaVu Sans Mono", Menlo, "SF Mono", Consolas, "Liberation Mono", monospace;
+  font-size:clamp(7px, calc(100cqw / var(--cols) / 0.6021), 13.5px);
+  line-height:1.2; white-space:pre; font-variant-ligatures:none; tab-size:1;
+  background:var(--surface); color:var(--fg);
+  outline:1px solid #d4d4d8; outline-offset:0; border-radius:2px;
+}
+.tm.dark {
+  --surface:#0E0E10; --sunken:#1B1B1F; --terminal:#151518; --pan:#1E1E23; --hover:#2A2A31; --sel:#232345;
+  --text-sel:#34346B; --line:#2E2E34; --line-strong:#52525B; --fg:#E4E4E7; --fg2:#B4B4BC; --muted:#8B8B94;
+  --quiet:#A1A1AA; --faint:#5C5C66; --accent:#8F8FFF; --ok:#4CC38A; --bad:#F2555A; --warn:#E5A93B;
+  --link:#79B8FF; --code:#A8A8FF; --magenta:#E08AE0; --orange:#FB923C; --teal:#5FD3DB;
+  --allow-tint:#16352A; --deny-tint:#3A1A1C; --neutral-tint:#27272A; --added-tint:#12291E; --removed-tint:#2E1517;
+  --match:#4A3A12;
+  outline-color:#3f3f46;
+}
+.tm .r { display:block; height:1.2em; overflow:hidden; }
+.tm .r.tm-cut { height:.8em; background:repeating-linear-gradient(90deg, var(--line-strong) 0 4px, transparent 4px 9px) center/100% 1px no-repeat; }
+.tm .w { display:inline-block; width:2ch; text-align:center; overflow:visible; }
+.tm .g { display:inline-block; width:1ch; text-align:center; overflow:visible; }
+/* foreground roles */
+.tm .fg { color:var(--fg); } .tm .f2 { color:var(--fg2); } .tm .mu { color:var(--muted); } .tm .qu { color:var(--quiet); }
+.tm .fa { color:var(--faint); } .tm .ac { color:var(--accent); } .tm .ok { color:var(--ok); } .tm .bad { color:var(--bad); }
+.tm .wa { color:var(--warn); } .tm .ln { color:var(--link); } .tm .cd { color:var(--code); } .tm .mg { color:var(--magenta); }
+.tm .or { color:var(--orange); } .tm .tl { color:var(--teal); } .tm .gu { color:var(--line-strong); } .tm .li { color:var(--line); }
+.tm .inv { color:var(--surface); }
+/* modifiers */
+.tm .b { font-weight:700; } .tm .i { font-style:italic; } .tm .u { text-decoration:underline; text-underline-offset:2px; }
+/* backgrounds */
+.tm .bsel { background:var(--sel); } .tm .bhov { background:var(--hover); } .tm .bsun { background:var(--sunken); }
+.tm .bterm { background:var(--terminal); } .tm .bpan { background:var(--pan); } .tm .ballow { background:var(--allow-tint); }
+.tm .bdeny { background:var(--deny-tint); } .tm .bneu { background:var(--neutral-tint); } .tm .badd { background:var(--added-tint); }
+.tm .brem { background:var(--removed-tint); } .tm .btsel { background:var(--text-sel); } .tm .bmatch { background:var(--match); }
+.tm .bwarn { background:var(--warn); color:var(--surface); } .tm .bcur { background:var(--fg); color:var(--surface); }
+/* modal backdrop and other dimmed content */
+.tm .dim { opacity:.36; }
