@@ -1618,6 +1618,12 @@ pub struct SessionState {
     /// Runs whose initial (non-lane) input has already been submitted.
     /// Later submissions for the same run are pending-lane promotions.
     pub initial_input_submitted: HashSet<RunId>,
+    /// The rows of the input the active run took in, each moved to where
+    /// the run took it, and how many turns the run has committed: a cut of
+    /// earlier thinking found at the start of the run shows before them
+    /// (frozen context spec, section 7.1).
+    pub run_input_rows: Vec<u64>,
+    pub run_turns: u32,
     /// The files each submitted user message attached, by the message's
     /// `seq`, for clients that show them.
     pub user_files: HashMap<u64, Vec<cookie_agent_protocol::ArtifactRef>>,

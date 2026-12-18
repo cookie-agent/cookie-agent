@@ -759,6 +759,11 @@ replayed thinking block only while everything sent before it is unchanged
   a client shows the cut instead of the failure. The clients show one
   quiet row for a cut, except after a compaction or a refresh, whose rows
   stand for it.
+- A cut found at a run's start shows before the input the run took in
+  (after the rows of the change that caused it), and so does a
+  `provider_dropped` cut that came with the run's first reply, which the
+  provider made without the thinking. Any other cut shows where it was
+  written.
 - A cut turn's replay decision is `reconstructed_normalized_history`.
 
 ### Approvals

@@ -306,6 +306,13 @@ keeps every skill loaded before it after the memory turn, as it did.
   `provider_dropped`: *Earlier thinking is no longer sent to the model: the
   conversation before it changed.* After a compaction or a refresh, that
   row stands for it.
+- **Where the row shows (revised 2026-12-18):** a cut found at a run's
+  start shows before the input the run took in, by the rows of the change
+  that caused it (a memory or instructions row, a model switch), not
+  between the message and its reply. A `provider_dropped` cut that came
+  with the run's first reply shows there too, before the reply the
+  provider made without the thinking. Any other cut shows where it was
+  written: a provider's drop later in a run after the reply it came with.
 - **The `native_replay_cut` diagnostic** is no longer written.
 
 ### 7.2 The refresh block

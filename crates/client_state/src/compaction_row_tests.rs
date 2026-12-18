@@ -237,7 +237,7 @@ fn native_finished() -> EventPayload {
 }
 
 /// A run's start, as a recorded session has one.
-fn run_started() -> EventPayload {
+pub(crate) fn run_started() -> EventPayload {
     const CODING: &str = include_str!(
         "../../engine/tests/fixtures/history/1/coding/01a152fa-2785-7822-b056-5a3ad818855f/events.jsonl"
     );

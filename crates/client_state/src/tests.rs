@@ -542,6 +542,149 @@ fn a_cut_shows_one_quiet_row_unless_a_compaction_or_refresh_stands_for_it() {
     }
 }
 
+/// An attempt, and its turn of `model_turn_seq` that thought and answered.
+fn thinking_turn(model_turn_seq: u64, input_through_seq: u64) -> [EventPayload; 2] {
+    let attempt_id = AttemptId::new_v7();
+    let EventPayload::ModelTurnCommitted {
+        resolved_model,
+        mut turn,
+        ..
+    } = committed_turn(input_through_seq)
+    else {
+        unreachable!("a committed turn")
+    };
+    turn.content = vec![
+        cookie_agent_protocol::PersistedAssistantPart::Reasoning {
+            text: "thinking".into(),
+            metadata: None,
+        },
+        cookie_agent_protocol::PersistedAssistantPart::Text {
+            text: "answer".into(),
+            metadata: None,
+        },
+    ];
+    [
+        EventPayload::ModelAttemptStarted {
+            attempt_id,
+            attempt_ordinal: 1,
+            fallback_index: 0,
+            retry_ordinal: 0,
+            resolved_model: resolved_model.clone(),
+            prompt_fingerprint: cookie_agent_protocol::Sha256Digest::of_bytes(b"prompt"),
+        },
+        EventPayload::ModelTurnCommitted {
+            attempt_id,
+            model_turn_seq,
+            resolved_model,
+            input_through_seq,
+            turn,
+            warnings: Vec::new(),
+            prefix_fingerprint: None,
+        },
+    ]
+}
+
+/// The transcript as clients show it by default, a letter an item: `U`
+/// the user's message, `C` the cut row, `A` an assistant block, `M` another
+/// row of model input.
+fn shown_order(state: &SessionState) -> String {
+    state
+        .transcript
+        .iter()
+        .filter_map(|item| match item {
+            TranscriptItem::User { .. } => Some('U'),
+            TranscriptItem::ModelInput {
+                kind: crate::model_input::ModelInputKind::ReasoningCut,
+                ..
+            } => Some('C'),
+            TranscriptItem::ModelInput { .. } => Some('M'),
+            TranscriptItem::Assistant { .. } => Some('A'),
+            TranscriptItem::Event { level, .. } if *level >= EventLevel::Warning => Some('W'),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A run answering a message, with `events` after the message is applied.
+fn run_answering(events: Vec<Vec<EventPayload>>) -> SessionState {
+    let session = SessionId::new_v7();
+    let run = RunId::new_v7();
+    let start = [
+        EventPayload::PromptBlocksAnnounced {
+            blocks: vec![cookie_agent_protocol::AnnouncedPromptBlock {
+                key: "runtimes".into(),
+                text: Some("changed".into()),
+            }],
+        },
+        crate::compaction_row_tests::run_started(),
+        EventPayload::UserInputSubmitted {
+            content: "go on".into(),
+            client_input_id: None,
+        },
+        EventPayload::UserInputApplied { user_input_seq: 3 },
+    ];
+    let events = start
+        .into_iter()
+        .chain(events.into_iter().flatten())
+        .enumerate()
+        .map(|(index, payload)| {
+            let run = (index > 0).then_some(run);
+            stored_event(session, run, index as u64 + 1, payload)
+        })
+        .collect::<Vec<_>>();
+    reduce_session_events(session, 0, &events)
+}
+
+fn cut(cause: cookie_agent_protocol::ReplayCutCause) -> EventPayload {
+    EventPayload::NativeReplayCut {
+        through_seq: 1,
+        cause,
+    }
+}
+
+#[test]
+fn a_cut_found_at_a_runs_start_shows_before_the_message_the_run_answers() {
+    use cookie_agent_protocol::ReplayCutCause;
+    // Found before the run's first request: by the change that caused it,
+    // not between the message and its answer.
+    let state = run_answering(vec![
+        vec![cut(ReplayCutCause::PrefixChanged)],
+        thinking_turn(1, 5).into(),
+    ]);
+    assert_eq!(shown_order(&state), "MCUA");
+    // A refusal of the run's first request, recovered by its retry.
+    let state = run_answering(vec![
+        vec![cut(ReplayCutCause::Refused)],
+        vec![EventPayload::AttemptAbandoned {
+            attempt_id: AttemptId::new_v7(),
+            model_error: Some(invalid_request()),
+        }],
+        thinking_turn(1, 4).into(),
+    ]);
+    assert_eq!(shown_order(&state), "MCUA");
+}
+
+#[test]
+fn a_provider_drop_shows_before_the_runs_first_reply_and_after_a_later_one() {
+    use cookie_agent_protocol::ReplayCutCause;
+    // The provider made the run's first reply without the thinking: the row
+    // goes before it, and the reply's block stays whole.
+    let state = run_answering(vec![
+        thinking_turn(1, 4).into(),
+        vec![cut(ReplayCutCause::ProviderDropped)],
+        thinking_turn(2, 6).into(),
+    ]);
+    assert_eq!(shown_order(&state), "MCUA");
+    // A later reply of the run: the row shows where the drop was reported.
+    let state = run_answering(vec![
+        thinking_turn(1, 4).into(),
+        thinking_turn(2, 5).into(),
+        vec![cut(ReplayCutCause::ProviderDropped)],
+        thinking_turn(3, 7).into(),
+    ]);
+    assert_eq!(shown_order(&state), "MUACA");
+}
+
 #[test]
 fn aborted_attempt_notes_an_interruption_inside_the_assistant_block() {
     let session = SessionId::new_v7();

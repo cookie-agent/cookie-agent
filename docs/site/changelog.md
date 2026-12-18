@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: the "earlier thinking no longer sent" row now shows before the message a run answers when the cause came before it (a memory or instructions change, a model switch), instead of between the message and its reply ([Stale reasoning](reference/events.md#stale-reasoning)).
 - Fixed: in the web app, a session that was archived while the page was away (reconnecting, or opened from a link or from what the browser kept) now turns into its Archived page instead of showing its old conversation ([Archiving](engine/sessions.md#archiving)).
 - Fixed: a model's own variants (a custom model's, or ones added to a catalog model) now keep the order `config.toml` writes them in, instead of alphabetical, in the effort pickers and in the effort scale of `delegate_subagent` and jobs ([providers](extend/providers.md#variants-and-inheritance)).
 - A report from one of an ACP agent's background subagents that arrives while

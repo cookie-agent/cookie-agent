@@ -568,6 +568,8 @@ pub(super) fn reduce_event_from(
             state.open_run_assistant = None;
             state.pending_attempt = None;
             state.active_run = run_id;
+            state.run_input_rows.clear();
+            state.run_turns = 0;
             state.run_agent = Some(agent.agent.clone());
             state.run_snapshot = Some(agent);
             state.agent_md_previous_run = std::mem::take(&mut state.agent_md_latest_run);
@@ -810,14 +812,8 @@ pub(super) fn reduce_event_from(
                     cookie_agent_protocol::ReplayCutCause::Refused,
                 )
                 .expect("a refusal's cut has a row");
-                push_model_input(
-                    state,
-                    timestamp,
-                    sequence,
-                    crate::model_input::ModelInputKind::ReasoningCut,
-                    header.to_owned(),
-                    text.to_owned(),
-                );
+                let at = run_input_start(state, run_id, false);
+                push_reasoning_cut(state, timestamp, sequence, at, header, text);
             } else {
                 let message = match &model_error {
                     Some(error) => {
@@ -847,6 +843,9 @@ pub(super) fn reduce_event_from(
                 .map(|marks| streamed_thinking_durations(&marks, timestamp));
             if let Some(run_id) = run_id {
                 consume_producer_messages_through(state, run_id, input_through_seq);
+            }
+            if run_id.is_some() && run_id == state.active_run {
+                state.run_turns = state.run_turns.saturating_add(1);
             }
             close_open_assistant(state, timestamp);
             // The context the turn left behind: what it consumed plus what
@@ -2369,14 +2368,11 @@ pub(super) fn reduce_event_from(
             if cause == cookie_agent_protocol::ReplayCutCause::Refused {
                 state.reasoning_refusal_recovered = run_id;
             } else if let Some((header, text)) = crate::model_input::reasoning_cut_row(cause) {
-                push_model_input(
-                    state,
-                    timestamp,
-                    sequence,
-                    crate::model_input::ModelInputKind::ReasoningCut,
-                    header.to_owned(),
-                    text.to_owned(),
-                );
+                // A provider's drop is reported with the reply it made
+                // without the thinking, which the row then goes before.
+                let past_reply = cause == cookie_agent_protocol::ReplayCutCause::ProviderDropped;
+                let at = run_input_start(state, run_id, past_reply);
+                push_reasoning_cut(state, timestamp, sequence, at, header, text);
             }
         }
         EventPayload::AutomaticRunsHeld { reason } => {
@@ -2453,6 +2449,10 @@ pub(super) fn move_input_to_boundary(
     });
     state.open_run_assistant = None;
     move_transcript_item_to_end(state, index);
+    if run_id.is_some() && run_id == state.active_run {
+        let moved = state.transcript[state.transcript.len() - 1].id();
+        state.run_input_rows.push(moved);
+    }
     if let Some((attempt_id, attempt, projection)) = pending {
         rebind_pending_attempt(state, attempt_id, attempt, projection, timestamp);
     }
@@ -3745,6 +3745,74 @@ fn push_model_input(
         header,
         text,
     });
+}
+
+/// Where a cut of earlier thinking found at the start of run `run_id`
+/// shows: before the input the run took in, at the transcript's end, so
+/// the row stands by the change that caused it (a memory or instructions
+/// row, a model switch) and not below the message the run answers. With
+/// `past_reply`, the cut came with the run's first reply, which the
+/// provider made without the thinking, and the row goes before that reply
+/// and its input too. Rows below the warning level, which no client shows
+/// by default, are passed over. `None` when the cut is not at a run's start:
+/// the row then shows where it happened.
+fn run_input_start(state: &SessionState, run_id: Option<RunId>, past_reply: bool) -> Option<usize> {
+    if run_id.is_none() || run_id != state.active_run || (past_reply && state.run_turns != 1) {
+        return None;
+    }
+    let mut at = None;
+    for (index, item) in state.transcript.iter().enumerate().rev() {
+        match item {
+            TranscriptItem::Event { level, .. } if *level < EventLevel::Warning => {}
+            TranscriptItem::Assistant { id, .. }
+                if past_reply
+                    && at.is_none()
+                    && state.assistant_runs.get(id) == run_id.as_ref() => {}
+            item if state.run_input_rows.contains(&item.id()) => at = Some(index),
+            _ => break,
+        }
+    }
+    at
+}
+
+/// Shows the row of a cut of earlier thinking, at the transcript's end, or
+/// at `at` ([`run_input_start`]). A row placed before the run's reply does
+/// not split the reply's block, as a row after it does.
+fn push_reasoning_cut(
+    state: &mut SessionState,
+    timestamp: jiff::Timestamp,
+    seq: u64,
+    at: Option<usize>,
+    header: &str,
+    text: &str,
+) {
+    let kind = crate::model_input::ModelInputKind::ReasoningCut;
+    let Some(at) = at else {
+        push_model_input(
+            state,
+            timestamp,
+            seq,
+            kind,
+            header.to_owned(),
+            text.to_owned(),
+        );
+        return;
+    };
+    push_item(state, timestamp, |id| TranscriptItem::ModelInput {
+        id,
+        version: 0,
+        seq,
+        kind,
+        header: header.to_owned(),
+        text: text.to_owned(),
+    });
+    let last = state.transcript.len() - 1;
+    state.transcript[at..].rotate_right(1);
+    for message in state.producer_messages.values_mut() {
+        if (at..last).contains(&message.transcript_index) {
+            message.transcript_index += 1;
+        }
+    }
 }
 
 /// The lines of a message the engine wrote to tell the model of failed
