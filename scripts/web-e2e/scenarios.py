@@ -1447,6 +1447,10 @@ def near_view(browser):
         "return document.querySelector('#transcript').textContent"), timeout=120)
     idle(browser, "the long answer's end")
     session = open_session_id(browser)
+    # Afresh: the browser's copy may predate the long answer (it is written
+    # a second after a change), and drawn first, before the answer resumes
+    # it, its code is near the view and fills, as it should.
+    without_cache(browser, LINK.split("#")[0])
     browser.script("location.reload()")
     time.sleep(0.5)
     browser.wait("the connection", lambda: browser.text("#connected") != "")
@@ -6891,6 +6895,7 @@ def offline_cache():
         other = Browser()
         other.go(LINK)
         other.wait("the other page's connection", lambda: other.text("#connected") != "")
+        other.wait("the session's row on the other page", lambda: count(other, 'aside [data-session="%s"]' % session) == 1)
         click_row(other, 'aside [data-session="%s"]' % session)
         other.wait("the session on the other page", lambda: open_session_id(other) == session)
         send(other, "while away")
@@ -7147,6 +7152,7 @@ def push_fetch():
         other = Browser()
         other.go(LINK)
         other.wait("the other page's connection", lambda: other.text("#connected") != "")
+        other.wait("the session's row on the other page", lambda: count(other, 'aside [data-session="%s"]' % session) == 1)
         click_row(other, 'aside [data-session="%s"]' % session)
         other.wait("the session on the other page", lambda: open_session_id(other) == session)
         send(other, "the announced turn")
