@@ -78,7 +78,7 @@ Each record's status is the word on its own Status line: **implemented**,
 - [Plugins: tools, hooks, events, and producers](plugins-v1.md): implemented
 - [Plugin web pages and settings](plugin-web-ui.md): implemented
 - [External producers](external-producers.md): implemented
-- [Choosing a subagent's model and effort](delegate-model-effort.md): approved, not implemented
+- [Choosing a subagent's model and effort](delegate-model-effort.md): implemented
 
 ## ACP agents
 

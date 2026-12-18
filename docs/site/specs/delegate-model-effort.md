@@ -1,7 +1,9 @@
 # Choosing a subagent's model and effort
 
-Status: **approved** (2026-12-17; the user decided D1–D9, section 11),
-not implemented. Adds two optional arguments, `model` and `effort`, to
+Status: **implemented** (2026-12-17; the user decided D1–D9, section 11):
+d1b8f478e (section 4.4), 2c3fa6e9b (sections 3–7, client protocol 4.11.0),
+dccb471b5 (section 8, client protocol 5.0.0, stores version 3), and
+596fde3cf (the job editors). Adds two optional arguments, `model` and `effort`, to
 `delegate_subagent` and to the new-session targets of the cron and
 webhook tools (section 8), and widens `list_agents`; changes every model
 pick to move the model to the front of its chain rather than cut the
