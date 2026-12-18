@@ -177,7 +177,7 @@ fn etag(bytes: &[u8]) -> String {
 fn hashed(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
     name.match_indices('-').any(|(dash, _)| {
-        let rest = name[dash + 1..].as_bytes();
+        let rest = &name.as_bytes()[dash + 1..];
         let digits = rest
             .iter()
             .take_while(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(*byte))
