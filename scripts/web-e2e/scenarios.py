@@ -7796,6 +7796,10 @@ def install_on_phones():
                 if agent:
                     phone.click("main [data-install-action]")
                     phone.wait("iOS's steps", lambda: "Add to Home Screen" in phone.text("main [data-install-steps]"))
+                    # The page redials meanwhile; the steps stay open.
+                    phone.wait("the next redial's countdown", lambda: re.search(r"in (\d+) s", phone.text("#waiting-status")))
+                    time.sleep(int(re.search(r"in (\d+) s", phone.text("#waiting-status")).group(1)) + 1.5)
+                    assert "Add to Home Screen" in phone.text("main [data-install-steps]"), "a redial closed iOS's steps"
                 fits(phone, "%s connect screen" % platform)
                 phone.script("document.querySelector('main [data-install-action]').scrollIntoView({block: 'center'})")
                 phone.shot("phone-install-connect-%s-%s" % (platform, theme))

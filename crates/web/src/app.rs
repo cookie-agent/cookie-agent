@@ -821,6 +821,12 @@ pub fn App() -> impl IntoView {
     });
     let shows_workspace =
         Memo::new(move |_| connected.get() || reconnecting_reason.with(Option::is_some));
+    // Waiting for a daemon that never answered yet, and the last reason.
+    let waiting = Memo::new(move |_| matches!(connection.phase.get(), Phase::Reconnecting { .. }));
+    let waiting_reason = Memo::new(move |_| match connection.phase.get() {
+        Phase::Reconnecting { reason } => reason,
+        _ => String::new(),
+    });
     view! {
         <div class="app-frame flex flex-col overflow-hidden bg-surface text-fg">
             <OAuthLanding landing=landing />
@@ -848,15 +854,17 @@ pub fn App() -> impl IntoView {
                     return view! {
                         <Header connection=connection theme=theme />
                         <main class="flex flex-1 items-start justify-center overflow-y-auto px-4 py-10">
-                            {move || match connection.phase.get() {
+                            {move || {
                                 // A first connection the daemon did not
                                 // answer waits for it, instead of ending on
-                                // an error.
-                                Phase::Reconnecting { reason } => {
-                                    view! { <WaitingScreen connection=connection reason=reason /> }.into_any()
-                                }
-                                phase => {
-                                    view! { <ConnectScreen connection=connection phase=phase /> }.into_any()
+                                // an error. Each redial says why again: the
+                                // screen stays, with what was opened on it
+                                // (the install steps), and only its reason
+                                // changes.
+                                if waiting.get() {
+                                    view! { <WaitingScreen connection=connection reason=waiting_reason /> }.into_any()
+                                } else {
+                                    view! { <ConnectScreen connection=connection phase=connection.phase.get() /> }.into_any()
                                 }
                             }}
                         </main>
@@ -1451,7 +1459,7 @@ pub(crate) fn about_section(connection: Connection) -> impl IntoView {
 /// connection could not reach (spec 3.3): the daemon's URL, when the next
 /// try goes, **Retry now**, and **Change** to the connect form.
 #[component]
-fn WaitingScreen(connection: Connection, reason: String) -> impl IntoView {
+fn WaitingScreen(connection: Connection, reason: Memo<String>) -> impl IntoView {
     let now = RwSignal::new(browser::now_ms());
     let ticker = set_interval_with_handle(
         move || now.set(browser::now_ms()),
@@ -1502,7 +1510,7 @@ fn WaitingScreen(connection: Connection, reason: String) -> impl IntoView {
                     <span id="waiting-status">{status}</span>
                 </p>
                 <p class="text-sm text-muted break-words">
-                    "It did not answer: " {reason} ". The page connects by itself once it does."
+                    "It did not answer: " {move || reason.get()} ". The page connects by itself once it does."
                 </p>
                 // A first connection that never answered may name the wrong
                 // daemon: say what to check, as the connect form did.
