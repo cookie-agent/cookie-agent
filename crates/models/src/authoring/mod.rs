@@ -309,7 +309,7 @@ pub struct ManagedModelOverride {
     pub options: AdaptorOptions,
     pub pricing: Option<ModelPricing>,
     #[serde(default)]
-    pub variants: BTreeMap<VariantId, VariantDefinition>,
+    pub variants: indexmap::IndexMap<VariantId, VariantDefinition>,
     pub default_variant: Option<ConfiguredModelDefault>,
     #[serde(default)]
     pub compaction: NativeCompactionConfig,
@@ -364,7 +364,7 @@ pub struct CustomModelDefinition {
     pub options: AdaptorOptions,
     pub pricing: Option<ModelPricing>,
     #[serde(default)]
-    pub variants: BTreeMap<VariantId, VariantDefinition>,
+    pub variants: indexmap::IndexMap<VariantId, VariantDefinition>,
     pub default_variant: Option<ConfiguredModelDefault>,
     #[serde(default, deserialize_with = "deserialize_headers")]
     pub headers: BTreeMap<HeaderName, SafeStaticHeaderValue>,

@@ -35,5 +35,6 @@ mod share;
 mod shell_environment;
 mod speech;
 mod usage;
+mod variant_order;
 mod webhooks;
 mod wire_type_serde_equivalence;

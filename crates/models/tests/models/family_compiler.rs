@@ -1229,7 +1229,7 @@ fn managed_toggle_only_preserves_on_but_toggle_with_effort_suppresses_it() {
 }
 
 #[test]
-fn custom_variant_order_uses_config_key_order() {
+fn custom_variant_order_uses_written_order() {
     let definition: ProviderDefinition = toml::from_str(
         r#"source = "custom"
 endpoint = "http://127.0.0.1:9/v1"
@@ -1260,7 +1260,7 @@ variants = { zeta = { }, alpha = { } }
             .iter()
             .map(|id| id.as_str())
             .collect::<Vec<_>>(),
-        ["alpha", "zeta"]
+        ["zeta", "alpha"]
     );
 }
 

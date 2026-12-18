@@ -288,11 +288,25 @@ pub fn load_from_tree(tree: &ConfigTree) -> Result<LoadedConfiguration, ConfigEr
             if let Some(templates) = layer.runtimes.take() {
                 runtimes = crate::runtime_templates::validate_runtime_templates(templates)?;
             }
+            let authored = (!layer.providers.is_empty())
+                .then(|| source_text.parse::<toml_edit::DocumentMut>().ok())
+                .flatten();
             for (id, mut value) in std::mem::take(&mut layer.providers) {
                 let json = SensitiveJsonValue::from_toml(value.take());
-                let provider = ProviderDefinition::deserialize(json.value()).map_err(|error| {
-                    config_decode_error(&config_path, None, &format!("provider `{id}`: {error}"))
-                })?;
+                let mut provider =
+                    ProviderDefinition::deserialize(json.value()).map_err(|error| {
+                        config_decode_error(
+                            &config_path,
+                            None,
+                            &format!("provider `{id}`: {error}"),
+                        )
+                    })?;
+                if let Some(provider_table) = authored
+                    .as_ref()
+                    .and_then(|document| document.get("providers")?.get(id.as_str()))
+                {
+                    restore_variant_order(&mut provider, provider_table);
+                }
                 runtime.providers.insert(id, provider);
             }
         }
@@ -633,6 +647,49 @@ fn plugins_in_authored_order(
             .shift_remove(&name)
             .map(|config| (name, config))
     })
+}
+
+/// Puts each model's variants back in the order the file wrote them. The
+/// TOML-to-JSON conversion that feeds serde sorts table keys, and the order is
+/// the one the effort pickers and the effort scale use.
+fn restore_variant_order(provider: &mut ProviderDefinition, provider_table: &toml_edit::Item) {
+    fn reorder<V>(
+        variants: &mut indexmap::IndexMap<cookie_agent_identity::VariantId, V>,
+        model_table: Option<&toml_edit::Item>,
+    ) {
+        let Some(written) = model_table
+            .and_then(|model| model.get("variants"))
+            .and_then(toml_edit::Item::as_table_like)
+        else {
+            return;
+        };
+        let position = |id: &cookie_agent_identity::VariantId| {
+            written
+                .iter()
+                .position(|(name, _)| name == id.as_str())
+                .unwrap_or(usize::MAX)
+        };
+        variants.sort_by_cached_key(|id, _| position(id));
+    }
+    let models = provider_table.get("models");
+    match provider {
+        ProviderDefinition::Custom(custom) => {
+            for (id, model) in &mut custom.models {
+                reorder(
+                    &mut model.variants,
+                    models.and_then(|models| models.get(id.as_str())),
+                );
+            }
+        }
+        ProviderDefinition::ModelsDev(managed) | ProviderDefinition::ChatGpt(managed) => {
+            for (id, model) in &mut managed.model_overrides {
+                reorder(
+                    &mut model.variants,
+                    models.and_then(|models| models.get(id.as_str())),
+                );
+            }
+        }
+    }
 }
 
 fn load_runtime(bytes: &[u8], path: &Path) -> Result<(RawRuntimeLayer, Arc<str>), ConfigError> {

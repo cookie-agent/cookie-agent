@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: a model's own variants (a custom model's, or ones added to a catalog model) now keep the order `config.toml` writes them in, instead of alphabetical, in the effort pickers and in the effort scale of `delegate_subagent` and jobs ([providers](extend/providers.md#variants-and-inheritance)).
 - A report from one of an ACP agent's background subagents that arrives while
   the session is idle is now labelled as from that subagent, and the label
   opens it, instead of "from parent agent" with the session's own id (client

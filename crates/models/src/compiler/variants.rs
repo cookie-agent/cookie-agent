@@ -95,7 +95,7 @@ pub(crate) fn managed_variants(
 }
 
 pub(crate) fn custom_variants(
-    directives: &BTreeMap<VariantId, VariantDefinition>,
+    directives: &indexmap::IndexMap<VariantId, VariantDefinition>,
     default: Option<&ConfiguredModelDefault>,
     defaults: &RequestDefaults,
     options: &ProviderOptions,
@@ -301,7 +301,7 @@ fn insert_generated(
 fn apply_directives(
     variants: &mut CompiledVariantMap,
     order: &mut Vec<VariantId>,
-    directives: &BTreeMap<VariantId, VariantDefinition>,
+    directives: &indexmap::IndexMap<VariantId, VariantDefinition>,
     defaults: &RequestDefaults,
     options: &ProviderOptions,
 ) -> Result<(), VariantCompileError> {
@@ -405,7 +405,7 @@ mod tests {
     }
 
     fn override_with(
-        variants: BTreeMap<VariantId, VariantDefinition>,
+        variants: indexmap::IndexMap<VariantId, VariantDefinition>,
         default_variant: Option<ConfiguredModelDefault>,
     ) -> ManagedModelOverride {
         ManagedModelOverride {
@@ -434,7 +434,7 @@ mod tests {
             },
         ];
         let override_ = override_with(
-            BTreeMap::new(),
+            indexmap::IndexMap::new(),
             Some(ConfiguredModelDefault::Named(id("high"))),
         );
 
@@ -448,7 +448,7 @@ mod tests {
     #[test]
     fn toggle_only_preserves_generated_on_and_resolves_default() {
         let override_ = override_with(
-            BTreeMap::new(),
+            indexmap::IndexMap::new(),
             Some(ConfiguredModelDefault::Named(id("on"))),
         );
 
@@ -463,7 +463,7 @@ mod tests {
     #[test]
     fn effort_only_is_unchanged_and_resolves_default() {
         let override_ = override_with(
-            BTreeMap::new(),
+            indexmap::IndexMap::new(),
             Some(ConfiguredModelDefault::Named(id("high"))),
         );
 
@@ -483,7 +483,7 @@ mod tests {
     #[test]
     fn toggle_with_budget_tokens_suppresses_generated_on() {
         let override_ = override_with(
-            BTreeMap::new(),
+            indexmap::IndexMap::new(),
             Some(ConfiguredModelDefault::Named(id("max"))),
         );
 
@@ -618,10 +618,66 @@ mod tests {
         assert_eq!(effort_and_budget(only_none), ["none", "high", "max"]);
     }
 
+    fn effort_definition(value: ReasoningEffort) -> VariantDefinition {
+        VariantDefinition {
+            reasoning: Some(ReasoningBehavior::Effort { value }),
+            ..VariantDefinition::default()
+        }
+    }
+
+    #[test]
+    fn custom_variants_keep_the_order_they_were_written_in() {
+        let directives = indexmap::IndexMap::from([
+            (id("zeta"), effort_definition(ReasoningEffort::High)),
+            (id("alpha"), effort_definition(ReasoningEffort::Low)),
+            (id("mid"), effort_definition(ReasoningEffort::Medium)),
+        ]);
+
+        let (_, order, _) = custom_variants(
+            &directives,
+            None,
+            &RequestDefaults::default(),
+            &ProviderOptions::default(),
+        )
+        .unwrap();
+
+        assert_eq!(names(&order), ["zeta", "alpha", "mid"]);
+    }
+
+    #[test]
+    fn managed_override_keeps_catalog_order_then_written_order() {
+        let override_ = override_with(
+            indexmap::IndexMap::from([
+                (id("zeta"), effort_definition(ReasoningEffort::High)),
+                // Overrides a catalog variant: keeps the catalog's place.
+                (
+                    id("low"),
+                    VariantDefinition {
+                        display_name: Some("Quick".into()),
+                        ..VariantDefinition::default()
+                    },
+                ),
+                (id("alpha"), effort_definition(ReasoningEffort::Medium)),
+            ]),
+            None,
+        );
+
+        let (variants, order, _) = managed_variants(
+            &[CatalogReasoningOption::Effort {
+                values: vec![Some("low".into()), Some("high".into())],
+            }],
+            Some(&override_),
+        )
+        .unwrap();
+
+        assert_eq!(names(&order), ["low", "high", "zeta", "alpha"]);
+        assert_eq!(variants[&id("low")].display_name, "Quick");
+    }
+
     #[test]
     fn managed_override_can_readd_on_after_generation_suppression() {
         let override_ = override_with(
-            BTreeMap::from([(
+            indexmap::IndexMap::from([(
                 id("on"),
                 VariantDefinition {
                     reasoning: Some(ReasoningBehavior::Toggle { enabled: true }),

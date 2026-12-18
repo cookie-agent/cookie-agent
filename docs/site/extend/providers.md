@@ -405,7 +405,10 @@ reasoning = { type = "effort", value = "xhigh" }
 The local selection key is `custom.example/example-model`. The base, `low`, and
 `medium` variants send `backend-model-v1`; `xhigh` sends `backend-model-high-v1`.
 All variants still inherit the base sampling and endpoint settings unless
-overridden. No default variant is selected by this example.
+overridden. No default variant is selected by this example. A model's own variants keep
+the order they are written in (`low`, `medium`, `xhigh` here), which is the order the
+effort pickers list them and the effort scale of `delegate_subagent` and jobs spreads
+over, least thinking first.
 Setting an effort requests that behavior; parsing or HTTP acceptance does not
 prove that the backend implements distinct effort levels.
 
@@ -644,7 +647,7 @@ normalized name, preserving empty-string deletion markers through composition.
 Variants accept `display_name`, `model_id`, `generation_options`, `adaptor_options`,
 `reasoning`, `headers`, and optional `enabled`. `enabled = false` removes an
 existing variant or is a no-op for an absent ID; other fields alongside it are
-errors. Existing positions are preserved, and new IDs append in sorted order.
+errors. Existing positions are preserved, and new IDs append in the order the file writes them.
 An omitted or empty map preserves catalog variants. Named defaults must exist
 and be enabled after composition. A new unnamed display label is derived from
 its ID. Custom variants have no catalog layer, so editing shared base settings

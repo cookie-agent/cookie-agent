@@ -347,3 +347,28 @@ variants = { inherited = {}, other = { model_id = "vendor/backend:v2" } }
     );
     assert!(compile(&custom(&format!("model_id = \"{}\"", "x".repeat(2049)))).is_err());
 }
+
+#[test]
+fn variants_keep_written_order_and_the_effort_scale_follows_it() {
+    let compiled = compile(&custom(
+        r#"
+[models."qwen3.8-flash".variants.low]
+reasoning = { type = "effort", value = "low" }
+[models."qwen3.8-flash".variants.medium]
+reasoning = { type = "effort", value = "medium" }
+[models."qwen3.8-flash".variants.high]
+reasoning = { type = "effort", value = "high" }
+"#,
+    ))
+    .unwrap();
+    let model = &compiled.models[&ProviderModelId::new("qwen3.8-flash").unwrap()];
+    let order: Vec<&str> = model.variant_order.iter().map(VariantId::as_str).collect();
+    assert_eq!(order, ["low", "medium", "high"]);
+    let level = |effort| {
+        let index = cookie_agent_protocol::effort_level_index(effort, order.len()).unwrap();
+        order[index]
+    };
+    assert_eq!(level(0), "low");
+    assert_eq!(level(50), "medium");
+    assert_eq!(level(100), "high");
+}
