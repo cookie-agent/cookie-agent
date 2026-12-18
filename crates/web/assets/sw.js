@@ -17,9 +17,10 @@ const CACHE = CACHE_PREFIX + BUILD;
 // the kept copy is used.
 const NETWORK_FIRST_MS = 1000;
 
-// A file whose name carries a hash of its content (`name-<16 hex>.ext`,
+// A file whose name carries a hash of its content (`name-<hex>.ext`, up to
+// 16 digits as Trunk drops leading zeros,
 // which the daemon serves `immutable`) never changes.
-const hashed = (url) => /-[0-9a-f]{16}[._][^/]*$/.test(url.pathname);
+const hashed = (url) => /-[0-9a-f]{8,16}[._][^/]*$/.test(url.pathname);
 
 // The page's navigations are all one document, kept under the scope's URL.
 const pageKey = () => self.registration.scope;

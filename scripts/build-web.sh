@@ -84,12 +84,12 @@ grep -q "<meta name=\"cookie-web-build\" content=\"$build\"" "$bundle/index.html
     exit 1
 }
 # The files the worker keeps on install, as JSON: those whose names carry a
-# content hash (`name-<16 hex>.ext`), and the manifest, icons, fonts, and wasm-bindgen snippets the
+# content hash (`name-<hex>.ext`, up to 16 digits: Trunk drops leading zeros), and the manifest, icons, fonts, and wasm-bindgen snippets the
 # page draws its first screen with. The page's first load runs before the
 # worker controls it, so nothing else would have kept them, and a launch with
 # no network would stall on them.
 precache="$(cd "$bundle" && find . -type f -print | sed 's|^\./||' |
-    grep -E -- '-[0-9a-f]{16}[._][^/]*$|^manifest\.webmanifest$|^icons/|^snippets/|^fonts/.*\.woff2$' | sort |
+    grep -E -- '-[0-9a-f]{8,16}[._][^/]*$|^manifest\.webmanifest$|^icons/|^snippets/|^fonts/.*\.woff2$' | sort |
     sed 's|.*|"&"|' | paste -sd, - )"
 sed -e "s|^const BUILD = \"source\";\$|const BUILD = \"$build\";|" \
     -e "s|^const PRECACHE = \[\];\$|const PRECACHE = [$precache];|" \

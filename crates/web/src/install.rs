@@ -290,7 +290,7 @@ mod tests {
         assert!(worker.contains(r#"const BUILD = "source";"#));
         assert!(worker.contains(r#"const CACHE = CACHE_PREFIX + BUILD;"#));
         // Hashed files never change: cache first, kept on a miss.
-        assert!(worker.contains(r"/-[0-9a-f]{16}[._][^/]*$/"));
+        assert!(worker.contains(r"/-[0-9a-f]{8,16}[._][^/]*$/"));
         assert!(worker.contains("event.respondWith(cacheFirst(request)"));
         assert!(worker.contains("keep(request.url, await fetch(request))"));
         // The page's navigations and every other file: the network gets a

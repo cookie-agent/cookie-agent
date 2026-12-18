@@ -171,16 +171,18 @@ fn etag(bytes: &[u8]) -> String {
 }
 
 /// Whether Trunk named the file after a hash of its content
-/// (`name-<16 hex digits>` before `.` or `_`), so it never changes.
+/// (`name-<hex digits>` before `.` or `_`), so it never changes. Trunk
+/// writes the 64-bit hash without leading zeros, so it has up to 16 digits;
+/// fewer than 8 happens once in four billion builds and is not counted.
 fn hashed(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
     name.match_indices('-').any(|(dash, _)| {
-        let digits = &name[dash + 1..];
-        digits.len() > 16
-            && digits.as_bytes()[..16]
-                .iter()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
-            && matches!(digits.as_bytes()[16], b'.' | b'_')
+        let rest = name[dash + 1..].as_bytes();
+        let digits = rest
+            .iter()
+            .take_while(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(*byte))
+            .count();
+        (8..=16).contains(&digits) && matches!(rest.get(digits), Some(b'.' | b'_'))
     })
 }
 

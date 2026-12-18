@@ -7485,7 +7485,7 @@ def service_worker(browser):
         "cookie-app-" + build,
     )
     assert base in kept, kept
-    assert any(re.search(r"-[0-9a-f]{16}[._]", url) and url.endswith(".wasm") for url in kept), kept
+    assert any(re.search(r"-[0-9a-f]{8,16}[._]", url) and url.endswith(".wasm") for url in kept), kept
     browser.go(base)
     browser.wait("the connection from the start URL", lambda: browser.text("#connected") != "")
     assert controlled(browser), "the reloaded page is not the service worker's"
