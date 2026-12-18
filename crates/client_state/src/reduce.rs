@@ -810,10 +810,11 @@ pub(super) fn reduce_event_from(
             {
                 let (header, text) = crate::model_input::reasoning_cut_row(
                     cookie_agent_protocol::ReplayCutCause::Refused,
+                    &[],
                 )
                 .expect("a refusal's cut has a row");
                 let at = run_input_start(state, run_id, false);
-                push_reasoning_cut(state, timestamp, sequence, at, header, text);
+                push_reasoning_cut(state, timestamp, sequence, at, &header, &text);
             } else {
                 let message = match &model_error {
                     Some(error) => {
@@ -2364,15 +2365,17 @@ pub(super) fn reduce_event_from(
         // A refusal's cut comes before the abandoned attempt it recovers,
         // which then shows as this row; an earlier build wrote it after,
         // with the refusal and a diagnostic, which still show.
-        EventPayload::NativeReplayCut { cause, .. } => {
+        EventPayload::NativeReplayCut { cause, dropped, .. } => {
             if cause == cookie_agent_protocol::ReplayCutCause::Refused {
                 state.reasoning_refusal_recovered = run_id;
-            } else if let Some((header, text)) = crate::model_input::reasoning_cut_row(cause) {
+            } else if let Some((header, text)) =
+                crate::model_input::reasoning_cut_row(cause, &dropped)
+            {
                 // A provider's drop is reported with the reply it made
-                // without the thinking, which the row then goes before.
+                // without the thinking: the run's first goes after the row.
                 let past_reply = cause == cookie_agent_protocol::ReplayCutCause::ProviderDropped;
                 let at = run_input_start(state, run_id, past_reply);
-                push_reasoning_cut(state, timestamp, sequence, at, header, text);
+                push_reasoning_cut(state, timestamp, sequence, at, &header, &text);
             }
         }
         EventPayload::AutomaticRunsHeld { reason } => {

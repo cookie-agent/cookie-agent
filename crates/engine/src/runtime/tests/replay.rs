@@ -717,6 +717,21 @@ async fn provider_reported_transformations_cut_or_report_drift() {
         cut_causes(&events),
         [cookie_agent_protocol::ReplayCutCause::ProviderDropped]
     );
+    // The cut keeps what the provider said of the block, for the transcript.
+    let dropped = events
+        .iter()
+        .find_map(|event| match &event.payload {
+            EventPayload::NativeReplayCut { dropped, .. } => Some(dropped.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        dropped,
+        [cookie_agent_protocol::DroppedReasoning {
+            path: "messages.1.content.0".into(),
+            reason: "prefix_binding_mismatch".into(),
+        }]
+    );
     let drift = events
         .iter()
         .filter(|event| matches!(&event.payload, EventPayload::Diagnostic { kind, .. } if kind.as_str() == "reasoning_prefix_drift"))

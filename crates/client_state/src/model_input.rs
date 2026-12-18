@@ -226,11 +226,14 @@ pub fn refresh_row(
 /// The row of a `native_replay_cut` the clients show, its heading and its
 /// body: earlier reasoning is no longer sent. A cut after a compaction or a
 /// refresh shows no row of its own, since that row stands for it (frozen
-/// context spec, section 7.1).
+/// context spec, section 7.1). A provider's drop says the reason it gave,
+/// in the heading as the provider wrote it and in the body in words.
 pub fn reasoning_cut_row(
     cause: cookie_agent_protocol::ReplayCutCause,
-) -> Option<(&'static str, &'static str)> {
+    dropped: &[cookie_agent_protocol::DroppedReasoning],
+) -> Option<(String, String)> {
     use cookie_agent_protocol::ReplayCutCause;
+    const HEADER: &str = "earlier thinking no longer sent";
     let why = match cause {
         ReplayCutCause::Compaction | ReplayCutCause::Refreshed => return None,
         ReplayCutCause::Refused => {
@@ -241,12 +244,51 @@ pub fn reasoning_cut_row(
             "The conversation before the earlier thinking changed since it was made, so the \
              provider would refuse it."
         }
-        ReplayCutCause::ProviderDropped => {
-            "The provider dropped the earlier thinking, because the conversation before it changed \
-             since it was made."
-        }
+        ReplayCutCause::ProviderDropped => return Some(provider_dropped_row(HEADER, dropped)),
     };
-    Some(("earlier thinking no longer sent", why))
+    Some((HEADER.to_owned(), why.to_owned()))
+}
+
+/// The row of a provider's drop: the reasons it gave, each once.
+fn provider_dropped_row(
+    header: &str,
+    dropped: &[cookie_agent_protocol::DroppedReasoning],
+) -> (String, String) {
+    let mut reasons = Vec::<&str>::new();
+    for block in dropped {
+        if !reasons.contains(&block.reason.as_str()) {
+            reasons.push(&block.reason);
+        }
+    }
+    if reasons.is_empty() {
+        return (
+            header.to_owned(),
+            "The provider left the earlier thinking out of a request, so later requests do not \
+             send it."
+                .to_owned(),
+        );
+    }
+    let words = reasons
+        .iter()
+        .filter_map(|reason| match *reason {
+            "prefix_binding_mismatch" => {
+                Some("the conversation before it changed since it was made")
+            }
+            "model_binding_mismatch" => Some("another model made it"),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let mut body = String::from("The provider left the earlier thinking out of a request");
+    if !words.is_empty() {
+        body.push_str(", because ");
+        body.push_str(&words.join(", and "));
+    }
+    body.push_str(", so later requests do not send it.\nThe provider's reason: ");
+    body.push_str(&reasons.join(", "));
+    (
+        format!("{header} · the provider dropped it: {}", reasons.join(", ")),
+        body,
+    )
 }
 
 /// The note in a reply an interrupt cut off: the marker the model reads

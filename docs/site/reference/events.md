@@ -754,7 +754,9 @@ replayed thinking block only while everything sent before it is unchanged
   sent again without it; the default for logs written before), `prefix_changed`
   (found before sending), `provider_dropped` (the provider dropped a block
   and said so), `compaction`, or `refreshed`. A value this build does not
-  know reads as `unknown`.
+  know reads as `unknown`. A `provider_dropped` cut keeps, in `dropped`
+  (5.1.0), each block the provider named, as `{path, reason}`; the cut's
+  row shows the reasons.
 - A refusal's cut is written before the `attempt_abandoned` it recovers, so
   a client shows the cut instead of the failure. The clients show one
   quiet row for a cut, except after a compaction or a refresh, whose rows

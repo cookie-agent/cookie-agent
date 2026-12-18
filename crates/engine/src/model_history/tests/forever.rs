@@ -512,6 +512,7 @@ fn a_long_native_session_assembles_from_its_model_context_as_from_the_whole_log(
     log.record(EventPayload::NativeReplayCut {
         through_seq: log.tip(),
         cause: cookie_agent_protocol::ReplayCutCause::PrefixChanged,
+        dropped: Vec::new(),
     });
     log.checkpoint(
         None,

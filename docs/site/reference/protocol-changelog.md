@@ -5,6 +5,16 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md)).
 
+## 5.1.0
+
+- `native_replay_cut` adds `dropped`: for a `provider_dropped` cut, each
+  replayed reasoning block the provider said it dropped, as
+  `{path, reason}` in the provider's terms (Anthropic's
+  `input_transformations`: `prefix_binding_mismatch`,
+  `model_binding_mismatch`, or a reason added later), at most 16. The
+  clients show the reasons in the cut's row. Empty for any other cause and
+  in older logs. Plugin protocol 4.6.0 carries the same event addition.
+
 ## 5.0.0
 
 Breaking: peers of major 4 and major 5 do not connect, so a client older than

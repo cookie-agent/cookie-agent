@@ -2415,7 +2415,8 @@ impl Engine {
                 {
                     stale_reasoning_cut = true;
                     drop(request_events);
-                    self.cut_native_replay(session, run, cause).await?;
+                    self.cut_native_replay(session, run, cause, Vec::new())
+                        .await?;
                     attempts -= 1;
                     continue;
                 }
@@ -3185,6 +3186,7 @@ impl Engine {
                             session,
                             run,
                             cookie_agent_protocol::ReplayCutCause::Refused,
+                            Vec::new(),
                         )
                         .await?;
                         self.append(
@@ -3532,10 +3534,24 @@ impl Engine {
                 .count() as u64
         };
         if count(ReasoningTransformationKind::Dropped) > 0 {
+            // What the provider said of each block it dropped, so the
+            // transcript can say why.
+            let dropped = transformations
+                .iter()
+                .filter(|transformation| {
+                    transformation.kind == ReasoningTransformationKind::Dropped
+                })
+                .take(cookie_agent_protocol::DroppedReasoning::MAX)
+                .map(|transformation| cookie_agent_protocol::DroppedReasoning {
+                    path: transformation.path.clone(),
+                    reason: transformation.reason.clone(),
+                })
+                .collect();
             self.cut_native_replay(
                 session,
                 run,
                 cookie_agent_protocol::ReplayCutCause::ProviderDropped,
+                dropped,
             )
             .await?;
         }
@@ -3572,6 +3588,7 @@ impl Engine {
         session: SessionId,
         run: RunId,
         cause: cookie_agent_protocol::ReplayCutCause,
+        dropped: Vec<cookie_agent_protocol::DroppedReasoning>,
     ) -> Result<(), EngineError> {
         let through_seq = self
             .inner
@@ -3586,7 +3603,11 @@ impl Engine {
             session,
             Some(run),
             event_origin("engine:model-loop"),
-            Event::NativeReplayCut { through_seq, cause },
+            Event::NativeReplayCut {
+                through_seq,
+                cause,
+                dropped,
+            },
         )
         .await
     }

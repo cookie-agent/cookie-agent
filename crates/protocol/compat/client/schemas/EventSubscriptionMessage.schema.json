@@ -2901,6 +2901,28 @@
       ],
       "x-open": true
     },
+    "DroppedReasoning": {
+      "description": "A replayed reasoning block a provider dropped from a request, as it\nreported it (`docs/site/specs/frozen-context.md`, section 5).",
+      "properties": {
+        "path": {
+          "description": "Where the block was in the request, in the provider's terms, such as\n`messages.3.content.0`.",
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        },
+        "reason": {
+          "description": "The provider's reason, such as `prefix_binding_mismatch` (the\nconversation before the block changed since it was made) or\n`model_binding_mismatch` (another model made it).",
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "reason"
+      ],
+      "type": "object"
+    },
     "ElicitationAction": {
       "description": "How a question was answered. An unknown action reads as `Unknown`,\nwhich a client shows as answered.",
       "oneOf": [
@@ -4961,6 +4983,14 @@
             "cause": {
               "$ref": "#/$defs/ReplayCutCause",
               "default": "refused"
+            },
+            "dropped": {
+              "description": "For a `provider_dropped` cut, each replayed block the provider\nsaid it dropped, with its reason (client protocol 5.1.0). Empty\nfor any other cause, and in logs written before.",
+              "items": {
+                "$ref": "#/$defs/DroppedReasoning"
+              },
+              "maxItems": 16,
+              "type": "array"
             },
             "through_seq": {
               "format": "uint64",

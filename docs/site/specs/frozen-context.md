@@ -313,6 +313,12 @@ keeps every skill loaded before it after the memory turn, as it did.
   with the run's first reply shows there too, before the reply the
   provider made without the thinking. Any other cut shows where it was
   written: a provider's drop later in a run after the reply it came with.
+- **A provider's drop shows its reason (2026-12-18):** `native_replay_cut`
+  keeps each block the provider named, with its path and reason
+  (`dropped`, client protocol 5.1.0). The row's heading gives the reasons
+  as the provider wrote them, and its body says them in words where they
+  are known (`prefix_binding_mismatch`: the conversation before it
+  changed; `model_binding_mismatch`: another model made it).
 - **The `native_replay_cut` diagnostic** is no longer written.
 
 ### 7.2 The refresh block

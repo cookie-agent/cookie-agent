@@ -2909,6 +2909,26 @@ pub enum ReplayCutCause {
     Unknown,
 }
 
+/// A replayed reasoning block a provider dropped from a request, as it
+/// reported it (`docs/site/specs/frozen-context.md`, section 5).
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+pub struct DroppedReasoning {
+    /// Where the block was in the request, in the provider's terms, such as
+    /// `messages.3.content.0`.
+    #[schemars(length(min = 1, max = 256))]
+    pub path: String,
+    /// The provider's reason, such as `prefix_binding_mismatch` (the
+    /// conversation before the block changed since it was made) or
+    /// `model_binding_mismatch` (another model made it).
+    #[schemars(length(min = 1, max = 256))]
+    pub reason: String,
+}
+
+impl DroppedReasoning {
+    /// The most blocks one cut records.
+    pub const MAX: usize = 16;
+}
+
 /// Why a session's automatic runs stopped (`docs/site/specs/held-sessions.md`).
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -3834,6 +3854,12 @@ pub enum EventPayload {
         through_seq: u64,
         #[serde(default)]
         cause: ReplayCutCause,
+        /// For a `provider_dropped` cut, each replayed block the provider
+        /// said it dropped, with its reason (client protocol 5.1.0). Empty
+        /// for any other cause, and in logs written before.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[schemars(length(max = 16))]
+        dropped: Vec<DroppedReasoning>,
     },
     ModelTurnCommitted {
         attempt_id: AttemptId,

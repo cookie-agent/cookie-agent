@@ -448,6 +448,7 @@ fn a_refusal_recovered_by_a_cut_shows_the_cut_instead_of_the_failure() {
             EventPayload::NativeReplayCut {
                 through_seq: 1,
                 cause: cookie_agent_protocol::ReplayCutCause::Refused,
+                dropped: Vec::new(),
             },
         ),
         stored_event(
@@ -473,12 +474,12 @@ fn a_refusal_recovered_by_a_cut_shows_the_cut_instead_of_the_failure() {
     let state = reduce_session_events(session, 0, &events);
     assert_eq!(
         cut_rows(&state),
-        [
-            crate::model_input::reasoning_cut_row(cookie_agent_protocol::ReplayCutCause::Refused)
-                .unwrap()
-                .1
-                .to_owned()
-        ]
+        [crate::model_input::reasoning_cut_row(
+            cookie_agent_protocol::ReplayCutCause::Refused,
+            &[]
+        )
+        .unwrap()
+        .1]
     );
     let rows = event_rows(&state);
     assert_eq!(rows.len(), 1, "{rows:?}");
@@ -506,6 +507,7 @@ fn a_cut_after_its_refusal_leaves_the_failure_as_an_earlier_build_showed_it() {
             EventPayload::NativeReplayCut {
                 through_seq: 1,
                 cause: cookie_agent_protocol::ReplayCutCause::Refused,
+                dropped: Vec::new(),
             },
         ),
     ];
@@ -534,6 +536,7 @@ fn a_cut_shows_one_quiet_row_unless_a_compaction_or_refresh_stands_for_it() {
             EventPayload::NativeReplayCut {
                 through_seq: 1,
                 cause,
+                dropped: Vec::new(),
             },
         )];
         let state = reduce_session_events(session, 0, &events);
@@ -639,6 +642,7 @@ fn cut(cause: cookie_agent_protocol::ReplayCutCause) -> EventPayload {
     EventPayload::NativeReplayCut {
         through_seq: 1,
         cause,
+        dropped: Vec::new(),
     }
 }
 
@@ -683,6 +687,38 @@ fn a_provider_drop_shows_before_the_runs_first_reply_and_after_a_later_one() {
         thinking_turn(3, 7).into(),
     ]);
     assert_eq!(shown_order(&state), "MUACA");
+}
+
+#[test]
+fn a_provider_drop_shows_the_reasons_the_provider_gave_once_each() {
+    use cookie_agent_protocol::{DroppedReasoning, ReplayCutCause};
+    let block = |path: &str, reason: &str| DroppedReasoning {
+        path: path.into(),
+        reason: reason.into(),
+    };
+    let (header, text) = crate::model_input::reasoning_cut_row(
+        ReplayCutCause::ProviderDropped,
+        &[
+            block("messages.3.content.0", "prefix_binding_mismatch"),
+            block("messages.5.content.0", "prefix_binding_mismatch"),
+            block("messages.7.content.0", "a_future_reason"),
+        ],
+    )
+    .unwrap();
+    for shown in [&header, &text] {
+        assert_eq!(
+            shown.matches("prefix_binding_mismatch").count(),
+            1,
+            "{shown}"
+        );
+        assert_eq!(shown.matches("a_future_reason").count(), 1, "{shown}");
+        assert!(!shown.contains("messages."), "{shown}");
+    }
+    // A drop an earlier build recorded, without its reasons, claims none.
+    let (bare, text) =
+        crate::model_input::reasoning_cut_row(ReplayCutCause::ProviderDropped, &[]).unwrap();
+    assert!(header.starts_with(&bare) && header.len() > bare.len());
+    assert!(!text.contains("because"), "{text}");
 }
 
 #[test]
