@@ -404,6 +404,9 @@ pub(crate) enum RetryModelResponse {
     Status(u16),
     /// Stream partial content, then fail with a retryable in-band error.
     PartialError,
+    /// Start a tool call, then fail with a retryable in-band error before its
+    /// arguments finish.
+    PartialToolCallError,
     Success,
 }
 
@@ -438,6 +441,9 @@ pub(crate) async fn retry_model_server(
                 }
                 RetryModelResponse::PartialError => {
                     write_scripted_sse(&mut socket, &scripted_partial_error_body()).await;
+                }
+                RetryModelResponse::PartialToolCallError => {
+                    write_scripted_sse(&mut socket, &scripted_partial_tool_call_error_body()).await;
                 }
                 RetryModelResponse::Success => {
                     write_scripted_sse(&mut socket, &scripted_text_body("fallback success")).await;
@@ -848,6 +854,20 @@ pub(crate) fn scripted_partial_error_body() -> String {
         "data: {}\n\ndata: {}\n\n",
         serde_json::json!({"choices":[{"delta":{"content":"partial "},"finish_reason":null}]}),
         serde_json::json!({"error":{"code":500,"message":"mid-stream provider failure"}})
+    )
+}
+
+pub(crate) fn scripted_partial_tool_call_error_body() -> String {
+    let call = serde_json::json!({
+        "index":0,
+        "id":"call_cut",
+        "type":"function",
+        "function":{"name":"bash","arguments":"{\"command\":\"ls"}
+    });
+    format!(
+        "data: {}\n\ndata: {}\n\n",
+        serde_json::json!({"choices":[{"delta":{"tool_calls":[call]},"finish_reason":null}]}),
+        serde_json::json!({"error":{"code":500,"message":"mid-call provider failure"}})
     )
 }
 

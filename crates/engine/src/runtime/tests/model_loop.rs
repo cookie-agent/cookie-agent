@@ -18,6 +18,73 @@ async fn retry_loop_uses_exact_standard_and_overload_budgets_then_falls_back() {
 }
 
 #[tokio::test]
+async fn provider_error_during_an_open_tool_call_is_retried_on_the_same_model() {
+    let retry = ModelRetryConfig {
+        backoff_ceiling_ms: 1,
+        ..ModelRetryConfig::default()
+    };
+    let (endpoint, captured) = retry_model_server(vec![
+        RetryModelResponse::PartialToolCallError,
+        RetryModelResponse::Success,
+    ])
+    .await;
+    let (fixture, selection) = retry_fixture_with_endpoint(&endpoint, retry).await;
+    fixture
+        .engine
+        .inner
+        .test_hooks
+        .model_retry_sleep_hook
+        .set_mode(ModelRetrySleepMode::Immediate);
+    let session = fixture.engine.create_session(selection.clone()).unwrap();
+    fixture
+        .engine
+        .start_run(
+            RunStartParams {
+                reset_fallback: false,
+                session: session.session_id,
+                client_run_id: ClientRunId::new("open-tool-call-retry").unwrap(),
+                selection,
+                content: "exercise a provider error during a tool call".into(),
+            },
+            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
+        )
+        .await
+        .unwrap();
+    let projection = await_projection(
+        &fixture.engine,
+        session.session_id,
+        "open tool call retry completion",
+        |projection| projection.status == SessionStatus::Completed,
+    )
+    .await;
+    let requests = with_watchdog("captured fixture completion", captured)
+        .await
+        .expect("open tool call retry requests");
+    assert_eq!(requests.len(), 2);
+    assert!(
+        requests
+            .iter()
+            .all(|request| request_body(request)["model"] == "group/model")
+    );
+    let events = projection.log.events();
+    let abandoned = events
+        .iter()
+        .filter_map(|event| match &event.payload {
+            EventPayload::AttemptAbandoned { model_error, .. } => model_error.as_ref(),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(abandoned.len(), 1);
+    assert!(abandoned[0].retryable);
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event.payload, EventPayload::ToolCallStarted { .. })),
+        "the unfinished call never runs"
+    );
+}
+
+#[tokio::test]
 async fn mid_stream_failure_still_consumes_standard_retries_before_fallback() {
     let retry = ModelRetryConfig {
         backoff_ceiling_ms: 1,
