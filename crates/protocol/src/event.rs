@@ -2905,6 +2905,10 @@ pub enum ReplayCutCause {
     Compaction,
     /// A refresh composed the context before it again.
     Refreshed,
+    /// The engine removed older images from the request to keep it within
+    /// the model's image limits (`docs/site/specs/image-limits.md`, client
+    /// protocol 5.2.0).
+    MediaTrimmed,
     #[serde(other)]
     Unknown,
 }
@@ -3861,6 +3865,23 @@ pub enum EventPayload {
         #[schemars(length(max = 16))]
         dropped: Vec<DroppedReasoning>,
     },
+    /// A model refused an attempt for the images it carried
+    /// (`docs/site/specs/image-limits.md`, client protocol 5.2.0): too many,
+    /// or too many bytes of them. Each later request to the same provider
+    /// model whose context holds this record removes its oldest images to
+    /// stay within the limit learned, the most images (`max_count`) or the
+    /// most image bytes (`max_bytes`, as the files' sizes add up), whichever
+    /// the refusal named.
+    ImageLimitLearned {
+        attempt_id: AttemptId,
+        resolved_model: ResolvedModelRef,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(range(min = 1))]
+        max_count: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(range(min = 1))]
+        max_bytes: Option<u64>,
+    },
     ModelTurnCommitted {
         attempt_id: AttemptId,
         #[schemars(range(min = 1))]
@@ -4146,6 +4167,7 @@ crate::open_enum!(tagged EventPayload, tag = "type", tags = [
     "model_output_started",
     "model_replay_evaluated",
     "native_replay_cut",
+    "image_limit_learned",
     "model_request_prepared",
     "model_tools_published",
     "deferred_tools_announced",
@@ -4403,6 +4425,7 @@ impl EventPayload {
             | Self::ModelAttemptStarted { .. }
             | Self::AttemptAbandoned { .. }
             | Self::NativeReplayCut { .. }
+            | Self::ImageLimitLearned { .. }
             | Self::AutomaticRunsHeld { .. }
             | Self::AutomaticRunsResumed {}
             | Self::ModelTurnCommitted { .. }

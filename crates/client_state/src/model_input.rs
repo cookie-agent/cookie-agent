@@ -245,6 +245,14 @@ pub fn reasoning_cut_row(
              provider would refuse it."
         }
         ReplayCutCause::ProviderDropped => return Some(provider_dropped_row(HEADER, dropped)),
+        ReplayCutCause::MediaTrimmed => {
+            return Some((
+                format!("{HEADER} · older images were removed to fit the request"),
+                "Older images were removed from the request to keep it within the model's image \
+                 limits, which changed the conversation before the earlier thinking."
+                    .to_owned(),
+            ));
+        }
     };
     Some((HEADER.to_owned(), why.to_owned()))
 }

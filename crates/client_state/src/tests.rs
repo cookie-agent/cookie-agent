@@ -722,6 +722,17 @@ fn a_provider_drop_shows_the_reasons_the_provider_gave_once_each() {
 }
 
 #[test]
+fn a_cut_for_removed_images_shows_a_row_of_its_own() {
+    use cookie_agent_protocol::ReplayCutCause;
+    let row = |cause| crate::model_input::reasoning_cut_row(cause, &[]).unwrap();
+    let (trimmed, text) = row(ReplayCutCause::MediaTrimmed);
+    let (changed, changed_text) = row(ReplayCutCause::PrefixChanged);
+    // The heading says the cause after the usual heading.
+    assert!(trimmed.starts_with(&changed) && trimmed.len() > changed.len());
+    assert_ne!(text, changed_text);
+}
+
+#[test]
 fn aborted_attempt_notes_an_interruption_inside_the_assistant_block() {
     let session = SessionId::new_v7();
     let run = RunId::new_v7();

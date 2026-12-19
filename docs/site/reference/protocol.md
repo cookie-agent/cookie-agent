@@ -1,7 +1,7 @@
 # Protocol Reference
 
 The daemon exposes JSON-RPC 2.0 over a WebSocket at `/ws`. This build speaks
-client protocol `5.1.0`; the [changelog](protocol-changelog.md) lists what
+client protocol `5.2.0`; the [changelog](protocol-changelog.md) lists what
 each version changed. A client and a daemon connect when their majors are
 equal ([Compatibility](compatibility.md#handshakes) states the rules).
 
@@ -11,7 +11,7 @@ A client must call `handshake` before any other method:
 
 ```json
 { "jsonrpc": "2.0", "id": 1, "method": "handshake", "params": {
-    "protocol_version": "5.1.0",
+    "protocol_version": "5.2.0",
     "client": { "kind": "web", "instance_id": "<uuid>" },
     "token": "<the daemon's token>" } }
 ```
@@ -19,7 +19,7 @@ A client must call `handshake` before any other method:
 The reply:
 
 ```json
-{ "protocol_version": "5.1.0", "engine_version": "0.3.0",
+{ "protocol_version": "5.2.0", "engine_version": "0.3.0",
   "origin": "client:web-<id>", "machine": "<opaque>",
   "status": { "phase": "ready" },
   "server_time": "2026-12-14T10:00:00.123Z" }
@@ -516,8 +516,9 @@ A refused input records nothing. Admission no longer checks a
 file against the model: each request decides what its model gets
 ([attachments spec](../specs/attachment-handling.md) question Q2b). A file of
 a kind, media type, or size the request's model does not take, a text file
-for a native model (which takes none), and the parts of a kind past its
-`max_count` (the latest message keeps its first ones) reach it as their
+for a native model (which takes none), and the parts the request's limits
+remove (the latest message keeps its first ones; [image
+limits](../specs/image-limits.md)) reach it as their
 label followed by a placeholder with the reason
 ([Media reads](tools.md#media-reads) describes the wording); a later request
 whose model takes the file sends it. An

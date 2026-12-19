@@ -5031,6 +5031,44 @@
           "type": "object"
         },
         {
+          "description": "A model refused an attempt for the images it carried\n(`docs/site/specs/image-limits.md`, client protocol 5.2.0): too many,\nor too many bytes of them. Each later request to the same provider\nmodel whose context holds this record removes its oldest images to\nstay within the limit learned, the most images (`max_count`) or the\nmost image bytes (`max_bytes`, as the files' sizes add up), whichever\nthe refusal named.",
+          "properties": {
+            "attempt_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "max_bytes": {
+              "format": "uint64",
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "max_count": {
+              "format": "uint32",
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "resolved_model": {
+              "$ref": "#/$defs/ResolvedModelRef"
+            },
+            "type": {
+              "const": "image_limit_learned",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "attempt_id",
+            "resolved_model"
+          ],
+          "type": "object"
+        },
+        {
           "properties": {
             "attempt_id": {
               "format": "uuid",
@@ -9204,6 +9242,11 @@
         {
           "const": "refreshed",
           "description": "A refresh composed the context before it again.",
+          "type": "string"
+        },
+        {
+          "const": "media_trimmed",
+          "description": "The engine removed older images from the request to keep it within\nthe model's image limits (`docs/site/specs/image-limits.md`, client\nprotocol 5.2.0).",
           "type": "string"
         }
       ],

@@ -298,6 +298,7 @@ never stored.
 | `reviewer_turn_recorded` | state | runless | A turn of the [approval reviewer's own log](#approvals), which only that log holds |
 | `model_turn_committed`, `model_usage_recorded` | state | run | A committed turn and its usage |
 | `native_replay_cut` | state | run | Reasoning at or before `through_seq` is no longer replayed, because the request before it changed since it was made; see [Stale reasoning](#stale-reasoning) |
+| `image_limit_learned` | state | run | A model refused an attempt for its images (5.2.0); later requests to the same provider model within the context keep their images within `max_count` images or `max_bytes` bytes, removing the oldest ([image limits](../specs/image-limits.md)) |
 | `automatic_runs_held`, `automatic_runs_resumed` | state | runless | A [held session](../specs/held-sessions.md): its automatic runs stopped (`stopped`, `failing`, or `restarted`, see [Restart recovery](protocol.md#restart-recovery)), and the resume that cleared it |
 | `tool_call_started`, `tool_call_terminated`, `tool_output_elided`, `tool_call_linked` | state | run | A tool call's lifecycle |
 | `delegation_reserved`, `delegation_progressed`, `delegation_finished` | state | run | A [delegation](#delegation) on the parent |
@@ -756,7 +757,9 @@ replayed thinking block only while everything sent before it is unchanged
   and said so), `compaction`, or `refreshed`. A value this build does not
   know reads as `unknown`. A `provider_dropped` cut keeps, in `dropped`
   (5.1.0), each block the provider named, as `{path, reason}`; the cut's
-  row shows the reasons.
+  row shows the reasons. `media_trimmed` (5.2.0) is a change found before
+  sending that only the images the engine removed made
+  ([image limits](../specs/image-limits.md)).
 - A refusal's cut is written before the `attempt_abandoned` it recovers, so
   a client shows the cut instead of the failure. The clients show one
   quiet row for a cut, except after a compaction or a refresh, whose rows

@@ -119,6 +119,7 @@ Each record's status is the word on its own Status line: **implemented**,
 - [Opening assets](asset-opening.md): implemented
 - [Attachments in assistant messages](message-attachments.md): implemented
 - [Attachments: recognition, delivery, and display](attachment-handling.md): implemented
+- [Images in long sessions: shrinking, byte limits, and refusals](image-limits.md): implemented
 - [Folder artifacts](folder-artifacts.md): implemented
 - [Media the agent saw, in folded work](folded-media.md): implemented
 - [Share links](share-links.md): implemented

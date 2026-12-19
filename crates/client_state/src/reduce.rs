@@ -2337,6 +2337,7 @@ pub(super) fn reduce_event_from(
         | EventPayload::DelegatedAttachmentsAdded { .. }
         | EventPayload::RuntimeAttached { .. }
         | EventPayload::RuntimeDetached { .. }
+        | EventPayload::ImageLimitLearned { .. }
         | EventPayload::SkillInvocationNoted { .. } => {}
         EventPayload::AssistantAttachment {
             model_turn_seq,

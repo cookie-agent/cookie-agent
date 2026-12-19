@@ -2572,12 +2572,19 @@ fn attachment_file(
     store: SessionArtifacts<'_>,
 ) -> Result<Result<FilePart, String>, HistoryError> {
     match store.read_verified_attachment(attachment) {
-        Ok(bytes) => Ok(Ok(FilePart {
-            media_type: attachment.mime_type.to_string(),
-            filename: attachment.filename.clone(),
-            source: FileSource::Bytes(bytes),
-            metadata: None,
-        })),
+        Ok(bytes) => {
+            // A large image goes as its kept copy (`docs/site/specs/image-limits.md`).
+            let (bytes, media_type) = match store.model_image(attachment, &bytes) {
+                Some((copy, media_type)) => (copy, media_type.to_owned()),
+                None => (bytes, attachment.mime_type.to_string()),
+            };
+            Ok(Ok(FilePart {
+                media_type,
+                filename: attachment.filename.clone(),
+                source: FileSource::Bytes(bytes),
+                metadata: None,
+            }))
+        }
         Err(error)
             if matches!(
                 error.kind(),

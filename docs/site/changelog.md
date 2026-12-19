@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Long sessions with many images no longer lose the earlier thinking and the prompt cache past 20 images: images are sent as a copy of at most 2000 px a side, a request keeps its images within 18 MiB, and the oldest images are removed only when a provider refuses a request for its images, which also gives the per-provider image counts instead of 20 for every model ([image limits](specs/image-limits.md); client protocol 5.2.0, plugin protocol 4.7.0).
 - When the provider drops the earlier thinking from a request, the "earlier thinking no longer sent" row now says the reason it gave, such as `prefix_binding_mismatch` (client protocol 5.1.0, plugin protocol 4.6.0, [protocol changelog](reference/protocol-changelog.md)).
 - Fixed: the "earlier thinking no longer sent" row now shows before the message a run answers when the cause came before it (a memory or instructions change, a model switch), instead of between the message and its reply ([Stale reasoning](reference/events.md#stale-reasoning)).
 - Fixed: in the web app, a session that was archived while the page was away (reconnecting, or opened from a link or from what the browser kept) now turns into its Archived page instead of showing its old conversation ([Archiving](engine/sessions.md#archiving)).

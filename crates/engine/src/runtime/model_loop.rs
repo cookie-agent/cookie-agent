@@ -2224,6 +2224,9 @@ impl Engine {
             // The one retry a thinking-binding mismatch gets, which the model
             // retry budget does not count.
             let mut replay_cut_retries = 0_u32;
+            // Attempts a model refused for their images, each retried with
+            // fewer (`docs/site/specs/image-limits.md`).
+            let mut image_retries = 0_u32;
             // The one cut a model that binds its reasoning gets before a
             // request, when the prefix of earlier reasoning changed.
             let mut stale_reasoning_cut = false;
@@ -2307,7 +2310,7 @@ impl Engine {
                 // A provider window alone that this request cannot use is
                 // summarized from the log first, once (native compaction spec
                 // section 7).
-                let (request_events, context) = match self.request_context(
+                let (request_events, mut context) = match self.request_context(
                     &request_events,
                     binding,
                     crate::model_history::prompt_in_force(&request_events, started_prompt).0,
@@ -2395,23 +2398,51 @@ impl Engine {
                     attempts -= 1;
                     continue;
                 }
+                let capabilities = policy
+                    .model_capabilities(binding)
+                    .ok_or(EngineError::NoRunnableModel)?;
+                let adapter = binding.descriptor.adapter_id.as_str();
+                let tool_media = policy::tool_input_media(adapter, &capabilities);
+                let user_media = policy::user_input_media(adapter, &capabilities);
+                // Media this attempt's model does not take becomes a
+                // placeholder, then the limits apply to what is left: before
+                // the prefix is fingerprinted, so a removed image counts as
+                // the change it is (`docs/site/specs/image-limits.md`).
+                crate::media::fit_media(
+                    &mut context.history,
+                    &binding.selection.model,
+                    &user_media,
+                    &tool_media,
+                );
+                let binds_prefix = binding.descriptor.capabilities.replay.reasoning_binding
+                    == oven_sdk::ReasoningBinding::Prefix;
+                let image_limits = crate::media::ImageLimits::learned(
+                    request_events.iter().map(|event| &**event),
+                    &wire_model(binding),
+                );
+                let untrimmed = binds_prefix.then(|| context.history.clone());
+                let trimmed = crate::media::elide_excess_media(
+                    &mut context.history,
+                    &capabilities,
+                    &image_limits,
+                );
+                let untrimmed = untrimmed.filter(|_| trimmed);
                 // On a model that binds its reasoning to its prefix, reasoning
                 // made in a prefix that changed since is cut before the request
                 // is sent (frozen context spec, section 4).
-                let prefix_fingerprints =
-                    (binding.descriptor.capabilities.replay.reasoning_binding
-                        == oven_sdk::ReasoningBinding::Prefix)
-                        .then(|| {
-                            crate::prefix_fingerprint::prefix_fingerprints(&context.history, &tools)
-                        })
-                        .transpose()
-                        .map_err(|error| {
-                            EngineError::from(ModelError::invalid_request(error.to_string()))
-                        })?;
+                let prefix_fingerprints = binds_prefix
+                    .then(|| fingerprints_of(&context.history, &tools))
+                    .transpose()?;
                 if let Some(fingerprints) = &prefix_fingerprints
                     && !stale_reasoning_cut
-                    && let Some(cause) =
-                        stale_reasoning_cause(&context, fingerprints, &request_events)
+                    && let Some(cause) = reasoning_cut_cause(
+                        &context.history,
+                        untrimmed.as_deref(),
+                        &context.assistant_prefixes,
+                        fingerprints,
+                        &tools,
+                        &request_events,
+                    )?
                 {
                     stale_reasoning_cut = true;
                     drop(request_events);
@@ -2454,35 +2485,17 @@ impl Engine {
                 )
                 .await?;
                 let replay_preflight = context.replay_decisions;
-                let capabilities = policy
-                    .model_capabilities(binding)
-                    .ok_or(EngineError::NoRunnableModel)?;
                 let turn_context = Arc::new(TurnAgentContext {
                     agent: policy.agent.agent.clone(),
                     model: binding.selection.model.clone(),
-                    adapter: policy::wire_adapter(binding.descriptor.adapter_id.as_str()),
-                    input_media: policy::tool_input_media(
-                        binding.descriptor.adapter_id.as_str(),
-                        &capabilities,
-                    ),
+                    adapter: policy::wire_adapter(adapter),
+                    input_media: tool_media,
                 });
                 let mut request = ModelRequest::new(context.history)
                     .with_tools(tools.clone())
                     .with_header_context(self.model_header_context(session)?);
-                // Fit and elide before plugins and prompt-cache placement see
-                // the request: media this attempt's model does not take
-                // becomes a placeholder, then the counts apply to what is left.
-                let user_media =
-                    policy::user_input_media(binding.descriptor.adapter_id.as_str(), &capabilities);
-                crate::media::fit_media(
-                    &mut request.history,
-                    &binding.selection.model,
-                    &user_media,
-                    &turn_context.input_media,
-                );
-                crate::media::elide_excess_media(&mut request.history, &capabilities);
-                // Each user file's label then says whether the request
-                // carries the file.
+                // Each user file's label says whether the request carries
+                // the file, before plugins and prompt-cache placement see it.
                 let file_labels = context.file_labels;
                 let file_tools = crate::media::FileTools::of(&request);
                 crate::media::settle_file_labels(
@@ -2618,7 +2631,11 @@ impl Engine {
                     &user_media,
                     &turn_context.input_media,
                 );
-                crate::media::elide_excess_media(&mut request.history, &capabilities);
+                crate::media::elide_excess_media(
+                    &mut request.history,
+                    &capabilities,
+                    &image_limits,
+                );
                 let file_tools = crate::media::FileTools::of(&request);
                 crate::media::settle_file_labels(
                     &mut request.history,
@@ -2657,6 +2674,7 @@ impl Engine {
                     .as_ref()
                     .map_or_else(|| abort.signal(), |capture| capture.observe(abort.signal()));
                 let scoped_visibility = context.scoped_instructions.in_request(&request.history);
+                let sent_images = crate::media::image_load(&mut request.history);
                 let response = tokio::select! {
                     result = model.model().stream(request, signal) => result,
                     _ = cancellation.cancelled() => {
@@ -2850,7 +2868,46 @@ impl Engine {
                     }
                     _ => None,
                 };
+                // A refusal for the images the request carried teaches a
+                // limit; the attempt is sent again within it
+                // (`docs/site/specs/image-limits.md`).
+                let image_limit = match &result {
+                    Err(error) if !meaningful_output && image_retries < MAX_IMAGE_RETRIES => {
+                        crate::media::image_limit_from_error(error, sent_images)
+                    }
+                    _ => None,
+                };
                 match result {
+                    Err(error) if image_limit.is_some() => {
+                        let limit = image_limit.expect("checked by the guard");
+                        image_retries += 1;
+                        self.append(
+                            session,
+                            Some(run),
+                            event_origin("engine:model-loop"),
+                            Event::AttemptAbandoned {
+                                attempt_id,
+                                model_error: Some(model_error_summary(&error)),
+                            },
+                        )
+                        .await?;
+                        // What earlier refusals taught stays: the new limit
+                        // is the tighter of both.
+                        let learned = limit.tighter(image_limits);
+                        self.append(
+                            session,
+                            Some(run),
+                            event_origin("engine:model-loop"),
+                            Event::ImageLimitLearned {
+                                attempt_id,
+                                resolved_model: wire_model(binding),
+                                max_count: learned.max_count,
+                                max_bytes: learned.max_bytes,
+                            },
+                        )
+                        .await?;
+                        continue;
+                    }
                     Ok(mut turn) => {
                         // The model completed even if persistence or a hook rejects its turn.
                         let resolved_model = wire_model(binding);
@@ -3296,7 +3353,7 @@ impl Engine {
                         if is_overload_retry(&error)
                             && retry_budget_allows(
                                 policy.model_retry.overload_retries,
-                                attempts - 1 - replay_cut_retries,
+                                attempts - 1 - replay_cut_retries - image_retries,
                             ) =>
                     {
                         self.append(
@@ -3326,7 +3383,7 @@ impl Engine {
                             && classify_model_error(&error) == ErrorPolicy::RetryEntry
                             && retry_budget_allows(
                                 policy.model_retry.standard_retries,
-                                attempts - 1 - replay_cut_retries,
+                                attempts - 1 - replay_cut_retries - image_retries,
                             ) =>
                     {
                         self.append(
@@ -3734,19 +3791,61 @@ pub(super) fn run_policy_agent_md(
         .unwrap_or(runtime.agent_md.enabled)
 }
 
+fn fingerprints_of(
+    history: &[oven_sdk::HistoryTurn],
+    tools: &[oven_sdk::ToolDefinition],
+) -> Result<crate::prefix_fingerprint::PrefixFingerprints, EngineError> {
+    crate::prefix_fingerprint::prefix_fingerprints(history, tools)
+        .map_err(|error| EngineError::from(ModelError::invalid_request(error.to_string())))
+}
+
+/// Why the reasoning `history` would replay is cut before the request, when
+/// it is ([`stale_reasoning_cause`]); a prefix that changed only by the
+/// images removed from it (`untrimmed` is the history before) says
+/// `media_trimmed` (`docs/site/specs/image-limits.md`).
+fn reasoning_cut_cause(
+    history: &[oven_sdk::HistoryTurn],
+    untrimmed: Option<&[oven_sdk::HistoryTurn]>,
+    assistant_prefixes: &[crate::model_history::AssistantPrefix],
+    fingerprints: &crate::prefix_fingerprint::PrefixFingerprints,
+    tools: &[oven_sdk::ToolDefinition],
+    events: &[Arc<cookie_agent_protocol::StoredEvent>],
+) -> Result<Option<cookie_agent_protocol::ReplayCutCause>, EngineError> {
+    use cookie_agent_protocol::ReplayCutCause;
+    let Some(cause) = stale_reasoning_cause(history, assistant_prefixes, fingerprints, events)
+    else {
+        return Ok(None);
+    };
+    Ok(Some(match untrimmed {
+        Some(untrimmed)
+            if cause == ReplayCutCause::PrefixChanged
+                && stale_reasoning_cause(
+                    untrimmed,
+                    assistant_prefixes,
+                    &fingerprints_of(untrimmed, tools)?,
+                    events,
+                )
+                .is_none() =>
+        {
+            ReplayCutCause::MediaTrimmed
+        }
+        _ => cause,
+    }))
+}
+
 /// Why the reasoning a request would replay went stale, when it did: a
 /// replayed turn's recorded prefix differs from the request's prefix before
 /// it. A turn recorded before fingerprints existed is not judged.
 fn stale_reasoning_cause(
-    context: &crate::model_history::ModelContext,
+    history: &[oven_sdk::HistoryTurn],
+    assistant_prefixes: &[crate::model_history::AssistantPrefix],
     fingerprints: &crate::prefix_fingerprint::PrefixFingerprints,
     events: &[Arc<cookie_agent_protocol::StoredEvent>],
 ) -> Option<cookie_agent_protocol::ReplayCutCause> {
-    let earliest_stale = context
-        .history
+    let earliest_stale = history
         .iter()
         .filter(|turn| matches!(turn, oven_sdk::HistoryTurn::Assistant(_)))
-        .zip(&context.assistant_prefixes)
+        .zip(assistant_prefixes)
         .zip(&fingerprints.assistant)
         .filter(|((turn, _), _)| crate::prefix_fingerprint::carries_reasoning(turn))
         .filter_map(|((_, recorded), now)| {
@@ -3772,6 +3871,10 @@ fn stale_reasoning_cause(
         },
     )
 }
+
+/// How many times one entry's attempt is sent again with fewer images after
+/// a refusal for them (`docs/site/specs/image-limits.md`).
+const MAX_IMAGE_RETRIES: u32 = 3;
 
 /// Whether a model refused a replayed reasoning block because the request
 /// before it changed since the block was made (`ReasoningBinding::Prefix`;
@@ -4048,6 +4151,70 @@ mod tests {
 
     fn model(name: &str) -> ResolvedModelRef {
         crate::model_history::wire_model(&crate::test_support::model_binding_named(name))
+    }
+
+    /// A system prompt, a user message with an image, a reply with
+    /// reasoning, and the next user message.
+    fn history_with(image: oven_sdk::InputPart) -> Vec<oven_sdk::HistoryTurn> {
+        use oven_sdk::{
+            AssistantMessage, AssistantPart, CompletedTurn, Finish, FinishReason, HistoryTurn,
+            InputPart, ReasoningPart, SystemMessage, SystemPart, TextPart, UserMessage,
+        };
+        vec![
+            HistoryTurn::system(SystemMessage::new(vec![SystemPart::Text(TextPart::new(
+                "s",
+            ))])),
+            HistoryTurn::user(UserMessage::new(vec![
+                InputPart::Text(TextPart::new("look")),
+                image,
+            ])),
+            HistoryTurn::assistant(CompletedTurn::new(
+                AssistantMessage::new(vec![AssistantPart::Reasoning(ReasoningPart::new("think"))]),
+                Finish::new(oven_sdk::Usage::default(), FinishReason::Stop),
+            )),
+            HistoryTurn::user(UserMessage::new(vec![InputPart::Text(TextPart::new(
+                "next",
+            ))])),
+        ]
+    }
+
+    #[test]
+    fn a_prefix_changed_only_by_removed_images_is_cut_as_media_trimmed() {
+        use cookie_agent_protocol::ReplayCutCause;
+        let untrimmed = history_with(oven_sdk::InputPart::File(oven_sdk::FilePart::image(
+            "image/png",
+            oven_sdk::FileSource::Bytes(bytes::Bytes::from_static(b"png")),
+        )));
+        let trimmed = history_with(oven_sdk::InputPart::Text(oven_sdk::TextPart::new(
+            "[image removed]",
+        )));
+        // The reply was made after the image.
+        let recorded = super::fingerprints_of(&untrimmed, &[]).unwrap();
+        let prefixes = [crate::model_history::AssistantPrefix {
+            seq: 7,
+            fingerprint: Some(recorded.assistant[0].clone()),
+        }];
+        let now = super::fingerprints_of(&trimmed, &[]).unwrap();
+        let cause = |untrimmed: Option<&[oven_sdk::HistoryTurn]>| {
+            super::reasoning_cut_cause(&trimmed, untrimmed, &prefixes, &now, &[], &[]).unwrap()
+        };
+        assert_eq!(cause(Some(&untrimmed)), Some(ReplayCutCause::MediaTrimmed));
+        // Without a removal to blame, it is a change of the prefix.
+        assert_eq!(cause(None), Some(ReplayCutCause::PrefixChanged));
+        // The reply was made before something else changed: the removal is
+        // not the cause.
+        let other = history_with(oven_sdk::InputPart::Text(oven_sdk::TextPart::new("other")));
+        assert_eq!(cause(Some(&other)), Some(ReplayCutCause::PrefixChanged));
+        // An unchanged prefix is not cut.
+        let unchanged = [crate::model_history::AssistantPrefix {
+            seq: 7,
+            fingerprint: Some(now.assistant[0].clone()),
+        }];
+        assert_eq!(
+            super::reasoning_cut_cause(&trimmed, Some(&untrimmed), &unchanged, &now, &[], &[])
+                .unwrap(),
+            None
+        );
     }
 
     #[test]

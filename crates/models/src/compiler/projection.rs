@@ -81,6 +81,37 @@ fn video_profile(family: OvenAdapterFamily) -> Option<(&'static [&'static str], 
     }
 }
 
+/// The most bytes one image may have, and the most images one request may
+/// carry, as each provider documents them (`docs/site/specs/image-limits.md`).
+/// The engine shrinks larger images before sending them, and removes older
+/// images only when a provider refuses a request for them, so the count is
+/// what a client checks one message's attachments against.
+fn image_limits(family: OvenAdapterFamily, context_tokens: u64) -> (u64, u32) {
+    const MIB: u64 = 1024 * 1024;
+    match family {
+        // 10 MB of base64 an image; 600 images a request, 100 on a model
+        // with a 200k-token context window.
+        OvenAdapterFamily::Anthropic | OvenAdapterFamily::AnthropicCompatible => (
+            15 * MIB / 2,
+            if context_tokens <= 200_000 { 100 } else { 600 },
+        ),
+        // 5 MB of base64 an image, 20 images.
+        OvenAdapterFamily::AwsBedrockConverse => (15 * MIB / 4, 20),
+        OvenAdapterFamily::AzureOpenaiChat => (20 * MIB, 10),
+        OvenAdapterFamily::AzureOpenaiResponses => (20 * MIB, 50),
+        OvenAdapterFamily::CohereV2Chat => (20 * MIB, 20),
+        OvenAdapterFamily::GoogleGemini => (20 * MIB, 3_600),
+        // 3,000 images and documents a request; 30 MiB an inline part on
+        // endpoints not yet migrated, 256 MB on the rest.
+        OvenAdapterFamily::GoogleVertexGemini => (20 * MIB, 3_000),
+        // OpenAI: 1,500 images and 512 MB a request, and no byte limit an
+        // image; an OpenAI-compatible provider documents its own, if any.
+        OvenAdapterFamily::OpenaiChat
+        | OvenAdapterFamily::OpenaiResponses
+        | OvenAdapterFamily::OpenaiCompatible => (20 * MIB, 1_500),
+    }
+}
+
 pub(crate) fn capabilities_from_catalog(
     model: &CatalogModelRecord,
     family: OvenAdapterFamily,
@@ -108,12 +139,15 @@ pub(crate) fn capabilities_from_catalog(
     let mut media = BTreeMap::new();
     for modality in &input {
         let value = match modality.as_str() {
-            "image" => Some((
-                "image",
-                ["image/jpeg", "image/png", "image/gif", "image/webp"].as_slice(),
-                20 * 1024 * 1024_u64,
-                20_u32,
-            )),
+            "image" => {
+                let (max_bytes, max_count) = image_limits(family, model.limits.context);
+                Some((
+                    "image",
+                    ["image/jpeg", "image/png", "image/gif", "image/webp"].as_slice(),
+                    max_bytes,
+                    max_count,
+                ))
+            }
             "audio" => Some((
                 "audio",
                 ["audio/mpeg", "audio/wav", "audio/ogg"].as_slice(),
@@ -359,6 +393,17 @@ mod tests {
             ),
         ] {
             assert_eq!(video_profile(family), Some((expected, 2)), "{family:?}");
+        }
+    }
+
+    #[test]
+    fn an_anthropic_model_of_a_200k_context_or_less_takes_100_images_and_a_larger_one_600() {
+        for family in [
+            OvenAdapterFamily::Anthropic,
+            OvenAdapterFamily::AnthropicCompatible,
+        ] {
+            assert_eq!(super::image_limits(family, 200_000).1, 100);
+            assert_eq!(super::image_limits(family, 200_001).1, 600);
         }
     }
 }

@@ -5,6 +5,21 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md)).
 
+## 5.2.0
+
+- New state event `image_limit_learned { attempt_id, resolved_model,
+  max_count?, max_bytes? }`: a model refused an attempt for the images it
+  carried, and later requests to the same provider model remove their
+  oldest images to stay within the limit learned. Clients show nothing for
+  it ([image limits](../specs/image-limits.md)).
+- `native_replay_cut`'s `cause` adds `media_trimmed`: the request's prefix
+  changed only by the images the engine removed. Older clients read it as
+  `unknown`.
+- A model's image `max_count` and `max_bytes` are now the provider's
+  documented limits (Anthropic 600 images, or 100 on a 200k-token model)
+  instead of 20 images and 20 MB for every provider.
+- Plugin protocol 4.7.0 carries the same event additions.
+
 ## 5.1.0
 
 - `native_replay_cut` adds `dropped`: for a `provider_dropped` cut, each

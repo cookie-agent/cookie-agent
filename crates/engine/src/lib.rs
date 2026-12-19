@@ -25,6 +25,7 @@ mod media;
 mod memory_tools;
 mod model_bridge;
 mod model_history;
+mod model_image;
 mod model_policy;
 mod model_snapshots;
 mod native_compaction;

@@ -1374,7 +1374,11 @@ impl Engine {
             &policy::user_input_media(adapter, &capabilities),
             &tool_media,
         );
-        crate::media::elide_excess_media(&mut request.history, &capabilities);
+        let images = crate::media::ImageLimits::learned(
+            events.iter().map(|event| &**event),
+            &wire_model(input.binding),
+        );
+        crate::media::elide_excess_media(&mut request.history, &capabilities, &images);
         let file_tools = crate::media::FileTools::of(&request);
         crate::media::settle_file_labels(
             &mut request.history,

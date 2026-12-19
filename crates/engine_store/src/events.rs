@@ -1795,6 +1795,7 @@ pub fn syncs_on_append(payload: &EventPayload) -> bool {
         | EventPayload::ContextRefreshed { .. }
         | EventPayload::AttemptAbandoned { .. }
         | EventPayload::NativeReplayCut { .. }
+        | EventPayload::ImageLimitLearned { .. }
         | EventPayload::ModelFallback { .. }
         | EventPayload::InternalAgentStarted { .. }
         | EventPayload::InternalAgentUsageRecorded { .. }

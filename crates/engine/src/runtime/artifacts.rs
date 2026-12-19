@@ -554,22 +554,53 @@ impl ArtifactStore {
         digest: &str,
         picture: &crate::assets::thumbnail::Picture,
     ) -> std::io::Result<()> {
-        use std::io::Write as _;
         if !is_digest_name_common(digest) || self.directory.len(digest)?.is_none() {
             return Ok(());
         }
         let path = self.thumbnail_path(digest, picture.format);
         let folder = path.parent().expect("a thumbnail has a folder");
-        std::fs::create_dir_all(folder)?;
-        let temporary = folder.join(format!(".{digest}.{}.tmp", uuid::Uuid::now_v7()));
-        let written = (|| {
-            std::fs::File::create(&temporary)?.write_all(&picture.bytes)?;
-            std::fs::rename(&temporary, &path)
-        })();
-        if written.is_err() {
-            let _ = std::fs::remove_file(&temporary);
+        write_atomic_beside(folder, digest, &path, &picture.bytes)
+    }
+
+    /// The copy of image blob `digest` (`bytes`, of `media_type`) a model is
+    /// sent, when the image needs one ([`crate::model_image`]): kept in
+    /// `model-images/` beside the blobs once made, so every later request
+    /// sends the same bytes. `None` sends the original: it needs no copy, or
+    /// no copy of it fits (kept too, as a `.none` marker, so it is not tried
+    /// again).
+    pub(crate) fn model_image(
+        &self,
+        digest: &str,
+        bytes: &[u8],
+        media_type: &str,
+    ) -> Option<(Bytes, &'static str)> {
+        use crate::model_image::{CopyFormat, MAX_EDGE, make_copy, needs_copy};
+        if !is_digest_name_common(digest) || !needs_copy(media_type, bytes) {
+            return None;
         }
-        written
+        let folder = self
+            .path
+            .parent()
+            .unwrap_or(&self.path)
+            .join(ARTIFACT_MODEL_IMAGES_DIR);
+        let name = |extension: &str| folder.join(format!("{digest}-{MAX_EDGE}.{extension}"));
+        if name("none").exists() {
+            return None;
+        }
+        for format in CopyFormat::ALL {
+            if let Ok(kept) = std::fs::read(name(format.extension())) {
+                return Some((Bytes::from(kept), format.media_type()));
+            }
+        }
+        let made = make_copy(bytes);
+        let (path, content) = match &made {
+            Some(copy) => (name(copy.format.extension()), copy.bytes.as_slice()),
+            None => (name("none"), &[][..]),
+        };
+        if let Err(error) = write_atomic_beside(&folder, digest, &path, content) {
+            tracing::warn!(%error, digest, "could not keep the copy of an image a model is sent");
+        }
+        made.map(|copy| (Bytes::from(copy.bytes), copy.format.media_type()))
     }
 
     /// Hard-links blob `digest` into `into`; a blob this store lacks is
@@ -1175,6 +1206,30 @@ type TreeResolver = Arc<dyn Fn(SessionId) -> Option<SessionId> + Send + Sync>;
 pub(crate) const ARTIFACTS_DIR: &str = crate::events::blobs::BLOBS_DIR;
 /// The folder beside a tree's blobs that keeps their thumbnails.
 pub(crate) const ARTIFACT_THUMBNAILS_DIR: &str = "thumbnails";
+/// The folder beside a tree's blobs that keeps the copies of their images
+/// a model is sent (`docs/site/specs/image-limits.md`).
+pub(crate) const ARTIFACT_MODEL_IMAGES_DIR: &str = "model-images";
+
+/// Writes `content` to `path` in `folder`, through a temporary file there
+/// named after `digest`, so a reader sees all of it or none.
+fn write_atomic_beside(
+    folder: &std::path::Path,
+    digest: &str,
+    path: &std::path::Path,
+    content: &[u8],
+) -> std::io::Result<()> {
+    use std::io::Write as _;
+    std::fs::create_dir_all(folder)?;
+    let temporary = folder.join(format!(".{digest}.{}.tmp", uuid::Uuid::now_v7()));
+    let written = (|| {
+        std::fs::File::create(&temporary)?.write_all(content)?;
+        std::fs::rename(&temporary, path)
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    written
+}
 
 /// Weak slots keep inactive trees (including ones only visited by the
 /// janitor) cold. Bounded pruning avoids a global walk on first use of a
@@ -1787,6 +1842,21 @@ pub(crate) struct SessionArtifacts<'a> {
 }
 
 impl SessionArtifacts<'_> {
+    /// The copy of `attachment`'s image (`bytes`) a model is sent, when it
+    /// needs one ([`ArtifactStore::model_image`]).
+    pub(crate) fn model_image(
+        &self,
+        attachment: &ToolAttachment,
+        bytes: &[u8],
+    ) -> Option<(Bytes, &'static str)> {
+        let store = self.router.read_store(self.session?).ok()??;
+        store.model_image(
+            attachment.sha256.as_str(),
+            bytes,
+            attachment.mime_type.as_str(),
+        )
+    }
+
     pub(crate) fn read_verified_attachment(
         &self,
         attachment: &ToolAttachment,
@@ -1806,6 +1876,47 @@ mod verified_read_cache_tests {
     use std::io::Write as _;
 
     use super::{ArtifactStore, VERIFIED_FILE_CACHE_CAPACITY};
+
+    #[test]
+    fn a_large_image_is_sent_as_the_copy_kept_beside_the_blobs() {
+        let root = tempfile::tempdir().expect("temporary root");
+        let store = ArtifactStore::open(root.path().join("artifacts")).expect("artifact store");
+        let png = |width: u32| {
+            let mut bytes = Vec::new();
+            image::RgbImage::new(width, 10)
+                .write_to(
+                    &mut std::io::Cursor::new(&mut bytes),
+                    image::ImageFormat::Png,
+                )
+                .expect("encode");
+            bytes
+        };
+        let edge = crate::model_image::MAX_EDGE;
+        let wide = png(edge + 100);
+        let (_, digest) = store.retain(&wide).expect("retain");
+        let (copy, media_type) = store
+            .model_image(&digest, &wide, "image/png")
+            .expect("a copy");
+        assert_eq!(media_type, "image/png");
+        let kept = root
+            .path()
+            .join(super::ARTIFACT_MODEL_IMAGES_DIR)
+            .join(format!("{digest}-{edge}.png"));
+        assert_eq!(std::fs::read(&kept).expect("kept copy"), copy);
+        // Later requests send the kept copy, as it is on disk.
+        std::fs::write(&kept, b"kept").expect("rewrite");
+        assert_eq!(
+            store
+                .model_image(&digest, &wide, "image/png")
+                .expect("a copy")
+                .0,
+            &b"kept"[..]
+        );
+        // An image within the limits is sent as it is.
+        let narrow = png(edge);
+        let (_, digest) = store.retain(&narrow).expect("retain");
+        assert_eq!(store.model_image(&digest, &narrow, "image/png"), None);
+    }
 
     #[test]
     fn same_length_in_place_rewrite_with_preserved_mtime_is_never_served() {

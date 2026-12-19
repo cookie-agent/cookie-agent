@@ -445,16 +445,23 @@ base64 request under its 20 MiB cap; other families: 20 MiB images, PDFs, and
 audio, or 25 MiB video). Media goes in the tool result when the family's wire
 API accepts it there; otherwise, when the API accepts that kind in user
 messages, it is sent as a file in one emitted user turn immediately after the
-tool result. Each model also advertises per-kind count limits, enforced per
-request (catalog models: 20 images, 5 PDFs, 5 audio files, and 2 videos, 1 on
-Bedrock). When the history holds more parts of a kind than the limit, the
-oldest are replaced in the outgoing request by a placeholder such as
-`[image omitted: over the model's per-request image limit]`; the saved history
-keeps them. The elided count grows in steps of half the limit, so later media
-appends to an unchanged prompt prefix (and prompt cache) until the limit is
-reached again, at the cost of sending as few as half the limit's parts right
-after a step. The latest user message is never elided: a request fails only
-when that message alone attaches more parts than the limit. Media parts do not
+tool result.
+
+An image is sent as a copy whose longer side is at most 2000 px and whose file
+is at most 3.75 MiB, made once and kept beside the session's blobs, so every
+later request sends the same bytes; the saved history keeps the original.
+A request's images stay within 18 MiB: past that, the oldest go in chunks of
+at least 7 MiB, so later images append to an unchanged prompt prefix (and
+prompt cache) until the limit is reached again. A provider's refusal for too
+many images, or for a request too large, teaches a limit that later requests
+to that model keep, removing the oldest images ([image
+limits](../specs/image-limits.md)). A removed image reads `[image removed to
+fit the request; read it again with a tool if you need it]`. PDFs, audio, and
+video keep each model's per-kind count (catalog models: 5 PDFs, 5 audio files,
+and 2 videos, 1 on Bedrock), enforced per request: the oldest past it are
+replaced by a placeholder such as `[PDF omitted: over the model's per-request
+PDF limit]`, the elided count growing in steps of half the limit. The latest
+user message goes last: it keeps its first parts within a limit. Media parts do not
 contribute to context fit estimates, except video, which carries a flat
 conservative cost.
 

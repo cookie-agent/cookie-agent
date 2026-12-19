@@ -931,8 +931,23 @@ async fn scripted_read_media_attaches_when_capable_and_fails_cleanly_when_incapa
     }
 }
 
+/// The model errors of a session's abandoned attempts, for a failure's message.
+fn abandoned_errors(fixture: &Fixture, session: cookie_agent_protocol::SessionId) -> Vec<String> {
+    let projection = fixture.engine.inner.store.get(session).unwrap();
+    projection
+        .log
+        .events()
+        .iter()
+        .filter_map(|event| match &event.payload {
+            EventPayload::AttemptAbandoned { model_error, .. } => Some(format!("{model_error:?}")),
+            EventPayload::RunFinished { .. } => Some(format!("{:?}", event.payload)),
+            _ => None,
+        })
+        .collect()
+}
+
 #[tokio::test]
-async fn history_media_over_the_model_count_limit_elides_oldest_and_proceeds() {
+async fn a_refusal_for_too_many_images_removes_the_oldest_and_sends_again() {
     const PNG: &[u8] = &[
         0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
         0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x04, 0x00, 0x00, 0x00, 0xb5,
@@ -955,8 +970,16 @@ async fn history_media_over_the_model_count_limit_elides_oldest_and_proceeds() {
         ),
         anthropic_usage_body("read both", 1, 0, 0),
     ];
+    // The model's count of one removes nothing: the third request carries
+    // both images, and the provider's refusal teaches the limit.
+    let refusal = r#"{"type":"error","error":{"type":"invalid_request_error","message":"Too many images in the request; max is 1"}}"#;
+    let mut bodies = bodies
+        .into_iter()
+        .map(|body| (200, body))
+        .collect::<Vec<_>>();
+    bodies.insert(2, (400, refusal.to_owned()));
     let (endpoint, captured, _reached, _release) =
-        scripted_server_with_delayed_response(bodies, usize::MAX).await;
+        scripted_server_with_status_and_delay(bodies, usize::MAX).await;
     let (fixture, selection) = custom_fixture_with_capabilities(
         &endpoint,
         primary,
@@ -997,28 +1020,42 @@ async fn history_media_over_the_model_count_limit_elides_oldest_and_proceeds() {
             .get_session(session.session_id)
             .unwrap()
             .status,
-        SessionStatus::Completed
+        SessionStatus::Completed,
+        "{:?}",
+        abandoned_errors(&fixture, session.session_id)
     );
     let requests = with_watchdog("captured media limit completion", captured)
         .await
         .unwrap();
-    assert_eq!(requests.len(), 3);
-    let last = serde_json::to_string(&request_body(&requests[2])).unwrap();
-    assert_eq!(last.matches("\"type\":\"image\"").count(), 1, "{last}");
+    assert_eq!(requests.len(), 4);
+    let refused = serde_json::to_string(&request_body(&requests[2])).unwrap();
     assert_eq!(
-        last.matches("[image omitted: over the model's per-request image limit]")
-            .count(),
-        1,
-        "{last}"
+        refused.matches("\"type\":\"image\"").count(),
+        2,
+        "{refused}"
     );
-    let placeholder = last
-        .find("[image omitted: over the model's per-request image limit]")
-        .unwrap();
-    assert!(placeholder < last.find("\"type\":\"image\"").unwrap());
-    // Durable history keeps both images; elision is request assembly only.
+    let last = serde_json::to_string(&request_body(&requests[3])).unwrap();
+    assert_eq!(last.matches("\"type\":\"image\"").count(), 1, "{last}");
+    const REMOVED: &str = "[image removed to fit the request";
+    assert_eq!(last.matches(REMOVED).count(), 1, "{last}");
+    assert!(last.find(REMOVED).unwrap() < last.find("\"type\":\"image\"").unwrap());
     let projection = fixture.engine.inner.store.get(session.session_id).unwrap();
-    let durable = serde_json::to_string(&projection.log.events()).unwrap();
-    assert!(!durable.contains("image omitted"));
+    let events = projection.log.events();
+    let learned = events
+        .iter()
+        .filter_map(|event| match &event.payload {
+            EventPayload::ImageLimitLearned {
+                max_count,
+                max_bytes,
+                ..
+            } => Some((*max_count, *max_bytes)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(learned, [(Some(1), None)]);
+    // Durable history keeps both images; elision is request assembly only.
+    let durable = serde_json::to_string(&events).unwrap();
+    assert!(!durable.contains(REMOVED));
     fixture.engine.shutdown().await;
 }
 

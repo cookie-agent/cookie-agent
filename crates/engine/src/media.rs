@@ -1,5 +1,5 @@
 //! Request-side media handling: fitting history's media to the attempt's
-//! model, and per-request media counts on outgoing model requests.
+//! model, and per-request media limits on outgoing model requests.
 //! Recognizing, validating, and gating tool attachments lives in
 //! `cookie_agent_runtime_api::media`.
 
@@ -418,55 +418,269 @@ pub(crate) fn plural(kind: &str) -> &'static str {
     }
 }
 
-/// Enforces each media kind's per-request `max_count` on an outgoing request.
+/// The most bytes of images a request carries before its oldest are
+/// removed, as the files' sizes add up (`docs/site/specs/image-limits.md`):
+/// 24 MiB of base64, under the 32 MiB Anthropic takes in a request.
+pub(crate) const IMAGE_BYTES_LIMIT: u64 = 18 * 1024 * 1024;
+/// How many bytes of the oldest images go at a time once over
+/// [`IMAGE_BYTES_LIMIT`], so the boundary moves only once per this much
+/// added: to about 11 MiB, as opencode keeps 15 MiB of base64 of 25.
+const IMAGE_BYTES_STEP: u64 = 7 * 1024 * 1024;
+
+/// What a model's refusals taught about the images its requests may carry
+/// (`image_limit_learned` records); `None` where nothing was learned.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct ImageLimits {
+    pub(crate) max_count: Option<u32>,
+    pub(crate) max_bytes: Option<u64>,
+}
+
+impl ImageLimits {
+    /// The tighter of `self` and `other`, limit by limit.
+    #[must_use]
+    pub(crate) fn tighter(self, other: Self) -> Self {
+        let min = |a: Option<u64>, b: Option<u64>| match (a, b) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        Self {
+            max_count: min(
+                self.max_count.map(u64::from),
+                other.max_count.map(u64::from),
+            )
+            .map(|count| count as u32),
+            max_bytes: min(self.max_bytes, other.max_bytes),
+        }
+    }
+
+    /// What `model` learned in `events` (its provider and model; any
+    /// selection of them).
+    pub(crate) fn learned<'a>(
+        events: impl IntoIterator<Item = &'a cookie_agent_protocol::StoredEvent>,
+        model: &cookie_agent_protocol::ResolvedModelRef,
+    ) -> Self {
+        events
+            .into_iter()
+            .filter_map(|event| match &event.payload {
+                cookie_agent_protocol::EventPayload::ImageLimitLearned {
+                    resolved_model,
+                    max_count,
+                    max_bytes,
+                    ..
+                } if resolved_model.provider_id == model.provider_id
+                    && resolved_model.model_id == model.model_id =>
+                {
+                    Some(Self {
+                        max_count: *max_count,
+                        max_bytes: *max_bytes,
+                    })
+                }
+                _ => None,
+            })
+            .fold(Self::default(), Self::tighter)
+    }
+}
+
+/// How many images `history` carries, and how many bytes of them.
+pub(crate) fn image_load(history: &mut [oven_sdk::HistoryTurn]) -> (u32, u64) {
+    let mut load = (0_u32, 0_u64);
+    visit_media_parts(history, |_, kind, slot| {
+        if kind == CapabilityMediaKind::Image {
+            load.0 = load.0.saturating_add(1);
+            load.1 = load.1.saturating_add(slot_bytes(&slot));
+        }
+    });
+    load
+}
+
+/// The limit a model's refusal of a request carrying `sent` images (their
+/// count and bytes) teaches, when the refusal was for its images
+/// (`docs/site/specs/image-limits.md`): too many, which takes the number
+/// the refusal names before "images" (or after "max"), else half of those
+/// sent; or a request too large (HTTP 413, or a refusal naming the
+/// request's size), which takes three fifths of the bytes sent. Anthropic's
+/// stricter size for each image of a request of more than 20 teaches 20.
+/// `None` for any other refusal, and for one about a single image's size,
+/// which removing older images does not mend.
+pub(crate) fn image_limit_from_error(
+    error: &oven_sdk::ModelError,
+    (count, bytes): (u32, u64),
+) -> Option<ImageLimits> {
+    let refusal = matches!(
+        error.kind,
+        oven_sdk::ModelErrorKind::InvalidRequest
+            | oven_sdk::ModelErrorKind::ContextLength
+            | oven_sdk::ModelErrorKind::Unsupported
+    ) || error.diagnostics.http_status == Some(413);
+    if count == 0 || !refusal {
+        return None;
+    }
+    // The provider's own words are in its response body, when it sent one;
+    // the message then only says the request failed.
+    let message = error
+        .diagnostics
+        .sanitized_body
+        .as_ref()
+        .map(oven_sdk::SanitizedBody::text)
+        .filter(|body| !body.trim().is_empty())
+        .unwrap_or(&error.message)
+        .to_lowercase();
+    let vendor = error
+        .diagnostics
+        .vendor_code
+        .as_deref()
+        .unwrap_or_default()
+        .to_lowercase();
+    let words = message
+        .split_whitespace()
+        .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
+        .collect::<Vec<_>>();
+    let is_image = |word: &str| word.starts_with("image");
+    let mentions_images = words.iter().any(|word| is_image(word));
+    let number = |word: &str| -> Option<u32> {
+        (!word.is_empty() && word.chars().all(|c| c.is_ascii_digit() || c == ','))
+            .then(|| word.replace(',', "").parse().ok())
+            .flatten()
+            .filter(|number| *number > 0)
+    };
+    let half = || ImageLimits {
+        max_count: Some((count / 2).max(1)),
+        max_bytes: None,
+    };
+    let at_most = |limit: u32| ImageLimits {
+        max_count: Some(limit),
+        max_bytes: None,
+    };
+    if message.contains("many-image") {
+        return (count > 20).then(|| at_most(20));
+    }
+    // A number followed, within two words, by "image(s)": "at most 10 input
+    // images", "exceeds 20 images".
+    let before_images = words.iter().enumerate().find_map(|(index, word)| {
+        let limit = number(word)?;
+        words[index + 1..]
+            .iter()
+            .take(2)
+            .any(|next| is_image(next))
+            .then_some(limit)
+    });
+    // A number just after "max", "maximum", or "limit" (and "is" or "of"):
+    // "too many images; max is 600".
+    let after_max = || {
+        words.iter().enumerate().find_map(|(index, word)| {
+            matches!(*word, "max" | "maximum" | "limit")
+                .then(|| {
+                    words[index + 1..]
+                        .iter()
+                        .take(2)
+                        .find_map(|next| number(next))
+                })
+                .flatten()
+        })
+    };
+    let too_many = message.contains("too many") || message.contains("count");
+    if mentions_images && (before_images.is_some() || too_many) {
+        match before_images.or_else(|| too_many.then(after_max).flatten()) {
+            Some(limit) if limit < count => return Some(at_most(limit)),
+            // Within the count named: the refusal is for their size.
+            Some(_) => {}
+            None => return Some(half()),
+        }
+    }
+    let any_word = |matches: fn(&str) -> bool| words.iter().any(|word| matches(word));
+    let too_large = error.diagnostics.http_status == Some(413)
+        || vendor.contains("too_large")
+        || any_word(|word| matches!(word, "request" | "payload" | "total" | "aggregate"))
+            && (message.contains("too large")
+                || any_word(|word| {
+                    word.starts_with("exceed")
+                        || matches!(word, "maximum" | "bytes" | "size" | "mib" | "mb")
+                }))
+            && !any_word(|word| word.starts_with("token"));
+    (too_large && bytes > 0).then(|| ImageLimits {
+        max_count: None,
+        max_bytes: Some((bytes / 5 * 3).max(1)),
+    })
+}
+
+/// Keeps an outgoing request within what its model takes of each media
+/// kind (`docs/site/specs/image-limits.md`), replacing the oldest excess
+/// parts with a short placeholder and keeping the newest; returns whether it
+/// replaced any. Images stay within [`IMAGE_BYTES_LIMIT`] and what the
+/// model's refusals taught (`images`); every other kind within its
+/// per-request `max_count`.
 ///
-/// Media accumulates over a long session (screenshots, read PDFs), so the whole history can
-/// exceed a count that each turn respects. Rather than failing every later request, the oldest
-/// excess parts are replaced with a short text placeholder and the newest are kept. The current
-/// (latest) user message is elided last: when it alone exceeds the limit, every older part of
-/// the kind goes and the message keeps its first parts up to the limit, the rest becoming
-/// placeholders whose labels say they were not included (admission no longer refuses them,
-/// `docs/site/specs/attachment-handling.md` question Q2b). This is request assembly only;
-/// durable history is untouched.
+/// Media accumulates over a long session (screenshots, read PDFs), so the
+/// whole history can exceed a limit that each turn respects. The current
+/// (latest) user message is elided last: when it alone exceeds a limit,
+/// every older part of the kind goes and the message keeps its first parts
+/// within it, the rest becoming placeholders whose labels say they were not
+/// included (admission no longer refuses them,
+/// `docs/site/specs/attachment-handling.md` question Q2b). This is request
+/// assembly only; durable history is untouched.
 ///
-/// Elision is a pure function of the history, so replays of the same history produce the same
-/// request. To keep the cached prompt prefix stable, the elided count grows in steps of half the
-/// limit: once over the limit, the oldest parts are elided down to between half and all of the
-/// limit, and later media only appends until the limit is reached again. A step of one would keep
-/// the most media but move the elision boundary, and so invalidate the cache from the oldest
-/// media part onward, on every request once at the limit.
+/// Elision is a pure function of the history, so replays of the same
+/// history produce the same request. To keep the cached prompt prefix
+/// stable, the oldest parts go in whole chunks: half the limit of a count,
+/// [`IMAGE_BYTES_STEP`] of the bytes, and two fifths of a learned byte
+/// limit. Once over a limit, the oldest chunks go until the rest is within
+/// it, and later media only appends until the limit is reached again. A
+/// chunk of one part would keep the most media but move the elision
+/// boundary, and so invalidate the cache from the oldest media part onward,
+/// on every request once at the limit.
 pub(crate) fn elide_excess_media(
     history: &mut [oven_sdk::HistoryTurn],
     capabilities: &ModelCapabilities,
-) {
-    let mut counts = BTreeMap::<CapabilityMediaKind, (usize, usize)>::new();
-    visit_media_parts(history, |protected, kind, _| {
-        let (total, current) = counts.entry(kind).or_default();
-        *total += 1;
-        *current += usize::from(protected);
+    images: &ImageLimits,
+) -> bool {
+    // Per kind, oldest first: each part's size, older parts and the current
+    // message's apart.
+    let mut parts = BTreeMap::<CapabilityMediaKind, (Vec<u64>, Vec<u64>)>::new();
+    visit_media_parts(history, |protected, kind, slot| {
+        let (older, current) = parts.entry(kind).or_default();
+        if protected { current } else { older }.push(slot_bytes(&slot));
     });
     // Per kind: how many older parts go, and how many of the current
     // message's stay.
     let mut elide = BTreeMap::new();
-    for (kind, capability) in &capabilities.media {
-        let limit = capability.max_count as usize;
-        let (total, current) = counts.get(kind).copied().unwrap_or_default();
-        if total <= limit {
-            continue;
+    for (kind, (older, current)) in &parts {
+        let ones = |sizes: &[u64]| vec![1_u64; sizes.len()];
+        let mut budgets = Vec::new();
+        if *kind == CapabilityMediaKind::Image {
+            budgets.push((
+                older.clone(),
+                current.clone(),
+                IMAGE_BYTES_LIMIT,
+                IMAGE_BYTES_STEP,
+            ));
+            if let Some(count) = images.max_count {
+                let count = u64::from(count);
+                budgets.push((ones(older), ones(current), count, (count / 2).max(1)));
+            }
+            if let Some(bytes) = images.max_bytes {
+                budgets.push((
+                    older.clone(),
+                    current.clone(),
+                    bytes,
+                    (bytes / 5 * 2).max(1),
+                ));
+            }
+        } else if let Some(capability) = capabilities.media.get(kind) {
+            let count = u64::from(capability.max_count);
+            budgets.push((ones(older), ones(current), count, (count / 2).max(1)));
         }
-        if current > limit {
-            elide.insert(*kind, (total - current, limit));
-            continue;
+        let plan = budgets
+            .iter()
+            .map(|(older, current, limit, step)| chunked_elision(older, current, *limit, *step))
+            .fold((0, current.len()), |(older, kept), (more, fewer)| {
+                (older.max(more), kept.min(fewer))
+            });
+        if plan != (0, current.len()) {
+            elide.insert(*kind, plan);
         }
-        let step = (limit / 2).max(1);
-        let elided = (total - limit)
-            .div_ceil(step)
-            .saturating_mul(step)
-            .min(total - current);
-        elide.insert(*kind, (elided, current));
     }
     if elide.is_empty() {
-        return;
+        return false;
     }
     visit_media_parts(history, |protected, kind, slot| {
         let Some((older, kept)) = elide.get_mut(&kind) else {
@@ -482,8 +696,13 @@ pub(crate) fn elide_excess_media(
         } else {
             *older -= 1;
         }
-        let label = media_label(kind);
-        let placeholder = format!("[{label} omitted: over the model's per-request {label} limit]");
+        let placeholder = if kind == CapabilityMediaKind::Image {
+            "[image removed to fit the request; read it again with a tool if you need it]"
+                .to_owned()
+        } else {
+            let label = media_label(kind);
+            format!("[{label} omitted: over the model's per-request {label} limit]")
+        };
         match slot {
             MediaSlot::Input(part) => {
                 *part = oven_sdk::InputPart::Text(oven_sdk::TextPart::new(placeholder));
@@ -494,6 +713,59 @@ pub(crate) fn elide_excess_media(
             MediaSlot::Tool(value) => *value = oven_sdk::ContentValue::Text(placeholder),
         }
     });
+    true
+}
+
+/// How many of the `older` parts go, oldest first, and how many of the
+/// `current` message's stay, for parts of these weights to stay within
+/// `limit`: the older parts go in whole chunks of at least `step`, the last
+/// chunk perhaps less, and the current message's first parts stay while they
+/// fit.
+fn chunked_elision(older: &[u64], current: &[u64], limit: u64, step: u64) -> (usize, usize) {
+    let current_total = current.iter().sum::<u64>();
+    if current_total > limit {
+        let mut sum = 0;
+        let kept = current
+            .iter()
+            .take_while(|weight| {
+                sum += **weight;
+                sum <= limit
+            })
+            .count();
+        return (older.len(), kept);
+    }
+    let mut rest = current_total + older.iter().sum::<u64>();
+    if rest <= limit {
+        return (0, current.len());
+    }
+    let mut chunk = 0;
+    for (index, weight) in older.iter().enumerate() {
+        rest -= weight;
+        chunk += weight;
+        if chunk >= step || index + 1 == older.len() {
+            chunk = 0;
+            if rest <= limit {
+                return (index + 1, current.len());
+            }
+        }
+    }
+    (older.len(), current.len())
+}
+
+/// The bytes a media part carries inline; one sent by reference carries
+/// none.
+fn slot_bytes(slot: &MediaSlot<'_>) -> u64 {
+    let file = match slot {
+        MediaSlot::Input(oven_sdk::InputPart::File(file))
+        | MediaSlot::Assistant(oven_sdk::AssistantPart::File(file))
+        | MediaSlot::Tool(oven_sdk::ContentValue::File(file)) => file,
+        _ => return 0,
+    };
+    match &file.source {
+        oven_sdk::FileSource::Bytes(bytes) => bytes.len() as u64,
+        oven_sdk::FileSource::Text(text) => text.len() as u64,
+        oven_sdk::FileSource::Url(_) | oven_sdk::FileSource::ProviderReference { .. } => 0,
+    }
 }
 
 fn media_label(kind: CapabilityMediaKind) -> &'static str {
@@ -600,7 +872,7 @@ mod tests {
         ReplayCapability,
     };
 
-    use super::elide_excess_media;
+    use super::{ImageLimits, elide_excess_media};
 
     fn capabilities(kind: Option<(MediaKind, &str, u64)>) -> ModelCapabilities {
         let mut media = BTreeMap::new();
@@ -657,6 +929,18 @@ mod tests {
         capabilities
     }
 
+    /// Elides `history`'s images within a learned count of `max_count`.
+    fn elide(history: &mut [oven_sdk::HistoryTurn], max_count: u32) -> bool {
+        elide_excess_media(
+            history,
+            &image_capabilities(u32::MAX),
+            &ImageLimits {
+                max_count: Some(max_count),
+                max_bytes: None,
+            },
+        )
+    }
+
     fn user_images(tags: &[&'static [u8]]) -> oven_sdk::HistoryTurn {
         let mut content = vec![oven_sdk::InputPart::Text(oven_sdk::TextPart::new("look"))];
         content.extend(tags.iter().map(|tag| oven_sdk::InputPart::File(image(tag))));
@@ -682,8 +966,7 @@ mod tests {
             };
             kept.push(bytes.to_vec());
         };
-        let placeholder =
-            |text: &str| text == "[image omitted: over the model's per-request image limit]";
+        let placeholder = |text: &str| text.starts_with("[image removed to fit the request");
         for turn in history {
             match turn {
                 oven_sdk::HistoryTurn::User(message) => {
@@ -869,7 +1152,7 @@ mod tests {
             &[],
         );
         // One image is left for a limit of one: nothing more is elided.
-        elide_excess_media(&mut history, &image_capabilities(1));
+        elide(&mut history, 1);
         let (kept, placeholders) = summarize(&history);
         assert_eq!(kept, [b"p".to_vec()]);
         assert_eq!(placeholders, 0);
@@ -879,7 +1162,7 @@ mod tests {
     fn media_within_the_limit_is_left_untouched() {
         let mut history = vec![tool_image(b"a"), user_images(&[b"b"])];
         let original = history.clone();
-        elide_excess_media(&mut history, &image_capabilities(2));
+        elide(&mut history, 2);
         assert_eq!(history, original);
     }
 
@@ -894,7 +1177,7 @@ mod tests {
         ];
         let original = history.clone();
         // Six images against a limit of four elide down in steps of two: the two oldest go.
-        elide_excess_media(&mut history, &image_capabilities(4));
+        elide(&mut history, 4);
         let (kept, placeholders) = summarize(&history);
         assert_eq!(
             kept,
@@ -910,7 +1193,7 @@ mod tests {
 
         // Eliding an already elided request is a no-op.
         let elided = history.clone();
-        elide_excess_media(&mut history, &image_capabilities(4));
+        elide(&mut history, 4);
         assert_eq!(history, elided);
     }
 
@@ -937,7 +1220,7 @@ mod tests {
                 .to_vec();
             let mut history = tags.iter().map(|tag| tool_image(tag)).collect::<Vec<_>>();
             history.insert(0, user_images(&[]));
-            elide_excess_media(&mut history, &image_capabilities(limit));
+            elide(&mut history, limit);
             let (kept, placeholders) = summarize(&history);
             assert!(kept.len() <= limit as usize && kept.len() > limit as usize / 2);
             assert_eq!(kept.last().unwrap(), tags.last().unwrap());
@@ -958,7 +1241,7 @@ mod tests {
             tool_image(b"t2"),
             user_images(&[b"u1", b"u2"]),
         ];
-        elide_excess_media(&mut history, &image_capabilities(2));
+        elide(&mut history, 2);
         let (kept, placeholders) = summarize(&history);
         assert_eq!(kept, [b"u1".to_vec(), b"u2".to_vec()]);
         assert_eq!(placeholders, 2);
@@ -970,9 +1253,274 @@ mod tests {
         ];
         // The current message alone over the limit keeps its first parts up
         // to it; everything older goes.
-        elide_excess_media(&mut history, &image_capabilities(2));
+        elide(&mut history, 2);
         let (kept, placeholders) = summarize(&history);
         assert_eq!(kept, [b"u1".to_vec(), b"u2".to_vec()]);
         assert_eq!(placeholders, 3);
+    }
+
+    fn tool_bytes(size: usize, tag: u8) -> oven_sdk::HistoryTurn {
+        let file = oven_sdk::FilePart::image(
+            "image/png",
+            oven_sdk::FileSource::Bytes(bytes::Bytes::from(vec![tag; size])),
+        );
+        oven_sdk::HistoryTurn::tool(oven_sdk::ToolMessage::new(vec![
+            oven_sdk::ToolResultPart::new(
+                "call",
+                oven_sdk::ToolContent::Mixed(vec![oven_sdk::ContentValue::File(file)]),
+            ),
+        ]))
+    }
+
+    #[test]
+    fn a_models_image_count_does_not_remove_images_but_other_kinds_counts_do() {
+        let mut history = vec![tool_image(b"a"), tool_image(b"b"), user_images(&[b"c"])];
+        let original = history.clone();
+        assert!(!elide_excess_media(
+            &mut history,
+            &image_capabilities(1),
+            &ImageLimits::default()
+        ));
+        assert_eq!(history, original);
+
+        let pdf = |tag: &'static [u8]| {
+            oven_sdk::HistoryTurn::user(oven_sdk::UserMessage::new(vec![
+                oven_sdk::InputPart::File(oven_sdk::FilePart {
+                    media_type: "application/pdf".into(),
+                    filename: None,
+                    source: oven_sdk::FileSource::Bytes(bytes::Bytes::from_static(tag)),
+                    metadata: None,
+                }),
+            ]))
+        };
+        let mut history = vec![pdf(b"a"), pdf(b"b"), pdf(b"c")];
+        assert!(elide_excess_media(
+            &mut history,
+            &capabilities(Some((MediaKind::Pdf, "application/pdf", u64::MAX))),
+            &ImageLimits::default()
+        ));
+        // The two oldest of three go, for a count of one stepped by one.
+        assert_eq!(texts(&history).len(), 2);
+    }
+
+    #[test]
+    fn images_over_the_byte_limit_go_oldest_first_in_chunks_so_the_boundary_rarely_moves() {
+        const MIB: usize = 1024 * 1024;
+        let mut previous = 0;
+        let mut moves = 0;
+        for total in 1..=30_u8 {
+            let mut history = vec![user_images(&[])];
+            history.extend((0..total).map(|tag| tool_bytes(2 * MIB, tag)));
+            elide_excess_media(
+                &mut history,
+                &image_capabilities(u32::MAX),
+                &ImageLimits::default(),
+            );
+            let (kept, removed) = summarize(&history);
+            let bytes = kept.iter().map(Vec::len).sum::<usize>() as u64;
+            assert!(bytes <= super::IMAGE_BYTES_LIMIT);
+            // The newest image always goes.
+            assert_eq!(kept.last().unwrap()[0], total - 1);
+            if removed != previous {
+                moves += 1;
+                // Once over, the oldest go down to well under the limit.
+                assert!(
+                    bytes <= super::IMAGE_BYTES_LIMIT - super::IMAGE_BYTES_STEP + 2 * MIB as u64
+                );
+            }
+            previous = removed;
+        }
+        // 60 MiB of images, added 2 MiB at a time, move the boundary once
+        // per 8 MiB past the limit.
+        assert_eq!(moves, 6);
+    }
+
+    #[test]
+    fn a_learned_byte_limit_removes_more_and_the_tighter_limit_wins() {
+        let mut history = vec![
+            tool_bytes(10, 0),
+            tool_bytes(10, 1),
+            tool_bytes(10, 2),
+            user_images(&[]),
+        ];
+        let limits = ImageLimits {
+            max_count: Some(10),
+            max_bytes: Some(25),
+        };
+        assert!(elide_excess_media(
+            &mut history,
+            &image_capabilities(u32::MAX),
+            &limits
+        ));
+        let (kept, removed) = summarize(&history);
+        assert_eq!((kept.len(), removed), (2, 1));
+        assert_eq!(
+            limits.tighter(ImageLimits {
+                max_count: Some(4),
+                max_bytes: None
+            }),
+            ImageLimits {
+                max_count: Some(4),
+                max_bytes: Some(25)
+            }
+        );
+    }
+
+    fn refusal(kind: oven_sdk::ModelErrorKind, message: &str) -> oven_sdk::ModelError {
+        oven_sdk::ModelError::new(kind, message)
+    }
+
+    #[test]
+    fn a_refusal_for_too_many_images_teaches_the_count_it_names_or_half() {
+        use oven_sdk::ModelErrorKind::InvalidRequest;
+        let count = |message: &str, sent: u32| {
+            super::image_limit_from_error(&refusal(InvalidRequest, message), (sent, 1_000))
+                .and_then(|limit| limit.max_count)
+        };
+        assert_eq!(
+            count(
+                "Bedrock request exceeds 20 images, 5 documents, or 1 video",
+                25
+            ),
+            Some(20)
+        );
+        assert_eq!(
+            count("Azure Chat supports at most 10 input images", 12),
+            Some(10)
+        );
+        assert_eq!(
+            count("Google Gemini requests support at most 3,600 images", 4_000),
+            Some(3_600)
+        );
+        assert_eq!(
+            count("Too many images in the request; max is 600", 700),
+            Some(600)
+        );
+        assert_eq!(
+            count("Vertex image count exceeds configured limit", 30),
+            Some(15)
+        );
+        assert_eq!(
+            count(
+                "messages.40.content.1.image.source.base64.data: At least one of the image \
+                 dimensions exceed max allowed size for many-image requests: 2000 pixels",
+                30
+            ),
+            Some(20)
+        );
+    }
+
+    #[test]
+    fn a_refusal_for_a_request_too_large_teaches_three_fifths_of_the_bytes_sent() {
+        use oven_sdk::ModelErrorKind::{ContextLength, InvalidRequest};
+        let bytes = |error: oven_sdk::ModelError| {
+            super::image_limit_from_error(&error, (5, 1_000)).and_then(|limit| limit.max_bytes)
+        };
+        assert_eq!(
+            bytes(refusal(
+                InvalidRequest,
+                "Anthropic serialized request exceeds 32 MiB"
+            )),
+            Some(600)
+        );
+        assert_eq!(
+            bytes(refusal(
+                InvalidRequest,
+                "Azure Responses inline images must total less than 50 MiB"
+            )),
+            Some(600)
+        );
+        assert_eq!(
+            bytes(
+                refusal(
+                    InvalidRequest,
+                    "Request exceeds the maximum allowed number of bytes"
+                )
+                .with_http_status(413)
+            ),
+            Some(600)
+        );
+        // Within the count it names, the refusal is for the bytes.
+        assert_eq!(
+            bytes(refusal(
+                InvalidRequest,
+                "Cohere accepts at most 20 images and 20 MiB of inline image bytes per request"
+            )),
+            Some(600)
+        );
+        // A context too long in tokens is compaction's.
+        assert_eq!(
+            bytes(refusal(
+                ContextLength,
+                "prompt is too long: 250000 tokens > 200000 maximum"
+            )),
+            None
+        );
+    }
+
+    #[test]
+    fn a_refusal_is_read_from_the_providers_body_by_whole_words() {
+        use oven_sdk::ModelErrorKind::InvalidRequest;
+        let body = |text: &str| {
+            refusal(InvalidRequest, "Anthropic request failed")
+                .with_vendor_code("invalid_request_error")
+                .with_sanitized_body(oven_sdk::SanitizedBody::new(text))
+        };
+        let learned = |error| super::image_limit_from_error(&error, (5, 1_000));
+        assert_eq!(
+            learned(body(
+                r#"{"error": {"message": "Too many images in the request; max is 1", "type": "invalid_request_error"}}"#
+            )),
+            Some(ImageLimits {
+                max_count: Some(1),
+                max_bytes: None
+            })
+        );
+        // One image too large, though "invalid_request_error" holds "request".
+        assert_eq!(
+            learned(body(
+                r#"{"error": {"message": "messages.0.content.1.image.source.base64: image exceeds 5 MB maximum", "type": "invalid_request_error"}}"#
+            )),
+            None
+        );
+    }
+
+    #[test]
+    fn a_refusal_not_about_the_requests_images_teaches_nothing() {
+        use oven_sdk::ModelErrorKind::{InvalidRequest, RateLimited};
+        let learned = |error: oven_sdk::ModelError, sent: (u32, u64)| {
+            super::image_limit_from_error(&error, sent)
+        };
+        // One image too large is not mended by removing older ones.
+        assert_eq!(
+            learned(
+                refusal(InvalidRequest, "Anthropic base64 image exceeds 10 MiB"),
+                (3, 10)
+            ),
+            None
+        );
+        assert_eq!(
+            learned(
+                refusal(InvalidRequest, "Bedrock inline image exceeds 3.75 MiB"),
+                (3, 10)
+            ),
+            None
+        );
+        // A request without images, or a refusal of another kind.
+        assert_eq!(
+            learned(
+                refusal(InvalidRequest, "Bedrock request exceeds 20 images"),
+                (0, 0)
+            ),
+            None
+        );
+        assert_eq!(
+            learned(refusal(RateLimited, "too many images"), (30, 10)),
+            None
+        );
+        assert_eq!(
+            learned(refusal(InvalidRequest, "tools.0.name: invalid"), (30, 10)),
+            None
+        );
     }
 }
