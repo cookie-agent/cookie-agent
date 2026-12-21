@@ -160,8 +160,10 @@ plugins, MCP servers, and the runtimes it started, flushes its sessions and
 stores, and closes client connections saying it is restarting. Then it
 starts its own executable again with the same arguments, environment, and
 directory, so the restart runs the binary now on disk. It reads
-`config.toml` anew and keeps its token and port. Dial-in runtimes reconnect
-on their own; no session is lost.
+`config.toml` anew. Unless you changed the settings, it keeps its token
+and port, including the port chosen for `--port 0`, `--listen` with port
+zero, or `[server] port = 0`. Dial-in runtimes reconnect on their own;
+no session is lost.
 
 - **Linux and macOS:** the daemon replaces itself in place (`exec`), keeping
   its process ID, so systemd and launchd see the same process and the

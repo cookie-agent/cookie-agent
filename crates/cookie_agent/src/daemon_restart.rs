@@ -143,6 +143,8 @@ pub(crate) struct Relaunch {
     arguments: Vec<OsString>,
     environment: Vec<(OsString, OsString)>,
     directory: PathBuf,
+    /// The actual port to reuse when the requested port stays zero.
+    pub(crate) ephemeral_port: Option<u16>,
 }
 
 impl Relaunch {
@@ -159,6 +161,9 @@ impl Relaunch {
                 .filter(|(name, _)| name != RESTARTED_ENV)
                 .collect(),
             directory,
+            ephemeral_port: std::env::var(RESTARTED_ENV)
+                .ok()
+                .and_then(|value| value.strip_prefix("port:")?.parse().ok()),
         })
     }
 
@@ -168,7 +173,11 @@ impl Relaunch {
             .args(self.arguments.iter().skip(1))
             .env_clear()
             .envs(self.environment.iter().map(|(name, value)| (name, value)))
-            .env(RESTARTED_ENV, "1")
+            .env(
+                RESTARTED_ENV,
+                self.ephemeral_port
+                    .map_or_else(|| "1".to_owned(), |port| format!("port:{port}")),
+            )
             .current_dir(&self.directory);
         command
     }

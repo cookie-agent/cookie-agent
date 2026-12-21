@@ -153,10 +153,10 @@ pub(super) async fn run_daemon(
     workspace: &Path,
     configuration: cookie_agent_config::LoadedConfiguration,
     options: DaemonListen,
-    launch: &Launch,
+    launch: &mut Launch,
 ) -> anyhow::Result<DaemonExit> {
     let DaemonListen {
-        address,
+        mut address,
         tls,
         tokens:
             DaemonTokens {
@@ -165,6 +165,10 @@ pub(super) async fn run_daemon(
                 ..
             },
     } = options;
+    let ephemeral = address.port() == 0;
+    if ephemeral && let Some(port) = launch.relaunch.as_ref().and_then(|r| r.ephemeral_port) {
+        address.set_port(port);
+    }
     let scheme = if tls.is_some() { "wss" } else { "ws" };
     // A restarted daemon waits for the process it replaces to let go of the
     // port.
@@ -214,6 +218,9 @@ pub(super) async fn run_daemon(
         bind_ms = bound.duration_since(bind_started).as_millis());
     let running =
         running.map_err(|error| anyhow::Error::new(error).context("start WebSocket daemon"))?;
+    if let Some(relaunch) = &mut launch.relaunch {
+        relaunch.ephemeral_port = ephemeral.then(|| running.address().port());
+    }
     let url = format!("{scheme}://{}/ws", running.address());
     // Launchers wait for this line: the daemon takes connections from here
     // on, and tells them it is starting until it is ready.

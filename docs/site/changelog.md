@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: [`cookie daemon restart`](daemon/persistent.md#restarting-the-daemon) keeps the port chosen for port zero, so clients can reconnect.
 - Fixed: [`cookie run`](clients/cli.md#selection-and-limits) respects the configured default agent and its permissions. If that agent cannot run, the command asks for another agent instead of silently starting a different one.
 - Fixed: a daemon killed while saving an agent in a preset folder no longer leaves a temporary file there that keeps the configuration from loading ([agents](extend/agents.md)).
 - Fixed: deleting an agent whose file is a symbolic link (one kept in a dotfiles folder, say) now removes the link and leaves the file it points to, instead of deleting that file and leaving a dangling link that kept the configuration from loading ([agents](extend/agents.md)).
