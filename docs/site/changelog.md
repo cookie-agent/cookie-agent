@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: after a failed write, retrying no longer loses the next record from [session history](engine/sessions.md#restart_recovery).
 - Fixed: a failed `memory_read` no longer lets the agent overwrite a [memory](concepts/memory.md) it has not seen.
 - A fresh `cookie run` now explains how to [set up an agent](quickstart.md) with `/onboard`.
 - Fixed: [`cookie daemon restart`](daemon/persistent.md#restarting-the-daemon) keeps the port chosen for port zero, so clients can reconnect.

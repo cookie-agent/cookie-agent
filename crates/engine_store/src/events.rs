@@ -140,6 +140,8 @@ pub struct EventLog {
     #[cfg(any(test, feature = "test-support"))]
     append_authorization_hook: Mutex<Option<AppendAuthorizationHook>>,
     writer: Mutex<Option<EventLogWriter>>,
+    /// A failed append could not be rolled back. Survives suspending the writer.
+    needs_recovery: AtomicBool,
     /// Loaded on the first mutation of an owned log, after any pending update
     /// was recovered on open. Standalone logs may have no ownership journal.
     artifact_owners: Mutex<Option<Option<artifact_owners::Journal>>>,
@@ -198,6 +200,8 @@ impl std::ops::DerefMut for ArtifactJournalGuard<'_> {
 struct EventLogWriter {
     path: PathBuf,
     file: fs::File,
+    /// The exclusive writer closes before any cut or handoff.
+    complete_len: u64,
     durability: Arc<durability::Durability>,
 }
 
@@ -1648,10 +1652,12 @@ impl EventLogWriter {
             source,
         };
         let file = options.open(path).map_err(io_error)?;
+        let complete_len = file.metadata().map_err(io_error)?.len();
         durability.attach(&file, created).map_err(io_error)?;
         Ok(Self {
             path: path.to_owned(),
             file,
+            complete_len,
             durability: Arc::clone(durability),
         })
     }
@@ -1663,6 +1669,7 @@ impl EventLogWriter {
         self.file
             .write_all(record)
             .map_err(|source| self.io_error(source))?;
+        self.complete_len += record.len() as u64;
         let (written, new_file) = self.durability.written();
         Ok((commit || new_file).then_some(written))
     }
@@ -1873,6 +1880,7 @@ impl EventLog {
             #[cfg(any(test, feature = "test-support"))]
             append_authorization_hook: Mutex::new(None),
             writer: Mutex::new(None),
+            needs_recovery: AtomicBool::new(false),
             artifact_owners: Mutex::new(None),
             durability,
             cuts: Arc::default(),
@@ -2030,6 +2038,7 @@ impl EventLog {
             #[cfg(any(test, feature = "test-support"))]
             append_authorization_hook: Mutex::new(None),
             writer: Mutex::new(None),
+            needs_recovery: AtomicBool::new(false),
             artifact_owners: Mutex::new(None),
             durability,
             cuts: Arc::default(),
@@ -2125,6 +2134,7 @@ impl EventLog {
             #[cfg(any(test, feature = "test-support"))]
             append_authorization_hook: Mutex::new(None),
             writer: Mutex::new(None),
+            needs_recovery: AtomicBool::new(false),
             artifact_owners: Mutex::new(None),
             durability,
             cuts: Arc::default(),
@@ -2271,6 +2281,7 @@ impl EventLog {
             #[cfg(any(test, feature = "test-support"))]
             append_authorization_hook: Mutex::new(None),
             writer: Mutex::new(None),
+            needs_recovery: AtomicBool::new(false),
             artifact_owners: Mutex::new(None),
             durability,
             cuts: Arc::default(),
@@ -2322,6 +2333,7 @@ impl EventLog {
             #[cfg(any(test, feature = "test-support"))]
             append_authorization_hook: Mutex::new(None),
             writer: Mutex::new(None),
+            needs_recovery: AtomicBool::new(false),
             artifact_owners: Mutex::new(None),
             durability: Arc::new(durability::Durability::new(&self.path)),
             cuts: Arc::default(),
@@ -2414,11 +2426,11 @@ impl EventLog {
         if self.read_only {
             return Err(EventLogError::ReadOnly(self.path.clone()));
         }
-        self.ensure_appendable()?;
         let _append = self
             .append
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        self.ensure_appendable()?;
         if capability.is_some_and(|capability| {
             !self
                 .write_capability
@@ -2560,7 +2572,6 @@ impl EventLog {
                 if uncertain {
                     return Err(error);
                 }
-                // Part of the record may have reached the file.
                 events.lines = None;
                 events.lean_writer.clear();
                 drop(events);
@@ -2994,8 +3005,14 @@ impl EventLog {
         self.render_only.is_some()
     }
 
-    /// Refuses to change a render-only log.
+    /// Refuses to change a render-only log or one awaiting tail repair.
     pub fn ensure_appendable(&self) -> Result<(), EventLogError> {
+        if self.needs_recovery.load(Ordering::Acquire) {
+            return Err(EventLogError::Io {
+                path: self.path.clone(),
+                source: io::Error::other("incomplete append: reopen the log to repair it"),
+            });
+        }
         match &self.render_only {
             Some(RenderOnly::UnknownStateEvent(event)) => Err(EventLogError::RequiresNewerEngine {
                 path: self.path.clone(),
@@ -4026,11 +4043,11 @@ impl EventLog {
         {
             return Err(EventLogError::ReadOnly(self.path.clone()));
         }
-        self.ensure_appendable()?;
         let _append = self
             .append
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        self.ensure_appendable()?;
         if through_seq == 0 {
             return Err(EventLogError::Corrupt {
                 path: self.path.clone(),
@@ -4386,10 +4403,19 @@ impl EventLog {
     /// be synced. The caller holds `append`.
     fn write_record(&self, record: &[u8], commit: bool) -> Result<Option<Commit>, EventLogError> {
         let mut writer = self.open_writer()?;
-        writer
-            .as_mut()
-            .expect("event log writer initialized")
-            .append(record, commit)
+        let writer = writer.as_mut().expect("event log writer initialized");
+        match writer.append(record, commit) {
+            Ok(commit) => Ok(commit),
+            Err(error) => {
+                // Never let a retry finish the torn line. An outstanding owner
+                // intent still needs its normal redo on the next owned open.
+                if let Err(repair) = cut_event_file(&self.path, writer.complete_len) {
+                    self.needs_recovery.store(true, Ordering::Release);
+                    return Err(repair);
+                }
+                Err(error)
+            }
+        }
     }
 
     fn open_writer(
