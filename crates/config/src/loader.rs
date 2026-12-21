@@ -95,6 +95,15 @@ pub struct LoadedMcpServer {
     pub config: crate::McpServerConfig,
 }
 
+/// One component of a published MCP tool name (`<server>_<tool>`).
+#[must_use]
+pub fn sanitize_mcp_name(name: &str) -> String {
+    name.replace(
+        |c: char| !c.is_ascii_alphanumeric() && !matches!(c, '_' | '-'),
+        "_",
+    )
+}
+
 impl LoadedConfiguration {
     #[must_use]
     pub fn agent_registry(&self) -> AgentRegistry {
@@ -571,8 +580,18 @@ pub fn load_from_tree(tree: &ConfigTree) -> Result<LoadedConfiguration, ConfigEr
         .collect();
     runtime.model_cache_ttls = model_cache_ttls(&runtime.providers)?;
     validate_runtime(&runtime)?;
+    let mut prefixes = BTreeMap::new();
     for (name, server) in &mcp_servers {
         server.config.validate_top_level(name)?;
+        if let Some(other) = prefixes.insert(sanitize_mcp_name(name), name) {
+            return Err(ConfigError::McpServer {
+                server: name.clone(),
+                reason: format!(
+                    "collides with `{other}` after name sanitization; rename one in `{}`",
+                    config_path.display()
+                ),
+            });
+        }
     }
     for (name, (plugin, path, text)) in &plugins {
         if let Some(field) = plugin.invalid_field(name) {

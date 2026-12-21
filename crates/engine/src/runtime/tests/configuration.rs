@@ -215,6 +215,38 @@ async fn mcp_servers_follow_the_reloaded_file_under_the_runtime_layer() {
     assert!(names(&fixture.engine).is_empty());
 }
 
+#[tokio::test]
+async fn mcp_prefixes_can_be_reused_by_a_rename_but_not_shared() {
+    let fixture = reloadable();
+    for name in ["git_hub", "git.hub"] {
+        fixture.write(
+            "config.toml",
+            &format!("[mcp.servers.\"{name}\"]\ncommand='noop'\nenabled=false\n"),
+        );
+        fixture.engine.reload_configuration().await.expect("rename");
+        assert_eq!(mcp_state(&fixture.engine, name), McpServerState::Disabled);
+    }
+    let file = fixture.root.join("config.toml");
+    let before = std::fs::read(&file).unwrap();
+    let change = crate::ConfigChange::Set {
+        key: vec!["mcp".into(), "servers".into(), "git_hub".into()],
+        value: serde_json::json!({"command":"noop", "enabled":false}),
+    };
+    let error = fixture
+        .engine
+        .apply_config_changes(
+            fixture.engine.configuration().revision.clone(),
+            vec![change],
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+    for part in ["git_hub", "git.hub", "config.toml"] {
+        assert!(error.contains(part), "{error}");
+    }
+    assert_eq!(std::fs::read(file).unwrap(), before);
+}
+
 fn path(path: &str) -> cookie_agent_config::ConfigPath {
     cookie_agent_config::ConfigPath::new(path).expect("valid path")
 }

@@ -528,28 +528,31 @@ impl Engine {
             .config_error
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
-        self.rebase_mcp_servers(&candidate).await;
-        Ok(())
+        self.rebase_mcp_servers(&candidate).await
     }
 
     /// Puts the new user layer under the MCP store's runtime overlay and
     /// brings the registry in line with what changed.
-    async fn rebase_mcp_servers(&self, config: &LoadedConfiguration) {
+    async fn rebase_mcp_servers(&self, config: &LoadedConfiguration) -> Result<(), EngineError> {
         let _mutation = self.inner.mcp_mutation.lock().await;
-        let changes = self
+        let mut changes = self
             .inner
             .config_store
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .rebase(config.user_mcp_servers.clone());
-        // A server that fails to start reports through the MCP failure
-        // notifications like any other.
+        // A rename may reuse the old server's sanitized tool prefix.
+        changes.sort_by_key(|(_, server)| server.is_some());
+        // The store has already rebased. Apply every change, keeping the first error.
+        let mut result = Ok(());
         for (name, server) in changes {
-            let _ = match server {
+            let change = match server {
                 Some(server) => self.inner.mcp.upsert_server(name, server).await,
                 None => self.inner.mcp.remove_server(&name).await,
             };
+            result = result.and(change);
         }
+        result.map_err(|error| EngineError::Mcp(error.to_string()))
     }
 }
 

@@ -36,7 +36,7 @@ pub use error::ConfigError;
 pub use loader::{
     ConfigLayerPaths, LoadedConfiguration, PendingAgent, load, load_from_tree, load_from_user_root,
 };
-pub use loader::{LoadedMcpServer, McpServerSource};
+pub use loader::{LoadedMcpServer, McpServerSource, sanitize_mcp_name};
 pub use prompt_template::{
     DEFAULT_PROMPT_PLACEHOLDER, FOCUS_PLACEHOLDER, InternalPromptValues, render_internal_prompt,
 };

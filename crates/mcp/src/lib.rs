@@ -33,7 +33,7 @@ use std::{
 
 use async_trait::async_trait;
 use base64::Engine as _;
-use cookie_agent_config::LoadedMcpServer;
+use cookie_agent_config::{LoadedMcpServer, sanitize_mcp_name as sanitize_name};
 use cookie_agent_protocol::{
     DisplayBlock, Open, PersistedToolResult as ToolResult, PreparedPresentation, SafeDisplayText,
     ToolAttachment, ToolCallId, ToolEmittedContent, ToolEmittedMessage, ToolEmittedMessageRole,
@@ -2568,19 +2568,6 @@ fn retain_base64_attachment(
         attachment,
         delivery,
     })
-}
-
-fn sanitize_name(value: &str) -> String {
-    value
-        .chars()
-        .map(|character| {
-            if character.is_ascii_alphanumeric() || matches!(character, '_' | '-') {
-                character
-            } else {
-                '_'
-            }
-        })
-        .collect()
 }
 
 fn safe_title(value: &str) -> SafeDisplayText {
