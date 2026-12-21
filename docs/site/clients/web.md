@@ -616,6 +616,8 @@ once and wait on the draft as chips; the × on a chip removes it, or cancels
 its upload. Send waits until every upload has finished. A new session's
 files upload once the first message has created the session. An upload a
 dropped connection interrupts goes up again once the page reconnects.
+If the page finishes reading a file while you’re in another session, it
+skips that file and tells you.
 
 - Every file is offered once a model is selected; the camera only for a
   model that takes images. Only a file over the daemon's 25 MB upload limit

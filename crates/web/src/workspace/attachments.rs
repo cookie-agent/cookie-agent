@@ -177,29 +177,46 @@ impl Workspace {
         })
     }
 
+    // Keep the draft waiting for a local read or image decode, just as
+    // for an upload: a quick send cannot leave the file out.
+    fn start_read(self, name: &str) -> ReadingFile {
+        self.next_upload.update_value(|next| *next += 1);
+        let file = ReadingFile {
+            id: self.next_upload.get_value(),
+            slot: (!self.new_session.get_untracked())
+                .then(|| self.selected.get_untracked())
+                .flatten(),
+            name: name.to_owned(),
+        };
+        self.reading.update(|reading| reading.push(file.clone()));
+        file
+    }
+
+    fn finish_read(self, file: &ReadingFile) -> bool {
+        self.reading
+            .update(|reading| reading.retain(|item| item.id != file.id));
+        let slot = file.slot.map_or(
+            super::ComposerSlot::NewSession,
+            super::ComposerSlot::Session,
+        );
+        if self.composer_slot() != Some(slot) {
+            self.status
+                .set(format!("Session changed; {} was not attached.", file.name));
+            return false;
+        }
+        true
+    }
+
     /// Reads and attaches each of `files`.
     pub fn attach_files(self, files: Vec<web_sys::File>) {
         for file in files {
             let name = upload_name(&file.name());
-            // Its chip shows while the page reads it, and the draft waits
-            // for it as for an upload (UX review R8): a quick send cannot
-            // leave it out.
-            self.next_upload.update_value(|next| *next += 1);
-            let id = self.next_upload.get_value();
-            let slot = (!self.new_session.get_untracked())
-                .then(|| self.selected.get_untracked())
-                .flatten();
-            self.reading.update(|reading| {
-                reading.push(ReadingFile {
-                    id,
-                    slot,
-                    name: name.clone(),
-                });
-            });
+            let reading = self.start_read(&name);
             spawn_local(async move {
                 let read = crate::files::read_file(&file).await;
-                self.reading
-                    .update(|reading| reading.retain(|file| file.id != id));
+                if !self.finish_read(&reading) {
+                    return;
+                }
                 match read {
                     Ok(bytes) => self.attach_bytes(name, bytes),
                     Err(error) => self.status.set(format!("could not read {name}: {error}")),
@@ -354,8 +371,13 @@ impl Workspace {
         };
         let name = renamed(&offer.name, extension);
         self.status.set(format!("downscaling {}…", offer.name));
+        let reading = self.start_read(&offer.name);
         spawn_local(async move {
-            let image = match crate::files::decode_image(&bytes, media_type).await {
+            let decoded = crate::files::decode_image(&bytes, media_type).await;
+            if !self.finish_read(&reading) {
+                return;
+            }
+            let image = match decoded {
                 Ok(image) => image,
                 Err(error) => {
                     self.status.set(format!(
