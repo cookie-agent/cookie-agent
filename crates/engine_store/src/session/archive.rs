@@ -1324,29 +1324,39 @@ impl SessionStore {
     }
 
     /// Removes an archived root's archive and index, for `session.delete`.
-    /// Returns whether there was one.
-    pub fn delete_archived_root(&self, root: SessionId) -> Result<bool, SessionError> {
+    /// Returns the members of the same archive whose sequence was checked.
+    pub fn delete_archived_root(
+        &self,
+        root: SessionId,
+        expected_last_seq: u64,
+    ) -> Result<Vec<SessionId>, SessionError> {
         let mutation = self.lock_mutation();
         self.ensure_open()?;
         let archive = self.root_archive_path(root);
-        if !archive.is_file() {
-            return Ok(false);
-        }
-        let index = self.root_archive_index_path(root);
-        if let Some(read) = read_index(&index) {
-            self.note_root_archive(&read, false);
+        let dir = archive.parent().expect("root archive has a month");
+        let index = self.root_archive(root).ok_or(SessionError::Missing(root))?;
+        let head = index.member(root).ok_or(SessionError::Missing(root))?;
+        let current_last_seq = head.summary.meta.last_event_seq;
+        if current_last_seq != expected_last_seq {
+            return Err(SessionError::StaleDelete {
+                session_id: root,
+                current_last_seq,
+            });
         }
         fs::remove_file(&archive).map_err(io_at(&archive))?;
-        remove_path(&index);
-        if let Some(dir) = archive.parent() {
-            let _ = fsync_directory(dir);
-        }
+        self.note_root_archive(&index, false);
+        remove_path(&self.root_archive_index_path(root));
+        let _ = fsync_directory(dir);
         self.journal_deleted(root);
         drop(mutation);
         self.notify_index_change(
             cookie_agent_protocol::SessionsChangedNotification::Removed { session_id: root },
         );
-        Ok(true)
+        Ok(index
+            .members
+            .iter()
+            .map(ArchivedMember::session_id)
+            .collect())
     }
 }
 

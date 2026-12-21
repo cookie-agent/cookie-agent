@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use cookie_agent_protocol::SessionId;
 
 use crate::runtime::{Engine, EngineError};
-use crate::session::{ArchivedMember, SessionError};
+use crate::session::SessionError;
 
 /// The sessions a tree deletion deleted, and the ACP sessions each owned.
 type DeletedTree = (
@@ -37,16 +37,13 @@ impl Engine {
                 root_session_id: root,
             });
         }
-        let deleted = if let Some(index) = self.inner.store.root_archive(root) {
+        let deleted = if self.inner.store.is_archived_root(root) {
             // An archived tree goes as its archive: nothing of it is in
             // memory, and its ACP sessions closed when it was archived.
-            let deleted = index
-                .members
-                .iter()
-                .map(ArchivedMember::session_id)
-                .collect::<Vec<_>>();
             let store = self.inner.store.clone();
-            crate::blocking::off_worker(move || store.delete_archived_root(root))?;
+            let deleted = crate::blocking::off_worker(move || {
+                store.delete_archived_root(root, expected_last_seq)
+            })?;
             (deleted, Vec::new())
         } else if self.inner.store.holds_tree(root) {
             // On the root's actor, after every request already queued for

@@ -425,6 +425,13 @@ impl From<ModelError> for EngineError {
 impl From<SessionError> for EngineError {
     fn from(error: SessionError) -> Self {
         match error {
+            SessionError::StaleDelete {
+                session_id,
+                current_last_seq,
+            } => Self::StaleDelete {
+                session_id,
+                current_last_seq,
+            },
             // A lazy tree load the engine rejected carries its own failure; keep
             // the original type so callers see what actually went wrong.
             SessionError::TreeRejected(inner) => match inner.downcast::<Self>() {

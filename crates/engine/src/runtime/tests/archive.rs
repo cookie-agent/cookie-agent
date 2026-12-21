@@ -359,9 +359,13 @@ async fn an_archived_root_deletes_as_its_archive() {
     wait_for_session_not_running(&fixture.engine, root).await;
     let child = fixture.engine.children(root).expect("children")[0].session_id;
     fixture.engine.archive_session(root).await.expect("archive");
+    let (meta, _) = fixture
+        .engine
+        .archived_session(root)
+        .expect("archived root");
     let deleted = fixture
         .engine
-        .delete_session(root, 0)
+        .delete_session(root, meta.last_event_seq)
         .await
         .expect("delete");
     assert_eq!(deleted, vec![root, child]);

@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: deleting an [archived session](reference/protocol.md#delete) now checks that the session still matches the history you confirmed.
 - Fixed: taking a [queued message](concepts/clients.md) back while the next run is starting now stops it from running.
 - Fixed: files and folders the [`write`](reference/tools.md#write) tool creates now get the usual permissions under your umask instead of being readable by you alone, and a file it replaces keeps its permissions whatever the umask.
 - Fixed: a [silent reply](specs/silent-replies.md) on a background subagent’s first turn no longer wakes its parent.

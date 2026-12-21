@@ -200,6 +200,11 @@ pub enum SessionError {
     Archived(SessionId),
     #[error("session {0} is owned by another cookie process")]
     SessionLocked(SessionId),
+    #[error("session {session_id} changed since it was shown (now at seq {current_last_seq})")]
+    StaleDelete {
+        session_id: SessionId,
+        current_last_seq: u64,
+    },
     #[error("session store is closed")]
     StoreClosed,
     #[error("sequence {through_seq} is not a valid event in session {session_id}")]
