@@ -1248,12 +1248,9 @@ impl Drop for Writer {
         // An unpacking thread still writing into the folder ends at the
         // closed stream; whatever it wrote after this is left for the next
         // start's sweep.
-        let _ = if self.partial.is_dir() {
-            fs::remove_dir_all(&self.partial)
-        } else {
-            fs::remove_file(&self.partial)
-        };
-        if let Some(entry) = self.journal_entry.take() {
+        if remove_partial(&self.partial).is_ok()
+            && let Some(entry) = self.journal_entry.take()
+        {
             let _ = fs::remove_file(entry);
         }
     }
@@ -1489,9 +1486,31 @@ fn remove_tree(folder: &Path, stayed: &mut Option<FsError>) {
     }
 }
 
+// Loosen only staging folders, returning the mode to restore if moved.
+fn writable_stage(folder: &Path) -> io::Result<Option<u32>> {
+    let mode = mode_of(&fs::symlink_metadata(folder)?);
+    if mode & 0o700 != 0o700 {
+        set_folder_mode(folder, mode | 0o700)?;
+        return Ok(Some(mode));
+    }
+    Ok(None)
+}
+
+fn remove_partial(path: &Path) -> io::Result<()> {
+    if !path.symlink_metadata()?.is_dir() {
+        return fs::remove_file(path);
+    }
+    writable_stage(path)?;
+    for entry in fs::read_dir(path)? {
+        remove_partial(&entry?.path())?;
+    }
+    fs::remove_dir(path)
+}
+
 /// Moves everything in `from` into the folder `into`, replacing files and
 /// links of the same name and merging folders.
 fn merge(from: &Path, into: &Path) -> io::Result<()> {
+    writable_stage(from)?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         let source = entry.path();
@@ -1499,15 +1518,25 @@ fn merge(from: &Path, into: &Path) -> io::Result<()> {
         let source_is_folder = entry.file_type()?.is_dir();
         match fs::symlink_metadata(&target) {
             Ok(existing) if existing.is_dir() && source_is_folder => merge(&source, &target)?,
-            Ok(existing) => {
-                if existing.is_dir() {
-                    fs::remove_dir_all(&target)?;
-                } else if source_is_folder {
-                    fs::remove_file(&target)?;
-                }
-                fs::rename(&source, &target)?;
+            Ok(existing) if existing.is_dir() != source_is_folder => {
+                return Err(io::Error::other(format!(
+                    "{}: cannot replace a folder with a file or vice versa",
+                    target.display()
+                )));
             }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => fs::rename(&source, &target)?,
+            Ok(_) => fs::rename(&source, &target)?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                // Moving a folder changes its `..`, which can require write access.
+                let restore = if source_is_folder {
+                    writable_stage(&source)?
+                } else {
+                    None
+                };
+                fs::rename(&source, &target)?;
+                if let Some(mode) = restore {
+                    set_folder_mode(&target, mode)?;
+                }
+            }
             Err(error) => return Err(error),
         }
     }
@@ -1703,16 +1732,16 @@ pub(crate) fn sweep_stale_partials(journal: &Path) {
         if !stale {
             continue;
         }
-        if let Ok(partial) = fs::read_to_string(&record) {
-            let partial = PathBuf::from(partial);
-            // Only ever a partial copy's name.
-            if is_partial(partial.file_name()) {
-                let _ = if partial.is_dir() {
-                    fs::remove_dir_all(&partial)
-                } else {
-                    fs::remove_file(&partial)
-                };
-            }
+        let Ok(partial) = fs::read_to_string(&record) else {
+            continue;
+        };
+        let partial = PathBuf::from(partial);
+        // Only ever a partial copy's name.
+        if is_partial(partial.file_name())
+            && let Err(error) = remove_partial(&partial)
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            continue;
         }
         let _ = fs::remove_file(record);
     }

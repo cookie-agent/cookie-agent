@@ -271,12 +271,31 @@ async fn a_folder_moves_with_its_links_and_modes_and_without_devices() {
             .await
             .is_err()
     );
+    fs::create_dir(source.join("src/new")).unwrap();
+    fs::set_permissions(source.join("src/new"), fs::Permissions::from_mode(0o555)).unwrap();
+    fs::set_permissions(source.join("src"), fs::Permissions::from_mode(0o555)).unwrap();
     let written = copy(&from, &workspace, "project", "elsewhere/project", true)
         .await
         .expect("merge");
     assert_eq!(written.skipped, 2, "the FIFO, and the outside link");
     assert_eq!(fs::read(copied.join("README.md")).unwrap(), b"changed");
     assert_eq!(fs::read(copied.join("mine.txt")).unwrap(), b"kept");
+    assert_eq!(
+        super::mode_of(&fs::metadata(copied.join("src/new")).unwrap()),
+        0o555
+    );
+
+    fs::remove_file(copied.join("README.md")).unwrap();
+    fs::create_dir(copied.join("README.md")).unwrap();
+    fs::write(copied.join("README.md/notes"), b"kept").unwrap();
+    assert!(
+        copy(&from, &workspace, "project", "elsewhere/project", true)
+            .await
+            .is_err()
+    );
+    assert_eq!(fs::read(copied.join("README.md/notes")).unwrap(), b"kept");
+    assert!(partials(&workspace.join("elsewhere")).is_empty());
+    fs::set_permissions(source.join("src"), fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 #[tokio::test]
