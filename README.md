@@ -31,13 +31,14 @@ See the [installation guide](https://cookie-agent.github.io/doc/latest/install/)
 for direct binary downloads, nightly builds, configuration, and the first run.
 Running `cookie` opens the TUI on the daemon already running on this
 machine, or starts one inside its own process when none is. In the TUI, type
-`/connect` to store a provider connection, then start a session.
+`/onboard` to open **Set up**. Sign in to a provider and pick a default
+model, or add an ACP agent. Choose **Finish** to save and start a session.
 
 ```sh
 cookie
 ```
 
-For headless use:
+For headless use after setup (`cookie run` does not download agents):
 
 ```sh
 cookie run "Review this workspace"

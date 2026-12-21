@@ -704,7 +704,10 @@ fn resolve_selection(
         None if configured => anyhow!(
             "default agent `{default}` cannot run here; choose an agent with --agent or change `[agents] default` in config.toml"
         ),
-        None => anyhow!("selected agent is not available for this session"),
+        None => anyhow!(
+            "no agent can start this session; open `cookie` and use `/onboard` to set up an agent, \
+             or add a root agent under ~/.cookie-agent/agents/"
+        ),
     })?;
 
     // An ACP agent runs on its synthetic model, which no catalog lists: the

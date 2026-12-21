@@ -78,8 +78,11 @@ so update it on each. See [`cookie update`](clients/cli.md#cookie-update).
 
 ## Connect a model
 
-Run `cookie` in a project and connect a provider with `/connect`; the
-[quickstart](quickstart.md) walks through it and a first session.
+Run `cookie` in a project and choose **Set up** (or type `/onboard`).
+Sign in to a provider and pick a default model, or add an ACP agent, then
+choose **Finish**. The [quickstart](quickstart.md) walks through setup and
+a first session. Do this before using `cookie run`: it does not download
+[official agents](extend/agents.md#official-agents).
 
 Keep credentials out of Git: provider keys live in `~/.cookie-agent`, and a
 `config.toml` you share can name them with `${env:NAME}` (see

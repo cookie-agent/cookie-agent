@@ -109,7 +109,9 @@ cookie run [OPTIONS] <PROMPT | -p PROMPT | -f PATH>
 ```
 
 Runs one prompt through an engine in this process, without the TUI, and
-never looks for a running daemon. [Headless runs](#headless-runs) below
+never looks for a running daemon or downloads agents. First [set up
+Cookie](../quickstart.md) or configure a model and [write your own
+agent](../extend/agents.md). [Headless runs](#headless-runs) below
 describes each option.
 
 | Option | Default | Meaning |
