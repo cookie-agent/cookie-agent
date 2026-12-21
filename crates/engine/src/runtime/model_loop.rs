@@ -2234,6 +2234,8 @@ impl Engine {
             let binding = &chain[entry];
             let model = policy::resolve_model(binding, &policy.runtime)?;
             let mut attempts = 0_u32;
+            let mut standard_retries = 0_u32;
+            let mut overload_retries = 0_u32;
             let mut context_recovery_attempted = false;
             // The one retry a thinking-binding mismatch gets, which the model
             // retry budget does not count.
@@ -3367,9 +3369,10 @@ impl Engine {
                         if is_overload_retry(&error)
                             && retry_budget_allows(
                                 policy.model_retry.overload_retries,
-                                attempts - 1 - replay_cut_retries - image_retries,
+                                overload_retries,
                             ) =>
                     {
+                        overload_retries += 1;
                         self.append(
                             session,
                             Some(run),
@@ -3397,9 +3400,10 @@ impl Engine {
                             && classify_model_error(&error) == ErrorPolicy::RetryEntry
                             && retry_budget_allows(
                                 policy.model_retry.standard_retries,
-                                attempts - 1 - replay_cut_retries - image_retries,
+                                standard_retries,
                             ) =>
                     {
+                        standard_retries += 1;
                         self.append(
                             session,
                             Some(run),

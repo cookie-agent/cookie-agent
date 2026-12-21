@@ -190,7 +190,8 @@ impl Engine {
             // internal agent slower than its document allows per model.
             let deadline =
                 tokio::time::Instant::now() + std::time::Duration::from_millis(timeout_ms);
-            let mut retries = 0_u32;
+            let mut standard_retries = 0_u32;
+            let mut overload_retries = 0_u32;
             let result = loop {
                 let request = internal_model_request(
                     input.history.clone(),
@@ -246,9 +247,14 @@ impl Engine {
                 // A transient failure is retried on the same model, as a
                 // model turn is (`[model_retry]`), while the model's
                 // deadline leaves room for the wait.
+                let retries = if super::model_loop::is_overload_retry(error) {
+                    &mut overload_retries
+                } else {
+                    &mut standard_retries
+                };
                 let Some(delay) = internal_retry_delay(
                     error,
-                    retries,
+                    *retries,
                     deadline.saturating_duration_since(tokio::time::Instant::now()),
                     &self.inner.config.load().runtime.model_retry,
                     (internal_run_id.0.as_u128() as u64).wrapping_add(index as u64),
@@ -261,7 +267,7 @@ impl Engine {
                         break Err(ModelError::abort("internal agent was cancelled"));
                     }
                 }
-                retries += 1;
+                *retries += 1;
             };
             // A completed request counts even if the parent cancels or the
             // utility's caller rejects its output.
