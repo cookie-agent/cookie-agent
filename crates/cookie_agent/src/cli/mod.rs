@@ -255,7 +255,7 @@ enum Command {
         command: memory::MemoryCommand,
         /// The daemon's client URL; `[server] url` in this machine's
         /// `config.toml`, or the local daemon, when omitted.
-        #[arg(long, global = true)]
+        #[arg(long, global = true, id = "daemon_url", value_name = "URL")]
         url: Option<String>,
         /// The daemon's bearer token; `[server] token` in this machine's
         /// `config.toml` when omitted.
@@ -419,12 +419,13 @@ enum Command {
         command: mcp::McpCommand,
         /// The daemon's client URL; `[server] url` in this machine's
         /// `config.toml`, or the local daemon, when omitted.
-        #[arg(long)]
+        #[arg(long, global = true)]
         url: Option<String>,
         /// The daemon's bearer token; `[server] token` in this machine's
         /// `config.toml` when omitted.
         #[arg(
             long,
+            global = true,
             env = "COOKIE_DAEMON_TOKEN",
             hide_env_values = true,
             allow_hyphen_values = true

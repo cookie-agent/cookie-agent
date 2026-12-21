@@ -4,6 +4,29 @@
 use super::*;
 
 #[test]
+fn memory_and_mcp_take_the_daemon_url_before_or_after_the_subcommand() {
+    let daemon = "ws://localhost:7419/ws";
+    for (group, args) in [
+        ("memory", &["show", "user://preferences"][..]),
+        ("memory", &["edit", "user://preferences"]),
+        ("memory", &["rm", "user://preferences"]),
+        ("mcp", &["list"]),
+        ("mcp", &["auth", "remote"]),
+    ] {
+        for tail in [[&["--url", daemon], args], [args, &["--url", daemon]]] {
+            let cli =
+                Cli::try_parse_from(["cookie", group].into_iter().chain(tail.concat())).unwrap();
+            match cli.command.unwrap() {
+                Command::Memory { url, .. } | Command::Mcp { url, .. } => {
+                    assert_eq!(url.as_deref(), Some(daemon));
+                }
+                other => panic!("unexpected command: {other:?}"),
+            }
+        }
+    }
+}
+
+#[test]
 fn error_details_is_a_flag_of_every_command() {
     assert!(
         !Cli::try_parse_from(["cookie", "config", "status"])
