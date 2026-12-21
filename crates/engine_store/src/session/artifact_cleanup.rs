@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{Month, SessionError, SessionId, SessionStore, TreeOwnership};
+use super::{Month, MutationGuard, SessionError, SessionId, SessionStore, TreeOwnership};
 use crate::{
     events::{EventLogError, artifact_owners, blobs::BLOBS_DIR, fsync_directory},
     ownership::{HeldLock, SessionOwnership, owner_lock_path, try_acquire},
@@ -260,7 +260,24 @@ impl SessionStore {
         if !valid_digest(digest) {
             return Err(at(&dir)(invalid("invalid artifact digest")));
         }
-        self.with_artifact_owners(root, &dir, |reachable| Ok(reachable(digest)))
+        self.with_artifact_owners(
+            root,
+            &dir,
+            || Ok(self.lock_mutation()),
+            |reachable| Ok(reachable(digest)),
+        )
+    }
+
+    // A waiting writer would also stall every new session append. Cleanup
+    // can leave the queue intact and try again on the next pass instead.
+    #[track_caller]
+    fn try_cleanup_lock(&self, root: SessionId) -> Result<MutationGuard<'_>, SessionError> {
+        let guard = match self.mutation.try_write() {
+            Ok(guard) => guard,
+            Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return Err(SessionError::TreeBusy(root)),
+        };
+        Ok(self.register_exclusive(guard))
     }
 
     /// Visits at most `limit` queue entries in one tree and returns the count
@@ -278,7 +295,7 @@ impl SessionStore {
         if limit == 0 {
             return Ok(0);
         }
-        let _mutation = self.lock_mutation();
+        let _mutation = self.try_cleanup_lock(root)?;
         self.ensure_open()?;
         let dir = self.tree_root_dir(root);
         let queue = dir.join(CANDIDATES_DIR);
@@ -312,19 +329,23 @@ impl SessionStore {
         }
         drop(_lock);
         drop(_mutation);
-        self.with_artifact_owners(root, &dir, |reachable| {
-            reap_page(&dir, &queue, &page, reachable, is_held)
-        })
+        self.with_artifact_owners(
+            root,
+            &dir,
+            || self.try_cleanup_lock(root),
+            |reachable| reap_page(&dir, &queue, &page, reachable, is_held),
+        )
     }
 
     /// Parse cold or changed owner journals without excluding writes in
     /// unrelated trees. Optimistic accounting alone conveys no permission:
     /// certify the *same* inventory and stamps under both write barriers
     /// before using its counts. A raced or damaged snapshot is discarded.
-    fn with_artifact_owners<T>(
-        &self,
+    fn with_artifact_owners<'a, T>(
+        &'a self,
         root: SessionId,
         dir: &Path,
+        lock: impl FnOnce() -> Result<MutationGuard<'a>, SessionError>,
         consume: impl FnOnce(&dyn Fn(&str) -> bool) -> Result<T, SessionError>,
     ) -> Result<T, SessionError> {
         self.ensure_open()?;
@@ -338,7 +359,7 @@ impl SessionStore {
             .unwrap_or_else(|err| err.into_inner())
             .take_reachability(root);
         owners.refresh(dir)?;
-        let _mutation = self.lock_mutation();
+        let _mutation = lock()?;
         self.ensure_open()?;
         let _lock = self.lock_artifact_tree(root, dir)?;
         if self.has_buffered_owners(root) {

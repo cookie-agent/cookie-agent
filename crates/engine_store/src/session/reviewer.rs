@@ -370,28 +370,33 @@ impl SessionStore {
         parent: SessionId,
         payload: EventPayload,
     ) -> Result<Arc<StoredEvent>, SessionError> {
-        let _mutation = self.lock_session(parent);
+        let mutation = self.lock_session(parent);
         let capability = self.write_capability(parent, false)?;
         let open = self
             .reviewers
             .get(parent)
             .ok_or(SessionError::Missing(parent))?;
         let epoch = starts_epoch(&payload);
-        let event = open.log.append_owned(
+        let (event, commit) = open.log.write_owned(
             &capability,
             None,
             cookie_agent_protocol::EventOrigin::new(REVIEWER_ORIGIN)
                 .expect("static event origin is valid"),
             payload,
         )?;
-        open.observe(&event)?;
-        if epoch {
+        let observed = open.observe(&event);
+        if observed.is_ok() && epoch {
             // In tests, a reopening and a state file of this moment answer as
             // the log does; the file is written after, as it removes its own.
             #[cfg(any(test, feature = "test-support"))]
             open.assert_reads_as_reopened();
             open.write_state();
         }
+        drop(mutation);
+        if let Some(commit) = commit {
+            open.log.sync_through(commit)?;
+        }
+        observed?;
         Ok(event)
     }
 

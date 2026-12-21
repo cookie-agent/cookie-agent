@@ -2215,7 +2215,6 @@ impl SessionStore {
     /// inside a mutation).
     #[track_caller]
     fn lock_mutation(&self) -> MutationGuard<'_> {
-        let location = std::panic::Location::caller();
         let store = self.store_key();
         let held = MUTATION_DEPTH.with(|depths| {
             depths
@@ -2240,6 +2239,16 @@ impl SessionStore {
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
             },
         );
+        self.register_exclusive(guard)
+    }
+
+    #[track_caller]
+    fn register_exclusive<'a>(
+        &'a self,
+        guard: std::sync::RwLockWriteGuard<'a, ()>,
+    ) -> MutationGuard<'a> {
+        let location = std::panic::Location::caller();
+        let store = self.store_key();
         MUTATION_DEPTH.with(|depths| depths.borrow_mut().insert(store, HeldMutation::Exclusive));
         MutationGuard {
             store: self,
