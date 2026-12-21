@@ -291,6 +291,8 @@ impl Relay {
 pub(crate) struct Forwards {
     path: PathBuf,
     memory: MemoryRoot,
+    /// Serializes writers through publication, even before the memory folder exists.
+    mutation: Mutex<()>,
     records: Mutex<Vec<ForwardRecord>>,
     live: Mutex<HashMap<String, Live>>,
     relay: Mutex<Relay>,
@@ -306,6 +308,7 @@ impl Forwards {
         Ok(Arc::new(Self {
             path,
             memory: MemoryRoot::new(data_root),
+            mutation: Mutex::default(),
             records: Mutex::new(records),
             live: Mutex::default(),
             relay: Mutex::default(),
@@ -340,7 +343,7 @@ impl Forwards {
         &self,
         change: impl FnOnce(&mut Vec<ForwardRecord>) -> Result<T, String>,
     ) -> Result<T, String> {
-        let mut records = lock(&self.records);
+        let mutation = lock(&self.mutation);
         let memory_lock = self.memory.lock().map_err(|error| error.to_string())?;
         let mut next = read_records(&self.path).map_err(|error| error.to_string())?;
         let value = change(&mut next)?;
@@ -354,8 +357,8 @@ impl Forwards {
         )
         .map_err(|error| format!("{}: {error}", self.path.display()))?;
         drop(memory_lock);
-        *records = next;
-        drop(records);
+        *lock(&self.records) = next;
+        drop(mutation);
         self.changed();
         self.kick();
         Ok(value)
