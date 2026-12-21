@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: two cookie processes on one data folder no longer undo each other's changes to [forwards](sessions/forwards.md).
 - Fixed: a revoked [share link](sessions/sharing.md) stays revoked when another cookie process uses the same data folder, and a change to a link that cannot be saved (a full disk, say) no longer takes effect.
 - Fixed: artifact cleanup keeps files used by [archived subagents](engine/sessions.md#archiving), even when another process archived them or an archive index is unreadable.
 - Fixed: after a failed write, retrying no longer loses the next record from [session history](engine/sessions.md#restart_recovery).

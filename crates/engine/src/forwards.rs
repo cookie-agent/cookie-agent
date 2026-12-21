@@ -27,7 +27,7 @@ use cookie_agent_protocol::{
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
-use crate::runtimes::RuntimeClient;
+use crate::{memory::MemoryRoot, runtimes::RuntimeClient};
 
 const FORWARDS_FILE: &str = "forwards.json";
 const FORWARDS_VERSION: u32 = 1;
@@ -290,6 +290,7 @@ impl Relay {
 /// The daemon's forwards: their store, live state, and relay.
 pub(crate) struct Forwards {
     path: PathBuf,
+    memory: MemoryRoot,
     records: Mutex<Vec<ForwardRecord>>,
     live: Mutex<HashMap<String, Live>>,
     relay: Mutex<Relay>,
@@ -301,31 +302,10 @@ impl Forwards {
     /// The forwards of `data_root`; none when it has no file yet.
     pub(crate) fn open(data_root: &Path) -> std::io::Result<Arc<Self>> {
         let path = data_root.join(FORWARDS_FILE);
-        let records = match std::fs::read(&path) {
-            Ok(bytes) => {
-                let file: ForwardsFile = serde_json::from_slice(&bytes).map_err(|error| {
-                    std::io::Error::new(
-                        std::io::ErrorKind::InvalidData,
-                        format!("{} does not read: {error}", path.display()),
-                    )
-                })?;
-                if file.version != FORWARDS_VERSION {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::InvalidData,
-                        format!(
-                            "{} has version {}, which this build does not read",
-                            path.display(),
-                            file.version
-                        ),
-                    ));
-                }
-                file.forwards
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-            Err(error) => return Err(error),
-        };
+        let records = read_records(&path)?;
         Ok(Arc::new(Self {
             path,
+            memory: MemoryRoot::new(data_root),
             records: Mutex::new(records),
             live: Mutex::default(),
             relay: Mutex::default(),
@@ -353,13 +333,16 @@ impl Forwards {
     }
 
     /// Changes the stored forwards with `change` and writes them; the
-    /// supervisor applies what changed.
+    /// supervisor applies what changed. Another process on the data root may
+    /// have changed the file, so it is read again under the memory lock, as
+    /// `crons.json` is.
     pub(crate) fn mutate<T>(
         &self,
         change: impl FnOnce(&mut Vec<ForwardRecord>) -> Result<T, String>,
     ) -> Result<T, String> {
         let mut records = lock(&self.records);
-        let mut next = records.clone();
+        let memory_lock = self.memory.lock().map_err(|error| error.to_string())?;
+        let mut next = read_records(&self.path).map_err(|error| error.to_string())?;
         let value = change(&mut next)?;
         write_atomic(
             &self.path,
@@ -370,6 +353,7 @@ impl Forwards {
             .map_err(|error| error.to_string())?,
         )
         .map_err(|error| format!("{}: {error}", self.path.display()))?;
+        drop(memory_lock);
         *records = next;
         drop(records);
         self.changed();
@@ -505,6 +489,32 @@ fn forward_of(record: ForwardRecord, live: &HashMap<String, Live>) -> Forward {
         created: record.created,
         expires_at: record.expires_at,
     }
+}
+
+/// The forwards in the file `path`; none when there is no file yet.
+fn read_records(path: &Path) -> std::io::Result<Vec<ForwardRecord>> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let file: ForwardsFile = serde_json::from_slice(&bytes).map_err(|error| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("{} does not read: {error}", path.display()),
+        )
+    })?;
+    if file.version != FORWARDS_VERSION {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!(
+                "{} has version {}, which this build does not read",
+                path.display(),
+                file.version
+            ),
+        ));
+    }
+    Ok(file.forwards)
 }
 
 /// Writes `bytes` to `path` through a temporary file renamed over it.
