@@ -336,8 +336,25 @@ impl AcpHost {
         tokio::spawn(write_lines(stdin, input_rx, kill.clone()));
         let host = Arc::clone(self);
         tokio::spawn(async move {
-            host.relay_output(&key, stdout, &tail).await;
-            let (status, mut message) = wait_for(child, &kill).await;
+            // A helper may inherit stdout and keep the pipe open long after
+            // the leader dies. Drain final frames, but don't wait for EOF.
+            let drain = process_scope::STOP_GRACE;
+            let mut relay = std::pin::pin!(host.relay_output(&key, stdout, &tail));
+            let mut exit = std::pin::pin!(wait_for(child, &kill));
+            let ((status, mut message), result) = tokio::select! {
+                status = &mut exit => (status, tokio::time::timeout(drain, relay).await.unwrap_or(Ok(()))),
+                result = &mut relay => {
+                    // Stop on read or send failure, but keep a normal
+                    // exit's status when EOF races it.
+                    if result.is_err() {
+                        kill.cancel();
+                    }
+                    (exit.await, result)
+                }
+            };
+            if let Err(reason) = result {
+                message = Some(reason);
+            }
             // Whether it crashed or was stopped, what it left in its process
             // group goes too, and the scope record stays until it has, so a
             // restart meanwhile still finds it. Processes it detached with
@@ -374,7 +391,7 @@ impl AcpHost {
         key: &AgentRef,
         stdout: tokio::process::ChildStdout,
         tail: &DiagnosticTail,
-    ) {
+    ) -> Result<(), String> {
         let kill = lock(&self.processes)
             .get(key)
             .map(|process| process.kill.clone())
@@ -384,12 +401,11 @@ impl AcpHost {
         loop {
             line.clear();
             let read = tokio::select! {
-                () = kill.cancelled() => return,
+                () = kill.cancelled() => return Ok(()),
                 read = read_line(&mut lines, &mut line) => read,
             };
-            match read {
-                Ok(false) | Err(_) => return,
-                Ok(true) => {}
+            if !read.map_err(|error| format!("reading the agent's stdout: {error}"))? {
+                return Ok(());
             }
             let text = String::from_utf8_lossy(&line);
             let text = text.trim();
@@ -403,14 +419,10 @@ impl AcpHost {
                         process: key.process.clone(),
                         message,
                     };
-                    if self
-                        .peer
+                    self.peer
                         .notify(method::AGENT_MESSAGE, &params)
                         .await
-                        .is_err()
-                    {
-                        return;
-                    }
+                        .map_err(|error| format!("relaying the agent's output: {error}"))?;
                 }
                 // Only protocol messages belong on standard output; anything
                 // else is kept with the diagnostics.
@@ -700,12 +712,14 @@ async fn wait_for(
     kill: &CancellationToken,
 ) -> (Option<i32>, Option<String>) {
     let status = tokio::select! {
-        status = child.wait() => status,
+        // The group wrapper can also wait for descendants. Only wait for
+        // the leader: stop_process_group handles the rest after the drain.
+        status = child.inner_mut().wait() => status,
         () = kill.cancelled() => {
             #[cfg(unix)]
             let _ = child.signal(libc::SIGTERM);
             #[cfg(unix)]
-            let ended = tokio::time::timeout(process_scope::STOP_GRACE, child.wait())
+            let ended = tokio::time::timeout(process_scope::STOP_GRACE, child.inner_mut().wait())
                 .await
                 .ok();
             #[cfg(not(unix))]
@@ -714,7 +728,7 @@ async fn wait_for(
                 Some(status) => status,
                 None => {
                     let _ = child.start_kill();
-                    child.wait().await
+                    child.inner_mut().wait().await
                 }
             };
             return (

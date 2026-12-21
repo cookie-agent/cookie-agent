@@ -787,7 +787,14 @@ async fn an_ignored_cancel_stops_only_its_roots_process_and_the_next_turn_resume
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_process_exit_fails_the_run_with_its_stderr_and_the_next_turn_starts_again() {
-    let acp = acp_fixture(&[], &[]).await;
+    // The leader exits, but its sleeping child still holds stdout open.
+    let markers = private_tempdir();
+    let child = markers.path().join("child.pid");
+    let acp = acp_fixture(
+        &[("ACP_FIXTURE_CHILD_PID_FILE", &child.to_string_lossy())],
+        &[],
+    )
+    .await;
     let engine = acp.engine();
     let session = engine.create_session(selection()).unwrap().session_id;
     let outcome = turn(engine, session, "exit", "exit").await;
@@ -796,12 +803,15 @@ async fn a_process_exit_fails_the_run_with_its_stderr_and_the_next_turn_starts_a
             if error.as_str().contains("status 3") && error.as_str().contains("fixture crashed on purpose")),
         "{outcome:?}"
     );
+    #[cfg(unix)]
+    assert!(!running(&std::fs::read_to_string(child).unwrap()));
     let outcome = turn(engine, session, "again", "say back").await;
     assert_eq!(final_text(&outcome), "back");
     let starts = session_starts(engine, session);
     assert_eq!(starts.len(), 2);
     assert_eq!(starts[1].how, AcpSessionStart::Resumed);
     assert_eq!(starts[1].acp_session_id, starts[0].acp_session_id);
+    engine.shutdown().await;
 }
 
 /// Stops the agent's process, as a daemon or runtime restart would.

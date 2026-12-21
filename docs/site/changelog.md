@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: a crashed [ACP agent](extend/acp-agents.md) no longer leaves the run waiting on a child process that inherited its output, and oversized responses end the run with an error.
 - Fixed: when two [ACP agents](extend/acp-agents.md) choose the same subagent ID, their subagents and messages stay in the right session.
 - Fixed: each [ACP agent](extend/acp-agents.md) now gets its own tool bridge even on separate instances of the same runtime, and failed session opens release their bridges.
 - Fixed: the [transfer limit](engine/machines.md#transfer) and its error message now explain that a folder is counted as a tar archive, including headers and padding.
