@@ -79,18 +79,18 @@ impl Workspace {
         }
     }
 
-    /// On the page's first connection, puts back the messages a reload
-    /// kept; on every connection, sends again those whose answer a lost
-    /// connection took with it, or that waited for one.
-    pub(crate) fn resend_outbox(self, first: bool) {
-        if first {
-            let kept = crate::browser::load_tab(OUTBOX_KEY)
-                .and_then(|kept| serde_json::from_str::<Vec<Outgoing>>(&kept).ok())
-                .unwrap_or_default();
-            if !kept.is_empty() {
-                self.update_store(|store| store.outbox.restore(kept));
-            }
+    /// Restore once, before a cached session can send while still offline.
+    pub(super) fn restore_outbox(self) {
+        if let Some(kept) = crate::browser::load_tab(OUTBOX_KEY)
+            .and_then(|kept| serde_json::from_str::<Vec<Outgoing>>(&kept).ok())
+        {
+            self.update_store(|store| store.outbox.restore(kept));
         }
+    }
+
+    /// Sends again the messages whose answer a lost connection took with
+    /// it, or that waited for one.
+    pub(super) fn resend_outbox(self) {
         let keys = self.with_store_untracked(|store| store.outbox.to_resend());
         for key in keys {
             self.deliver(key);

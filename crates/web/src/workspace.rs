@@ -841,7 +841,7 @@ impl Workspace {
                     .unwrap_or_default()
             })
         });
-        Self {
+        let workspace = Self {
             client: StoredValue::new(None),
             store,
             revision,
@@ -1087,7 +1087,9 @@ impl Workspace {
             plugin_settings: RwSignal::new(None),
             restarting: RwSignal::new(None),
             onboarding: Onboarding::default(),
-        }
+        };
+        workspace.restore_outbox();
+        workspace
     }
 
     /// The connection, `None` while the page reconnects: what needs it
@@ -1202,7 +1204,7 @@ impl Workspace {
         self.subscriptions
             .update_value(|subscriptions| subscriptions.reset());
         self.finish_waiting_sign_in();
-        self.resend_outbox(!reconnected);
+        self.resend_outbox();
         let selected = self.selected.get_untracked();
         self.refresh_onboarding(!reconnected);
         // Below desktop widths the page opens on its sessions, over a new
