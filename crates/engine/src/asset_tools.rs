@@ -629,7 +629,7 @@ impl ToolProvider for AssetTools {
                     None => engine.default_asset_machine(session)?,
                 };
                 let endpoint = engine
-                    .transfer_endpoint(session, &machine)
+                    .transfer_endpoint(session, &machine, None)
                     .map_err(refused)?;
                 let prepared = endpoint
                     .connection

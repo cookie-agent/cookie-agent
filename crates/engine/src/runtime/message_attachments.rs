@@ -358,7 +358,7 @@ impl Engine {
                 .default_asset_machine(session)
                 .map_err(|error| error.to_string())?,
         };
-        let endpoint = self.transfer_endpoint(session, &machine)?;
+        let endpoint = self.transfer_endpoint(session, &machine, None)?;
         let prepared = endpoint
             .connection
             .fs_prepare(path, FsDirection::Read)

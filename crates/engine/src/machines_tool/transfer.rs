@@ -215,10 +215,11 @@ enum SourceEnd {
 }
 
 pub(super) async fn prepare(
-    engine: Engine,
+    provider: &super::MachinesTool,
     ctx: ToolPreparationContext,
     call: ToolCall,
 ) -> Result<PreparedTool, ToolError> {
+    let engine = provider.engine()?;
     let args: TransferArgs = parse_args(TRANSFER, call.arguments)?;
     let failed = ToolError::execution;
     let limit = engine.transfer_limit();
@@ -232,7 +233,7 @@ pub(super) async fn prepare(
         })
     };
     let destination_endpoint = engine
-        .transfer_endpoint(ctx.session, &args.to.machine)
+        .transfer_endpoint(ctx.session, &args.to.machine, provider.routes.as_ref())
         .map_err(failed)?;
     let mut resources = Vec::new();
     let mut labels = Vec::new();
@@ -241,7 +242,7 @@ pub(super) async fn prepare(
     let source = match &args.from {
         Source::Machine(from) => {
             let endpoint = engine
-                .transfer_endpoint(ctx.session, &from.machine)
+                .transfer_endpoint(ctx.session, &from.machine, provider.routes.as_ref())
                 .map_err(failed)?;
             let prepared = endpoint
                 .connection

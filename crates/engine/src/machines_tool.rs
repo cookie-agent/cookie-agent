@@ -11,11 +11,14 @@
 //! before the engine exists, and holds the engine through a handle bound
 //! once the engine is made.
 
-use std::sync::{Arc, OnceLock, Weak};
+use std::{
+    collections::HashMap,
+    sync::{Arc, OnceLock, Weak},
+};
 
 use async_trait::async_trait;
 use cookie_agent_protocol::{
-    ApprovalResourceSource, PermissionAction, PersistedToolResult as ToolResult,
+    ApprovalResourceSource, AttachmentName, PermissionAction, PersistedToolResult as ToolResult,
     PreparedBindingLifetime,
 };
 use cookie_agent_runtime_api::{
@@ -60,6 +63,8 @@ struct DetachArgs {
 #[derive(Default)]
 pub(crate) struct MachinesTool {
     engine: OnceLock<Weak<Inner>>,
+    /// The model round's routes, for both ends of `transfer`.
+    pub(crate) routes: Option<HashMap<AttachmentName, String>>,
 }
 
 impl MachinesTool {
@@ -285,10 +290,10 @@ impl ToolProvider for MachinesTool {
         ctx: ToolPreparationContext,
         call: ToolCall,
     ) -> Result<PreparedTool, ToolError> {
-        let engine = self.engine()?;
         if call.name == TRANSFER {
-            return transfer::prepare(engine, ctx, call).await;
+            return transfer::prepare(self, ctx, call).await;
         }
+        let engine = self.engine()?;
         let (executor, normalized, label, runtime, operation_name, args_value): (
             MachinesExecutor,
             serde_json::Value,

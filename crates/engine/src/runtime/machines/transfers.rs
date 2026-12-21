@@ -1,9 +1,9 @@
 //! Where a `transfer` reads and writes: one of the session's attachments on
 //! the machine it names (`docs/site/specs/machines-on-demand.md` section 6).
 
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
-use cookie_agent_protocol::{RuntimeId, SessionId, runtime_protocol::FsKind};
+use cookie_agent_protocol::{AttachmentName, RuntimeId, SessionId, runtime_protocol::FsKind};
 use cookie_agent_runtime_api::ResourceScope;
 use tokio_util::sync::CancellationToken;
 
@@ -26,6 +26,7 @@ impl Engine {
         &self,
         session: SessionId,
         machine: &str,
+        routes: Option<&HashMap<AttachmentName, String>>,
     ) -> Result<TransferEndpoint, String> {
         let attachments = self
             .session_runtimes(session)
@@ -37,12 +38,18 @@ impl Engine {
             if attachment.runtime_id.as_str() == RuntimeId::GLOBAL {
                 continue;
             }
-            let named = self
-                .runtime_machine(attachment.runtime_id.as_str())
-                .map_or_else(
-                    || attachment.runtime_id.to_string(),
-                    |name| name.to_string(),
-                );
+            let named = if let Some(routes) = routes {
+                let Some(name) = routes.get(&attachment.name) else {
+                    continue;
+                };
+                name.clone()
+            } else {
+                self.runtime_machine(attachment.runtime_id.as_str())
+                    .map_or_else(
+                        || attachment.runtime_id.to_string(),
+                        |name| name.to_string(),
+                    )
+            };
             machines.insert(named.clone());
             if named != machine {
                 continue;
@@ -90,6 +97,11 @@ impl Engine {
             });
         }
         if refusals.is_empty() {
+            if routes.is_some_and(|routes| routes.values().any(|name| name == machine)) {
+                return Err(format!(
+                    "machine `{machine}` is no longer attached to this session"
+                ));
+            }
             let known = if machines.is_empty() {
                 "none".to_owned()
             } else {

@@ -416,8 +416,8 @@ impl Engine {
     ) -> Vec<PreparedToolCall> {
         let composition = self.compose_for_policy_with(session_id, policy, true).ok();
         // Calls grouped by the provider and attachment that answer them, each
-        // with the name its source knows the tool by. A loader call prepares
-        // on its own.
+        // with the name its source knows the tool by. Loaders and transfers
+        // prepare on their own with the provider published for this round.
         let mut groups: Vec<CallGroup> = Vec::new();
         for (index, (call, published)) in calls.iter().enumerate() {
             // A routed call finds its machine's tool as it is composed now.
@@ -429,6 +429,7 @@ impl Engine {
                 })
                 .filter(|tool| {
                     tool.source.provider.provider_id() != crate::base_tools::LOADER_PROVIDER_ID
+                        && tool.name != crate::machines_tool::TRANSFER
                 })
             else {
                 continue;
@@ -1670,6 +1671,17 @@ impl Engine {
                     machines: routes,
                 }),
             ));
+        }
+        // Transfer has two machine arguments. Give its provider the same
+        // bindings used to route the other tools, not a fresh lookup at call time.
+        if let Some((transfer, _)) = entries.iter_mut().find(|(tool, _)| {
+            tool.name == crate::machines_tool::TRANSFER
+                && tool.source.provider.provider_id() == crate::machines_tool::PROVIDER_ID
+        }) {
+            let mut provider = crate::machines_tool::MachinesTool::new();
+            provider.bind(self);
+            provider.routes = machines;
+            transfer.source.provider = Arc::new(provider);
         }
         Ok((entries, routed_names))
     }
