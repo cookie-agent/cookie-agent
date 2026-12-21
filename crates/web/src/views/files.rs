@@ -372,7 +372,9 @@ fn listing_keys(workspace: Workspace, state: FilesState, event: &leptos::ev::Key
                 event.prevent_default();
                 if is_folder(entry) {
                     workspace.files_cd_in(state, join(&listed.path, &entry.name));
-                } else {
+                } else if state.selected.get_untracked().as_ref() != Some(&entry.name)
+                    && Workspace::files_leave(state)
+                {
                     state.selected.set(Some(entry.name.clone()));
                 }
             }

@@ -233,9 +233,23 @@ impl Workspace {
             return;
         };
         let path = join(&folder, &name);
+        if state
+            .editing
+            .with_untracked(|edit| edit.as_ref().is_some_and(|edit| edit.path == path))
+            || !Self::files_leave(state)
+        {
+            return;
+        }
         state.selected.set(Some(name.clone()));
         spawn_local(async move {
             let opened = self.files_whole(state, &path).await;
+            // A later selection or editor wins while the read is in flight.
+            if state.path.get_untracked().as_ref() != Some(&folder)
+                || state.selected.get_untracked().as_ref() != Some(&name)
+                || state.editing.with_untracked(Option::is_some)
+            {
+                return;
+            }
             match opened {
                 Ok((bytes, sha256)) => match editable_text(&bytes) {
                     Some((text, crlf, bom)) => {
