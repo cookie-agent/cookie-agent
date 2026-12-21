@@ -202,6 +202,9 @@ impl Workspace {
     /// Sends the form: `cron.create` for a new job, `cron.update` with
     /// what changed for an edit.
     pub fn save_cron(self, draft: CronDraft) {
+        if self.cron_submitting.get_untracked() {
+            return;
+        }
         let Some(client) = self.client() else {
             return;
         };
@@ -227,11 +230,13 @@ impl Workspace {
             return;
         }
         self.cron_error.set(None);
+        self.cron_submitting.set(true);
         spawn_local(async move {
             let (verb, result) = match request {
                 Ok(create) => ("Scheduled", client.create_cron(create).await),
                 Err(update) => ("Saved", client.update_cron(update).await),
             };
+            self.cron_submitting.set(false);
             match result {
                 Ok(result) => {
                     self.status

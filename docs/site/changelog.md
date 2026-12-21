@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: double-clicking Schedule or Create webhook in the [web app](clients/web.md#schedules) no longer creates two jobs or webhooks.
 - Fixed: in [Files](clients/web.md#files), opening a different file with E or Enter now asks before discarding unsaved changes.
 - Fixed: Edit and Stop now return [queued messages](clients/web.md#the-queue-box) with their attachments to the right session’s draft, even if you switched sessions.
 - Fixed: sending another message after reloading the [web app](clients/web.md#the-connection) offline no longer loses earlier messages waiting to send.

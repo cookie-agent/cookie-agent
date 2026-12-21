@@ -270,6 +270,9 @@ impl Workspace {
     /// Sends the form: `webhook.create` for a new webhook,
     /// `webhook.update` with what changed for an edit.
     pub fn save_webhook(self, draft: WebhookDraft) {
+        if self.webhook_submitting.get_untracked() {
+            return;
+        }
         let Some(client) = self.client() else {
             return;
         };
@@ -294,12 +297,14 @@ impl Workspace {
             return;
         }
         self.webhook_error.set(None);
+        self.webhook_submitting.set(true);
         spawn_local(async move {
             let created = request.is_ok();
             let (verb, result) = match request {
                 Ok(create) => ("Added", client.create_webhook(create).await),
                 Err(update) => ("Saved", client.update_webhook(update).await),
             };
+            self.webhook_submitting.set(false);
             match result {
                 Ok(result) => {
                     let title = webhook_title(&result.webhook);

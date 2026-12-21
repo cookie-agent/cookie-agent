@@ -796,7 +796,7 @@ fn cron_form(workspace: Workspace, form: CronForm) -> impl IntoView {
             </Show>
             {move || workspace.cron_error.get().map(|error| view! { <p class=ERROR id="cron-error">{error}</p> })}
             <div class=EDITOR_ACTIONS>
-                <button type="button" id="cron-save" class=PRIMARY on:click=move |_| workspace.save_cron(build())>
+                <button type="button" id="cron-save" class=PRIMARY disabled=move || workspace.cron_submitting.get() on:click=move |_| workspace.save_cron(build())>
                     {if creating { "Schedule" } else { "Save" }}
                 </button>
                 <button type="button" id="cron-cancel" class=BUTTON on:click=move |_| workspace.close_cron_form()>

@@ -763,7 +763,7 @@ pub(super) fn webhook_form(workspace: Workspace, form: WebhookForm) -> impl Into
 
             {move || workspace.webhook_error.get().map(|error| view! { <p class=ERROR id="webhook-error">{error}</p> })}
             <div class=EDITOR_ACTIONS>
-                <button type="button" id="webhook-save" class=PRIMARY on:click=move |_| workspace.save_webhook(build())>
+                <button type="button" id="webhook-save" class=PRIMARY disabled=move || workspace.webhook_submitting.get() on:click=move |_| workspace.save_webhook(build())>
                     {if creating { "Create webhook" } else { "Save" }}
                 </button>
                 <button type="button" id="webhook-cancel" class=BUTTON on:click=move |_| workspace.close_webhook_form()>

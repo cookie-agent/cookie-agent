@@ -606,6 +606,7 @@ pub struct Workspace {
     pub webhook_confirm: RwSignal<Option<(cookie_agent_protocol::WebhookId, WebhookConfirm)>>,
     /// The webhook form, while it is open.
     pub webhook_form: RwSignal<Option<WebhookForm>>,
+    pub webhook_submitting: RwSignal<bool>,
     /// Why the form was not sent, or a webhook action failed.
     pub webhook_error: RwSignal<Option<String>>,
     /// A secret the daemon returned, shown until dismissed: the webhook's
@@ -683,6 +684,7 @@ pub struct Workspace {
     pub cron_selected: RwSignal<Option<cookie_agent_protocol::CronJobId>>,
     /// The job form, while it is open.
     pub cron_form: RwSignal<Option<CronForm>>,
+    pub cron_submitting: RwSignal<bool>,
     /// Why the form was not sent, or a job action failed.
     pub cron_error: RwSignal<Option<String>>,
     /// Deleting sessions is offered (not to a guest).
@@ -1013,6 +1015,7 @@ impl Workspace {
             webhook_tab: RwSignal::new(WebhookTab::Setup),
             webhook_confirm: RwSignal::new(None),
             webhook_form: RwSignal::new(None),
+            webhook_submitting: RwSignal::new(false),
             webhook_error: RwSignal::new(None),
             webhook_revealed: RwSignal::new(None),
             webhook_event: RwSignal::new(None),
@@ -1047,6 +1050,7 @@ impl Workspace {
             last_input: StoredValue::new(browser::now_ms()),
             cron_selected: RwSignal::new(None),
             cron_form: RwSignal::new(None),
+            cron_submitting: RwSignal::new(false),
             cron_error: RwSignal::new(None),
             can_delete: RwSignal::new(false),
             delete_error: RwSignal::new(None),
