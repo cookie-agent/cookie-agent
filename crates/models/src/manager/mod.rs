@@ -3138,7 +3138,7 @@ pub enum ModelManagerError {
     #[error("duplicate model `{0}`")]
     DuplicateModel(ModelKey),
     #[error("dynamic model compilation failed: {0}")]
-    DynamicCompile(#[from] DynamicCompileError),
+    DynamicCompile(DynamicCompileError),
     #[error("invalid cache config for provider `{provider}`: {reason}")]
     ProviderCache {
         provider: ProviderId,
@@ -3152,4 +3152,12 @@ pub enum ModelManagerError {
     Contention,
     #[error("model manifest construction failed")]
     Manifest(#[from] crate::manifests::ManifestError),
+}
+
+// Display includes the diagnostic already. Making it the source as well
+// would repeat it when printing the error chain.
+impl From<DynamicCompileError> for ModelManagerError {
+    fn from(error: DynamicCompileError) -> Self {
+        Self::DynamicCompile(error)
+    }
 }
