@@ -155,7 +155,7 @@ impl Workspace {
             .unwrap_or_default();
         self.composer.set(restored.text);
         self.attachments.set(restored.attachments);
-        self.attach_offer.set(None);
+        self.attach_offers.update(|offers| offers.clear());
     }
 
     /// Whose draft the composer shows: its holder's, else, before any view

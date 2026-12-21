@@ -134,6 +134,7 @@ const UPLOAD_TRIES: u32 = 3;
 /// A file the page cannot attach as it is, and what it offers instead.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AttachOffer {
+    bytes: Vec<u8>,
     pub name: String,
     /// Why it cannot be attached as it is.
     pub reason: String,
@@ -284,37 +285,41 @@ impl Workspace {
         as_is: UploadKind,
         bytes: Vec<u8>,
     ) {
-        self.offer_bytes.set_value(bytes);
-        self.attach_offer.set(Some(AttachOffer {
+        let offer = AttachOffer {
+            bytes,
             name,
             reason,
             limits: Some(limits),
             as_is,
-        }));
+        };
+        self.attach_offers.update(|offers| offers.push_back(offer));
     }
 
     /// Offers `name`, which could not be read as the media it starts like,
     /// as a file instead.
     fn offer_as_file(self, name: String, reason: String, bytes: Vec<u8>) {
-        self.offer_bytes.set_value(bytes);
-        self.attach_offer.set(Some(AttachOffer {
+        let offer = AttachOffer {
+            bytes,
             name,
             reason,
             limits: None,
             as_is: UploadKind::File,
-        }));
+        };
+        self.attach_offers.update(|offers| offers.push_back(offer));
+    }
+
+    fn take_offer(self) -> Option<AttachOffer> {
+        self.attach_offers
+            .try_update(|offers| offers.pop_front())
+            .flatten()
     }
 
     /// Accepts the offer to attach an unreadable file as a file.
     pub fn accept_as_file(self) {
-        let Some(offer) = self.attach_offer.get_untracked() else {
+        let Some(offer) = self.take_offer() else {
             return;
         };
-        let bytes = self
-            .offer_bytes
-            .try_update_value(std::mem::take)
-            .unwrap_or_default();
-        self.attach_offer.set(None);
+        let bytes = offer.bytes;
         let note = attached_as_file(&offer.name, &offer.reason);
         self.upload(offer.name, bytes, UploadKind::File, Some(note));
     }
@@ -323,37 +328,25 @@ impl Workspace {
     /// is, which the model sees by its label; an unreadable file is
     /// dropped.
     pub fn dismiss_offer(self) {
-        let offer = self.attach_offer.get_untracked();
-        self.attach_offer.set(None);
-        let bytes = self
-            .offer_bytes
-            .try_update_value(std::mem::take)
-            .unwrap_or_default();
-        if let Some(offer) = offer.filter(|offer| offer.limits.is_some())
-            && !bytes.is_empty()
-        {
+        if let Some(offer) = self.take_offer().filter(|offer| offer.limits.is_some()) {
             let note = match offer.as_is {
                 UploadKind::Media => attached_by_name(&offer.name, &offer.reason),
                 UploadKind::File => attached_as_file(&offer.name, &offer.reason),
             };
-            self.upload(offer.name, bytes, offer.as_is, Some(note));
+            self.upload(offer.name, offer.bytes, offer.as_is, Some(note));
         }
     }
 
     /// Accepts the downscale offer: re-encodes the image smaller until it
     /// fits, then attaches it.
     pub fn accept_downscale(self) {
-        let Some(offer) = self.attach_offer.get_untracked() else {
+        let Some(offer) = self.take_offer() else {
             return;
         };
         let Some(limits) = offer.limits else {
             return;
         };
-        let bytes = self
-            .offer_bytes
-            .try_update_value(std::mem::take)
-            .unwrap_or_default();
-        self.attach_offer.set(None);
+        let bytes = offer.bytes;
         let Some(accepted) = self.accepted_media_untracked() else {
             return;
         };

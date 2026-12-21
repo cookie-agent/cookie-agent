@@ -6,7 +6,7 @@
 //! the browser's event loop.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     time::Duration,
 };
 
@@ -524,8 +524,7 @@ pub struct Workspace {
     /// and `attachments` are.
     composer_drafts: StoredValue<drafts::ComposerDrafts>,
     next_draft_file: StoredValue<u64>,
-    pub attach_offer: RwSignal<Option<AttachOffer>>,
-    offer_bytes: StoredValue<Vec<u8>>,
+    pub attach_offers: RwSignal<VecDeque<AttachOffer>>,
     /// `runtime.list`: read on connect and whenever runtimes or machines
     /// change, for the runtime cards and every runtime's home.
     pub runtimes: RwSignal<Option<cookie_agent_protocol::RuntimesListResult>>,
@@ -978,8 +977,7 @@ impl Workspace {
             draft_files: StoredValue::new(Vec::new()),
             composer_drafts: StoredValue::new(drafts::ComposerDrafts::default()),
             next_draft_file: StoredValue::new(0),
-            attach_offer: RwSignal::new(None),
-            offer_bytes: StoredValue::new(Vec::new()),
+            attach_offers: RwSignal::new(VecDeque::new()),
             runtimes,
             runtime_homes,
             runtime_machines,

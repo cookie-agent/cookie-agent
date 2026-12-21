@@ -40,16 +40,15 @@ pub fn DraftFiles(workspace: Workspace) -> impl IntoView {
     view! {
         {move || {
             workspace
-                .attach_offer
-                .get()
-                .map(|offer| {
-                    let downscale = offer.limits.is_some();
+                .attach_offers
+                .with(|offers| offers.front().map(|offer| (offer.limits.is_some(), offer.reason.clone())))
+                .map(|(downscale, reason)| {
                     let question = if downscale { "Downscale and attach?" } else { "Attach it as a file?" };
                     view! {
                         <div id="downscale-offer" class=format!("{BAR} bg-surface-2")>
                             <Glyph icon=icondata::LuTriangleAlert class="text-accent" />
                             <span class="min-w-0 flex-1">
-                                {format!("{}. {question}", offer.reason.trim_end_matches('.'))}
+                                {format!("{}. {question}", reason.trim_end_matches('.'))}
                             </span>
                             {if downscale {
                                 view! {
