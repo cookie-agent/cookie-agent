@@ -119,14 +119,14 @@ async fn two_documents_run_one_declaration_each_with_its_own_rules_and_tools() {
     assert!(tools(&listed).contains(&"read"), "{listed}");
     assert!(!tools(&listed).contains(&"web_fetch"), "{listed}");
 
-    // One process serves both sessions, each with its own ACP session.
+    // Each root gets a process, even with the same declaration.
     let methods = acp.received_methods();
     assert_eq!(
         methods
             .iter()
             .filter(|method| *method == "initialize")
             .count(),
-        1,
+        2,
         "{methods:?}"
     );
     assert_eq!(

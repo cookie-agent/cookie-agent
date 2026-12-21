@@ -24,12 +24,12 @@ fn record_restart(engine: &Engine) -> Arc<AtomicBool> {
 
 /// Whether the fixture agent's process runs.
 fn agent_running(engine: &Engine) -> bool {
-    let key = super::super::super::acp::process::ProcessKey {
-        runtime: "local".to_owned(),
-        agent: "fixture".to_owned(),
-        owner: None,
-    };
-    engine.inner.acp.processes.running(&key).is_some()
+    engine
+        .inner
+        .acp
+        .processes
+        .running_of("local", "fixture")
+        .is_some()
 }
 
 #[tokio::test(flavor = "multi_thread")]

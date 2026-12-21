@@ -556,7 +556,7 @@ async fn a_resumed_session_gets_back_the_options_it_had() {
     }
     // The fixture resumes a session it no longer holds on its defaults, as
     // Codex does after its process restarts.
-    stop_process(engine).await;
+    stop_process(engine, session).await;
     turn(engine, session, "again", "say back").await;
     let starts = session_starts(engine, session);
     assert_eq!(starts[1].how, AcpSessionStart::Resumed);
@@ -714,6 +714,78 @@ async fn idle_commands_are_accepted_the_moment_an_acp_run_ends() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn two_roots_start_the_same_agent_separately_and_receive_their_own_replies() {
+    let acp = acp_fixture(&[], &[]).await;
+    let engine = acp.engine();
+    let a = engine.create_session(selection()).unwrap().session_id;
+    let b = engine.create_session(selection()).unwrap().session_id;
+    let (one, two) = tokio::join!(
+        turn(engine, a, "one", "say first"),
+        turn(engine, b, "two", "say second")
+    );
+    assert_eq!(final_text(&one), "first");
+    assert_eq!(final_text(&two), "second");
+    assert_eq!(
+        acp.received_methods()
+            .iter()
+            .filter(|m| *m == "initialize")
+            .count(),
+        2
+    );
+    assert!(matches!(
+        turn(engine, a, "exit", "exit").await,
+        RunOutcome::Failed { .. }
+    ));
+    assert_eq!(
+        final_text(&turn(engine, b, "again", "say still").await),
+        "still"
+    );
+    assert_eq!(session_starts(engine, b).len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ignored_cancel_stops_only_its_roots_process_and_the_next_turn_resumes() {
+    let markers = private_tempdir();
+    let pid = markers.path().join("agent.pid");
+    let acp = acp_fixture(&[("ACP_FIXTURE_PID_FILE", &pid.to_string_lossy())], &[]).await;
+    let engine = acp.engine();
+    let a = engine.create_session(selection()).unwrap().session_id;
+    let b = engine.create_session(selection()).unwrap().session_id;
+    turn(engine, b, "before", "say first").await;
+    // This fixture prompt waits for a file, ignoring session/cancel.
+    let run = start(
+        engine,
+        a,
+        "stuck",
+        &format!("picture-after {}", acp.marker("never").display()),
+    )
+    .await;
+    await_event(engine, a, "the text before the image", |event| {
+        matches!(event.payload, EventPayload::ModelOutputStarted { .. })
+    })
+    .await;
+    engine.cancel_run(run, origin()).await.unwrap();
+    assert!(matches!(
+        finished(engine, a, run).await,
+        RunOutcome::Cancelled { .. }
+    ));
+    wait_for_session_not_running(engine, a).await;
+    assert_eq!(acp_state_of(engine, a), (false, 0));
+    #[cfg(unix)]
+    assert!(!running(&std::fs::read_to_string(pid).unwrap()));
+    assert_eq!(
+        final_text(&turn(engine, a, "again", "say back").await),
+        "back"
+    );
+    assert_eq!(session_starts(engine, a)[1].how, AcpSessionStart::Resumed);
+    assert_eq!(
+        final_text(&turn(engine, b, "after", "say still").await),
+        "still"
+    );
+    assert_eq!(session_starts(engine, b).len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_process_exit_fails_the_run_with_its_stderr_and_the_next_turn_starts_again() {
     let acp = acp_fixture(&[], &[]).await;
     let engine = acp.engine();
@@ -733,18 +805,11 @@ async fn a_process_exit_fails_the_run_with_its_stderr_and_the_next_turn_starts_a
 }
 
 /// Stops the agent's process, as a daemon or runtime restart would.
-pub(super) async fn stop_process(engine: &Engine) {
-    let key = super::super::acp::process::ProcessKey {
-        runtime: "local".to_owned(),
-        agent: "fixture".to_owned(),
-        owner: None,
-    };
+pub(super) async fn stop_process(engine: &Engine, session: SessionId) {
     let process = engine
-        .inner
-        .acp
-        .processes
-        .running(&key)
-        .expect("the agent runs");
+        .live_session(session)
+        .expect("the agent runs")
+        .process;
     engine.inner.acp.processes.stop(&process, "test").await;
 }
 
@@ -770,7 +835,7 @@ async fn a_stopped_process_and_a_paged_out_session_leave_no_acp_session_behind()
     turn(engine, session, "first", "say one").await;
     assert_eq!(acp_state_of(engine, session), (true, 1));
     // A process stopped while idle takes its sessions and their bridges.
-    stop_process(engine).await;
+    stop_process(engine, session).await;
     assert_eq!(acp_state_of(engine, session), (false, 0));
 
     // Paging the session out ends its live ACP session; the next turn
@@ -849,7 +914,7 @@ async fn an_agent_that_takes_a_system_prompt_gets_the_context_there_and_again_on
             if update.prompt_context.as_ref().is_some_and(|context| context.len() == parts.len())
                 && update.prompt_context_system_prompt == Some(true)
     )));
-    stop_process(engine).await;
+    stop_process(engine, session).await;
     let again = turn(engine, session, "again", "echo").await;
     assert_eq!(final_text(&again), "echo");
     assert_eq!(
@@ -911,7 +976,7 @@ async fn a_lost_session_is_replaced_and_the_session_is_told() {
         "echo",
         "the body goes with the first prompt only"
     );
-    stop_process(engine).await;
+    stop_process(engine, session).await;
     let third = turn(engine, session, "third", "echo").await;
     assert!(
         final_text(&third).starts_with("You review changes.\n | "),

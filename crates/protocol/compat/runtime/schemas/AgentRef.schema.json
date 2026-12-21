@@ -1,9 +1,16 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "`agent/start` and `agent/stop`: one of the runtime's agents. Starting an\nagent that runs already succeeds; so does stopping one that does not.",
+  "description": "`agent/start`, `agent/stop` and `agent/mcp_open`: one process. Starting an\nagent that runs already succeeds; so does stopping one that does not.",
   "properties": {
     "agent": {
       "type": "string"
+    },
+    "process": {
+      "description": "Opaque process name within this agent (since 1.26.0). Absent for\nthe single shared process.",
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "required": [

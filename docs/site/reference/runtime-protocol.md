@@ -10,7 +10,7 @@ and speaks it over the child's stdin and stdout. The
 local and remote paths are one code path. The global runtime does not speak
 it; the engine calls it in-process.
 
-The current runtime protocol version is `1.25.0`. The plugin protocol
+The current runtime protocol version is `1.26.0`. The plugin protocol
 (`4.7.0`) versions its event stream separately. The goal event changes in
 plugin protocol 4.0.0 do not change the runtime wire.
 
@@ -136,7 +136,7 @@ plugin protocol adds its own (see
 
 ## Version
 
-The protocol version is a semver string, currently **1.25.0**
+The protocol version is a semver string, currently **1.26.0**
 (`cookie_agent_protocol::RUNTIME_PROTOCOL_VERSION`). The daemon sends its
 version in `runtime/initialize` and the runtime answers with its own. Each end
 reads the other's `protocol_version` from the raw JSON before it decodes
@@ -774,6 +774,12 @@ them; the daemon speaks ACP to them.
   `acp_agents`, and again with `runtime/agents_changed` (`agents`, the whole
   list) when they change, such as after `runtime/settings_changed`. The daemon lists each under its own ID; runtimes
   that report the same ID offer the same agent.
+- **Process names.** Since 1.26.0, `agent/start`, `agent/stop`,
+  `agent/message`, `agent/exited` and `agent/mcp_open` take an optional
+  `process` alongside `agent`. The pair identifies one process on this
+  connection. The runtime echoes the opaque string from `agent/start` on
+  messages and exit. Omitted, it selects the single shared process, as
+  with older peers. A bridge closes with the process it was opened for.
 - **Processes.** `agent/start` (`agent`) runs the agent's `command` without a
   shell (on Windows, a bare program name also finds a `.cmd` or `.bat`
   launcher on `PATH`) in the runtime's home directory, in its own process group (a job

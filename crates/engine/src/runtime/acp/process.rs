@@ -1,7 +1,7 @@
 //! ACP agent processes (`docs/site/specs/acp-agents.md` section 7).
 //!
-//! One process per agent per runtime, shared by every session of the
-//! agent: started on first use with `agent/start`, initialized over ACP,
+//! One process per agent and root session on a runtime (one per agent on
+//! older runtimes): started on first use with `agent/start`, initialized over ACP,
 //! and stopped after `[acp] idle_shutdown_ms` with no run in progress, when
 //! its runtime's connection ends, or when it exits. The engine speaks ACP to
 //! it through a [`Peer`] whose frames travel as `agent/message`
@@ -88,14 +88,14 @@ pub(crate) enum SessionEvent {
 pub(crate) struct ProcessKey {
     pub runtime: String,
     pub agent: String,
-    /// The root session whose process of a per-session runtime the agent
-    /// runs on (`docs/site/specs/temporary-runtimes.md` section 3).
+    /// The root session, absent for a shared process or a sessionless check.
     pub owner: Option<SessionId>,
 }
 
 /// One running agent.
 pub(crate) struct AgentProcess {
     pub key: ProcessKey,
+    pub reference: AgentRef,
     pub client: RuntimeClient,
     pub peer: Peer,
     /// Frames from the runtime, to the peer.
@@ -251,7 +251,7 @@ impl ProcessUse {
 
 /// Keeps a process from idling out while a run uses it.
 pub(crate) struct ProcessUse {
-    process: Arc<AgentProcess>,
+    pub(super) process: Arc<AgentProcess>,
     processes: Weak<super::super::Inner>,
 }
 
@@ -275,13 +275,14 @@ impl Drop for ProcessUse {
                 () = tokio::time::sleep(idle) => {}
                 () = process.exited.cancelled() => return,
             }
-            if process.busy.load(Ordering::Acquire) != 0
-                || process.used.load(Ordering::Acquire) != stamp
-            {
-                return;
-            }
             if let Some(inner) = weak.upgrade() {
-                inner.acp.processes.stop(&process, "idle").await;
+                let processes = &inner.acp.processes;
+                let _gate = processes.gate(&process.key).await;
+                if process.busy.load(Ordering::Acquire) == 0
+                    && process.used.load(Ordering::Acquire) == stamp
+                {
+                    processes.stop(&process, "idle").await;
+                }
             }
         });
     }
@@ -291,8 +292,7 @@ impl Drop for ProcessUse {
 #[derive(Default)]
 pub(crate) struct Processes {
     running: Mutex<HashMap<ProcessKey, Arc<AgentProcess>>>,
-    /// Serializes the starts of each process, so one agent starts once on its
-    /// runtime, and another's slow start keeps no one else waiting.
+    /// Serializes acquiring and stopping the same process, not other roots.
     starting: Mutex<HashMap<ProcessKey, Arc<tokio::sync::Mutex<()>>>>,
     /// The ACP session each cookie session talks in, while its process
     /// lives.
@@ -334,107 +334,126 @@ impl Processes {
             .cloned()
     }
 
-    /// A running process of `agent` on `runtime`, on any owner's process
-    /// of a per-session runtime.
+    /// Any initialized process of `agent` on `runtime`, for capabilities.
     pub(crate) fn running_of(&self, runtime: &str, agent: &str) -> Option<Arc<AgentProcess>> {
         lock(&self.running)
             .values()
             .find(|process| {
                 process.key.runtime == runtime
                     && process.key.agent == agent
+                    && process.init.get().is_some()
                     && !process.exited.is_cancelled()
             })
             .cloned()
     }
 
-    fn by_connection(&self, client: &RuntimeClient, agent: &str) -> Option<Arc<AgentProcess>> {
-        // Connection epochs are unique, so one names the owner's process of
-        // a per-session runtime too.
+    fn by_connection(
+        &self,
+        client: &RuntimeClient,
+        agent: &str,
+        id: &Option<String>,
+    ) -> Option<Arc<AgentProcess>> {
         lock(&self.running)
             .values()
             .find(|process| {
                 process.key.runtime == client.runtime_id()
                     && process.key.agent == agent
+                    && &process.reference.process == id
                     && process.client.epoch() == client.epoch()
             })
             .cloned()
     }
 
+    async fn gate(&self, key: &ProcessKey) -> tokio::sync::OwnedMutexGuard<()> {
+        let gate = {
+            let mut gates = lock(&self.starting);
+            gates.retain(|_, gate| Arc::strong_count(gate) > 1);
+            Arc::clone(gates.entry(key.clone()).or_default())
+        };
+        gate.lock_owned().await
+    }
+
+    /// Hold an existing process without starting one just to delete a transcript.
+    pub(super) async fn hold_running(
+        &self,
+        inner: &Arc<super::super::Inner>,
+        key: &ProcessKey,
+    ) -> Option<(Arc<AgentProcess>, ProcessUse)> {
+        let _gate = self.gate(key).await;
+        let process = self.running(key)?;
+        let guard = ProcessUse::hold(&process, inner);
+        Some((process, guard))
+    }
+
     /// The process of `agent`, started and initialized when it is not
-    /// running, marked in use until the returned guard drops. `root` is the
-    /// root session of the tree that uses it, whose process of a
-    /// per-session runtime it runs on.
+    /// running, marked in use until the returned guard drops.
     pub(crate) async fn acquire(
         &self,
         inner: &Arc<super::super::Inner>,
         agent: &RuntimeAgent,
         root: Option<SessionId>,
     ) -> Result<(Arc<AgentProcess>, ProcessUse), String> {
+        let runtime = agent.runtime.as_str();
+        // A sessionless check can use any initialized process, including
+        // one on a per-session runtime it could not start itself.
+        if root.is_none()
+            && let Some(process) = self.running_of(runtime, agent.agent.as_str())
+            && let Some(acquired) = self.hold_running(inner, &process.key).await
+        {
+            return Ok(acquired);
+        }
+        let per_session = inner.runtimes.is_per_session(runtime);
+        let client = inner
+            .runtimes
+            .agent_connection(runtime, root.filter(|_| per_session))
+            .await?
+            .0;
+        let split = client.protocol_version().is_some_and(|version| {
+            version
+                .shared_minor(cookie_agent_protocol::RUNTIME_PROTOCOL_VERSION)
+                .is_some_and(|minor| minor >= 26)
+        });
         let key = ProcessKey {
-            runtime: agent.runtime.to_string(),
+            runtime: runtime.to_owned(),
             agent: agent.agent.to_string(),
-            owner: root.filter(|_| inner.runtimes.is_per_session(agent.runtime.as_str())),
+            owner: root.filter(|_| per_session || split),
         };
+        let _gate = self.gate(&key).await;
         let process = match self.running(&key) {
             Some(process) => process,
-            None => {
-                let starting = Arc::clone(lock(&self.starting).entry(key.clone()).or_default());
-                let _starting = starting.lock().await;
-                match self.running(&key) {
-                    Some(process) => process,
-                    None => self.start(inner, key).await?,
-                }
-            }
+            None => self.start(client, key, split).await?,
         };
-        process.busy.fetch_add(1, Ordering::AcqRel);
-        process.used.fetch_add(1, Ordering::AcqRel);
-        let guard = ProcessUse {
-            process: Arc::clone(&process),
-            processes: Arc::downgrade(inner),
-        };
+        let guard = ProcessUse::hold(&process, inner);
         Ok((process, guard))
     }
 
     async fn start(
         &self,
-        inner: &Arc<super::super::Inner>,
+        client: RuntimeClient,
         key: ProcessKey,
+        split: bool,
     ) -> Result<Arc<AgentProcess>, String> {
-        let connection = inner
-            .runtimes
-            .agent_connection(&key.runtime, key.owner)
-            .await?;
-        let client = connection.0;
-        client
-            .agent_request::<_, Empty>(
-                method::AGENT_START,
-                &AgentRef {
-                    agent: key.agent.clone(),
-                },
-                START_TIMEOUT,
-            )
-            .await
-            .map_err(|reason| {
-                format!(
-                    "runtime `{}` could not start ACP agent `{}`: {reason}",
-                    key.runtime, key.agent
-                )
-            })?;
+        // Name each start separately so a late message cannot reach a restart.
+        let reference = AgentRef {
+            agent: key.agent.clone(),
+            process: (split && key.owner.is_some()).then(|| uuid::Uuid::now_v7().to_string()),
+        };
         let (frames, frames_rx) = mpsc::unbounded_channel();
         let closed = CancellationToken::new();
         // A v1 agent is spoken to in its version (`super::v1`).
         let (peer, incoming) = Peer::start(Box::new(super::v1::V1Transport::new(RelayTransport {
             client: client.clone(),
-            agent: key.agent.clone(),
+            reference: reference.clone(),
             frames: frames_rx,
             closed: closed.clone(),
         })));
-        // Registered before `initialize`, so its answer reaches the peer.
+        // Register before start: even an immediate exit reaches this peer.
         let (barriers, barrier_queue) = mpsc::unbounded_channel();
         let pending = Arc::new(AgentProcess {
             barriers,
             barrier_queue: Mutex::new(Some(barrier_queue)),
             key: key.clone(),
+            reference,
             client: client.clone(),
             peer: peer.clone(),
             frames,
@@ -453,6 +472,16 @@ impl Processes {
             fork_probe: std::sync::atomic::AtomicBool::new(false),
         });
         lock(&self.running).insert(key.clone(), Arc::clone(&pending));
+        if let Err(reason) = client
+            .agent_request::<_, Empty>(method::AGENT_START, &pending.reference, START_TIMEOUT)
+            .await
+        {
+            self.stop(&pending, &reason).await;
+            return Err(format!(
+                "runtime `{}` could not start ACP agent `{}`: {reason}",
+                key.runtime, key.agent
+            ));
+        }
         let initialized = tokio::time::timeout(
             START_TIMEOUT,
             peer.request::<_, wire::InitializeResponse>(
@@ -542,6 +571,34 @@ impl Processes {
         Ok(pending)
     }
 
+    /// Stop an isolated process only if the caller holds all its uses.
+    pub(super) async fn stop_if_unused(
+        &self,
+        process: &Arc<AgentProcess>,
+        held: usize,
+        reason: &str,
+    ) {
+        if process.key.owner.is_none() {
+            return;
+        }
+        let _gate = self.gate(&process.key).await;
+        if process.busy.load(Ordering::Acquire) == held {
+            self.stop(process, reason).await;
+        }
+    }
+
+    /// A root was unloaded or deleted. Active subagents retain their process.
+    pub(crate) async fn stop_owner(&self, root: SessionId) {
+        let owned = lock(&self.running)
+            .values()
+            .filter(|p| p.key.owner == Some(root))
+            .cloned()
+            .collect::<Vec<_>>();
+        for process in owned {
+            self.stop_if_unused(&process, 0, "session closed").await;
+        }
+    }
+
     /// Stops `process` for `reason`: it is gone at once, and the runtime is
     /// asked to stop it.
     pub(crate) async fn stop(&self, process: &Arc<AgentProcess>, reason: &str) {
@@ -552,6 +609,8 @@ impl Processes {
                 .is_some_and(|current| Arc::ptr_eq(current, process))
             {
                 running.remove(&process.key);
+            } else {
+                return;
             }
         }
         process.gone(format!("the agent's process was stopped ({reason})"));
@@ -560,9 +619,7 @@ impl Processes {
             .client
             .agent_request::<_, Empty>(
                 method::AGENT_STOP,
-                &AgentRef {
-                    agent: process.key.agent.clone(),
-                },
+                &process.reference,
                 Duration::from_secs(10),
             )
             .await;
@@ -577,20 +634,24 @@ impl Processes {
                 .client
                 .agent_request::<_, Empty>(
                     method::AGENT_STOP,
-                    &AgentRef {
-                        agent: process.key.agent.clone(),
-                    },
+                    &process.reference,
                     Duration::from_secs(3),
                 )
                 .await;
         }
     }
 
-    fn exited(&self, client: &RuntimeClient, agent: &str, reason: String) {
-        let Some(process) = self.by_connection(client, agent) else {
+    fn exited(&self, client: &RuntimeClient, agent: &str, id: &Option<String>, reason: String) {
+        let Some(process) = self.by_connection(client, agent, id) else {
             return;
         };
-        lock(&self.running).remove(&process.key);
+        // A stop may have removed it and a new start reused the key.
+        if let std::collections::hash_map::Entry::Occupied(entry) =
+            lock(&self.running).entry(process.key.clone())
+            && Arc::ptr_eq(entry.get(), &process)
+        {
+            entry.remove();
+        }
         process.gone(reason);
         self.forget_sessions_of(&process);
     }
@@ -753,7 +814,7 @@ async fn dispatch(
 /// An agent's ACP messages over its runtime connection.
 struct RelayTransport {
     client: RuntimeClient,
-    agent: String,
+    reference: AgentRef,
     frames: mpsc::UnboundedReceiver<Value>,
     closed: CancellationToken,
 }
@@ -770,7 +831,8 @@ impl Transport for RelayTransport {
             .agent_notify(
                 method::AGENT_MESSAGE,
                 &AgentMessageParams {
-                    agent: self.agent.clone(),
+                    agent: self.reference.agent.clone(),
+                    process: self.reference.process.clone(),
                     message,
                 },
             )
@@ -802,7 +864,12 @@ impl crate::runtimes::AcpRelayHandler for RelayHandler {
         let Some(inner) = self.inner.upgrade() else {
             return;
         };
-        if let Some(process) = inner.acp.processes.by_connection(client, &params.agent) {
+        if let Some(process) =
+            inner
+                .acp
+                .processes
+                .by_connection(client, &params.agent, &params.process)
+        {
             let _ = process.frames.send(params.message);
         }
     }
@@ -820,7 +887,10 @@ impl crate::runtimes::AcpRelayHandler for RelayHandler {
             reason.push_str("; stderr:\n");
             reason.push_str(&params.stderr);
         }
-        inner.acp.processes.exited(client, &params.agent, reason);
+        inner
+            .acp
+            .processes
+            .exited(client, &params.agent, &params.process, reason);
     }
 
     fn mcp(&self, client: &RuntimeClient, params: AgentMcpParams) {

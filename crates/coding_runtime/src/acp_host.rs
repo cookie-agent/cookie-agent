@@ -80,7 +80,7 @@ pub(crate) struct AcpHost {
     /// bridge's command.
     bridge_command: Vec<String>,
     agents: Mutex<BTreeMap<String, AcpAgentSettings>>,
-    processes: Mutex<HashMap<String, Arc<AgentProcess>>>,
+    processes: Mutex<HashMap<AgentRef, Arc<AgentProcess>>>,
     bridges: Mutex<HashMap<String, Arc<Bridge>>>,
     next_bridge: AtomicU64,
     /// Cancelled when the connection ends: every process and bridge stops.
@@ -102,7 +102,6 @@ struct AgentProcess {
 }
 
 struct Bridge {
-    agent: String,
     /// Lines to each connection, by number.
     connections: Mutex<HashMap<u64, mpsc::UnboundedSender<String>>>,
     close: CancellationToken,
@@ -143,10 +142,10 @@ impl AcpHost {
         let agents = validated(agents)?;
         let stale = {
             let mut current = lock(&self.agents);
-            let stale = current
-                .iter()
-                .filter(|(id, agent)| agents.get(*id) != Some(agent))
-                .map(|(id, _)| id.clone())
+            let stale = lock(&self.processes)
+                .keys()
+                .filter(|key| agents.get(&key.agent) != current.get(&key.agent))
+                .cloned()
                 .collect::<Vec<_>>();
             *current = agents;
             stale
@@ -175,20 +174,20 @@ impl AcpHost {
             method::AGENT_START => match request.params::<AgentRef>() {
                 Ok(agent) => {
                     let environment = shell_environment::environment().await;
-                    self.start(&agent.agent, environment.as_deref())
+                    self.start(agent, environment.as_deref())
                         .map(|()| json_empty())
                 }
                 Err(error) => Err(error),
             },
             method::AGENT_STOP => match request.params::<AgentRef>() {
                 Ok(agent) => {
-                    self.stop_agent(&agent.agent).await;
+                    self.stop_agent(&agent).await;
                     Ok(json_empty())
                 }
                 Err(error) => Err(error),
             },
             method::AGENT_MCP_OPEN => match request.params::<AgentRef>() {
-                Ok(agent) => self.open_bridge(&agent.agent).and_then(|result| {
+                Ok(agent) => self.open_bridge(&agent).and_then(|result| {
                     serde_json::to_value(result).map_err(|error| {
                         RpcError::Protocol(format!("bridge result does not serialize: {error}"))
                     })
@@ -206,7 +205,11 @@ impl AcpHost {
             method::AGENT_MESSAGE => {
                 match notification.params::<AgentMessageParams>() {
                     Ok(params) => {
-                        let process = lock(&self.processes).get(&params.agent).cloned();
+                        let key = AgentRef {
+                            agent: params.agent,
+                            process: params.process,
+                        };
+                        let process = lock(&self.processes).get(&key).cloned();
                         match process {
                             Some(process) => {
                                 let _ = process.input.send(params.message.to_string());
@@ -214,7 +217,7 @@ impl AcpHost {
                             None => eprintln!(
                                 "cookie runtime: a message for ACP agent `{}`, which is not \
                                  running, was dropped",
-                                params.agent
+                                key.agent
                             ),
                         }
                     }
@@ -250,10 +253,12 @@ impl AcpHost {
     /// environment when there is one, under the agent's own `env`.
     fn start(
         self: &Arc<Self>,
-        agent: &str,
+        key: AgentRef,
         environment: Option<&ShellEnvironment>,
     ) -> Result<(), RpcError> {
-        let settings = lock(&self.agents).get(agent).cloned().ok_or_else(|| {
+        let agent = key.agent.as_str();
+        let agents = lock(&self.agents);
+        let settings = agents.get(agent).cloned().ok_or_else(|| {
             agent_error(agent, format!("the runtime hosts no ACP agent `{agent}`"))
         })?;
         if !settings.enabled {
@@ -263,7 +268,8 @@ impl AcpHost {
             ));
         }
         let mut processes = lock(&self.processes);
-        if processes.contains_key(agent) {
+        drop(agents);
+        if processes.contains_key(&key) {
             return Ok(());
         }
         let (program, arguments) = settings
@@ -322,16 +328,15 @@ impl AcpHost {
             reported: reported.clone(),
             bridges: Mutex::default(),
         });
-        processes.insert(agent.to_owned(), Arc::clone(&process));
+        processes.insert(key.clone(), Arc::clone(&process));
         drop(processes);
         let tail = DiagnosticTail::default();
         let stderr_done = CancellationToken::new();
         tokio::spawn(capture_stderr(stderr, tail.clone(), stderr_done.clone()));
         tokio::spawn(write_lines(stdin, input_rx, kill.clone()));
         let host = Arc::clone(self);
-        let name = agent.to_owned();
         tokio::spawn(async move {
-            host.relay_output(&name, stdout, &tail).await;
+            host.relay_output(&key, stdout, &tail).await;
             let (status, mut message) = wait_for(child, &kill).await;
             // Whether it crashed or was stopped, what it left in its process
             // group goes too, and the scope record stays until it has, so a
@@ -356,7 +361,7 @@ impl AcpHost {
             let _ =
                 tokio::time::timeout(std::time::Duration::from_secs(2), stderr_done.cancelled())
                     .await;
-            host.exited(&name, &process, status, message, &tail).await;
+            host.exited(&key, &process, status, message, &tail).await;
             reported.cancel();
         });
         Ok(())
@@ -366,12 +371,12 @@ impl AcpHost {
     /// it ends or the process is killed.
     async fn relay_output(
         &self,
-        agent: &str,
+        key: &AgentRef,
         stdout: tokio::process::ChildStdout,
         tail: &DiagnosticTail,
     ) {
         let kill = lock(&self.processes)
-            .get(agent)
+            .get(key)
             .map(|process| process.kill.clone())
             .unwrap_or_default();
         let mut lines = BufReader::new(stdout);
@@ -394,7 +399,8 @@ impl AcpHost {
             match serde_json::from_str::<serde_json::Value>(text) {
                 Ok(message) => {
                     let params = AgentMessageParams {
-                        agent: agent.to_owned(),
+                        agent: key.agent.clone(),
+                        process: key.process.clone(),
                         message,
                     };
                     if self
@@ -415,7 +421,7 @@ impl AcpHost {
 
     async fn exited(
         &self,
-        agent: &str,
+        key: &AgentRef,
         process: &Arc<AgentProcess>,
         status: Option<i32>,
         message: Option<String>,
@@ -424,10 +430,10 @@ impl AcpHost {
         {
             let mut processes = lock(&self.processes);
             if processes
-                .get(agent)
+                .get(key)
                 .is_some_and(|current| Arc::ptr_eq(current, process))
             {
-                processes.remove(agent);
+                processes.remove(key);
             }
         }
         for bridge in std::mem::take(&mut *lock(&process.bridges)) {
@@ -441,7 +447,8 @@ impl AcpHost {
             .notify(
                 method::AGENT_EXITED,
                 &AgentExitedParams {
-                    agent: agent.to_owned(),
+                    agent: key.agent.clone(),
+                    process: key.process.clone(),
                     status,
                     message,
                     stderr: tail.text().unwrap_or_default(),
@@ -454,8 +461,8 @@ impl AcpHost {
     /// `agent/exited` sent, so a daemon that stops its agents and then exits
     /// leaves none behind, and one that starts the agent again does not take
     /// the old process's exit for the new one's.
-    async fn stop_agent(&self, agent: &str) {
-        let reported = lock(&self.processes).get(agent).map(|process| {
+    async fn stop_agent(&self, key: &AgentRef) {
+        let reported = lock(&self.processes).get(key).map(|process| {
             process.kill.cancel();
             process.reported.clone()
         });
@@ -480,9 +487,10 @@ impl AcpHost {
         }
     }
 
-    fn open_bridge(self: &Arc<Self>, agent: &str) -> Result<AgentMcpOpenResult, RpcError> {
+    fn open_bridge(self: &Arc<Self>, key: &AgentRef) -> Result<AgentMcpOpenResult, RpcError> {
+        let agent = key.agent.as_str();
         let process = lock(&self.processes)
-            .get(agent)
+            .get(key)
             .cloned()
             .ok_or_else(|| agent_error(agent, format!("ACP agent `{agent}` is not running")))?;
         let listener = BridgeListener::bind().map_err(|error| {
@@ -493,7 +501,6 @@ impl AcpHost {
         command.extend(["--socket".to_owned(), listener.path().to_owned()]);
         let close = process.kill.child_token();
         let bridge = Arc::new(Bridge {
-            agent: agent.to_owned(),
             connections: Mutex::default(),
             close: close.clone(),
         });
@@ -593,7 +600,6 @@ impl AcpHost {
                 )
                 .await;
         }
-        let _ = &bridge.agent;
     }
 
     fn close_bridge(&self, bridge: &str) {

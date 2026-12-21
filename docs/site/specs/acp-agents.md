@@ -215,11 +215,17 @@ You review changes for this project before they are committed.
   reconnects with `session/resume` when the agent offers it, else
   `session/load` (its replay is ignored), else a new ACP session, which the
   session is told about.
-- **Processes:** one per agent per runtime, shared by its sessions, started on
-  first use, stopped after an idle period with no live session
-  (`[acp] idle_shutdown_ms`), with the runtime, and with the daemon.
-  `session/close` when the agent offers it, as a cookie session is deleted or
-  unloaded. A process exit fails the runs it served, with its stderr tail.
+- **Processes:** one per declaration, runtime and root session, shared with
+  that root's subagents. Older runtimes (before protocol 1.26.0) still share
+  one process per declaration on a connection. The process starts on first
+  use and stops after `[acp] idle_shutdown_ms` without work, or when the
+  runtime or daemon stops. Closing a session sends `session/close` when
+  offered. Archiving, unloading or deleting a root stops its unused processes.
+- **Interrupt:** if the agent has not ended the turn two seconds after
+  `session/cancel`, the daemon stops its process unless another use (such
+  as a subagent or a background command) holds it or other roots share it.
+  The run ends as cancelled. An unexpected exit instead fails the runs the
+  process served, with its stderr tail.
 - **Errors**, including `auth_required`, end the run as failed with the
   agent's message.
 - **The relay (runtime protocol, additive):**
@@ -230,6 +236,8 @@ You review changes for this project before they are committed.
   - `agent/message` carries one ACP JSON-RPC line in either direction,
     unchanged; `agent/exited` reports an exit with its status and stderr
     tail;
+  - since 1.26.0 these four messages and `agent/mcp_open` carry an optional
+    opaque `process` alongside the agent ID, absent for the shared process;
   - the daemon's `local` runtime does the same in process.
 
 ## 8. The agent's own permission requests
@@ -1368,9 +1376,9 @@ You review the change you are given and report findings; you do not edit.
   document's ID). Placement, the refusals, availability, and the
   one-offering-runtime rule for `runtime.attach` are unchanged, judged
   against those runtimes.
-- **One process per declaration and runtime.** `ProcessKey` already names
-  the runtime and the declaration, so `claude` and `claude-review` share
-  one agent process, each cookie session with its own ACP session.
+- **One process per declaration, runtime and root session.** `ProcessKey`
+  names all three, so `claude` and `claude-review` share a process within
+  one tree, each cookie session with its own ACP session.
   Everything a template sets is per ACP session already: the starting mode
   and config options, `models`, `hide_tools` (the MCP bridge is started
   per session), permissions, and the first prompt's body.
@@ -1410,7 +1418,7 @@ agent document reference in [agents](../extend/agents.md) lists
 
 **Tests.** Two documents over one declaration: both listed, each with its
 own permissions deciding the agent's requests and its own `hide_tools` in
-the bridge, one process serving both sessions; options reported in one
+the bridge, separate processes for separate roots; options reported in one
 session shown on the other's draft with its own `acp.mode` applied; a bare
 declaration beside its templates, and hidden by `enabled: false`; a
 document naming another declaration shadowing its own ID's (the

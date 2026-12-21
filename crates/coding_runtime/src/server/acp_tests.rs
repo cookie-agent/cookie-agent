@@ -128,6 +128,7 @@ impl Harness {
                 method::AGENT_MESSAGE,
                 &AgentMessageParams {
                     agent: agent.to_owned(),
+                    process: None,
                     message,
                 },
             )
@@ -168,6 +169,7 @@ async fn declared_agents_are_reported_and_relayed_until_they_exit() {
             method::AGENT_START,
             &AgentRef {
                 agent: "codex".into(),
+                process: None,
             },
         )
         .await
@@ -179,6 +181,7 @@ async fn declared_agents_are_reported_and_relayed_until_they_exit() {
             method::AGENT_START,
             &AgentRef {
                 agent: "codex".into(),
+                process: None,
             },
         )
         .await
@@ -201,6 +204,7 @@ async fn declared_agents_are_reported_and_relayed_until_they_exit() {
                 method::AGENT_START,
                 &AgentRef {
                     agent: agent.into(),
+                    process: None,
                 },
             )
             .await
@@ -259,6 +263,7 @@ async fn agent_stop_kills_the_process_and_reports_it() {
             method::AGENT_START,
             &AgentRef {
                 agent: "codex".into(),
+                process: None,
             },
         )
         .await
@@ -269,6 +274,7 @@ async fn agent_stop_kills_the_process_and_reports_it() {
             method::AGENT_STOP,
             &AgentRef {
                 agent: "codex".into(),
+                process: None,
             },
         )
         .await
@@ -329,6 +335,7 @@ async fn a_bridge_relays_each_connection_of_its_socket() {
             method::AGENT_MCP_OPEN,
             &AgentRef {
                 agent: "codex".into(),
+                process: None,
             },
         )
         .await
@@ -343,6 +350,7 @@ async fn a_bridge_relays_each_connection_of_its_socket() {
             method::AGENT_START,
             &AgentRef {
                 agent: "codex".into(),
+                process: None,
             },
         )
         .await
@@ -353,6 +361,7 @@ async fn a_bridge_relays_each_connection_of_its_socket() {
             method::AGENT_MCP_OPEN,
             &AgentRef {
                 agent: "codex".into(),
+                process: None,
             },
         )
         .await

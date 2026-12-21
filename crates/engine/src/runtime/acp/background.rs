@@ -51,7 +51,7 @@ pub(crate) struct AgentCommand {
     /// follow up.
     settles_at: Option<Instant>,
     /// Keeps the agent's process from idling out meanwhile.
-    _use: ProcessUse,
+    guard: ProcessUse,
 }
 
 impl Engine {
@@ -94,7 +94,7 @@ impl Engine {
                 display,
                 since: jiff::Timestamp::now(),
                 settles_at: None,
-                _use: ProcessUse::hold(&live.process, &self.inner),
+                guard: ProcessUse::hold(&live.process, &self.inner),
             });
         }
         self.notify_background_changed(live.session);
@@ -292,7 +292,10 @@ impl Engine {
         let removed = {
             let mut commands = self.acp_commands();
             let before = commands.len();
-            commands.retain(|command| command.session != session);
+            // A resumed session may already have commands on its new process.
+            commands.retain(|command| {
+                command.session != session || !command.guard.process.exited.is_cancelled()
+            });
             commands.len() != before
         };
         if removed {

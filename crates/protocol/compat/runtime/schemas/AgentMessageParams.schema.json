@@ -5,7 +5,14 @@
     "agent": {
       "type": "string"
     },
-    "message": true
+    "message": true,
+    "process": {
+      "description": "Opaque process name within this agent (since 1.26.0). Absent for\nthe single shared process.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
   },
   "required": [
     "agent",

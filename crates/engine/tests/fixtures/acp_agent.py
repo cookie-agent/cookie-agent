@@ -347,9 +347,29 @@ def state(session_id, name, **fields):
     update(session_id, {"sessionUpdate": "state_update", "state": name, **fields})
 
 
+# Fork and resume may come to another process. Keep these transcripts
+# beside the fixture log, in the test's private temporary directory.
+def transcript(session_id):
+    log_path = os.environ.get("ACP_FIXTURE_LOG")
+    if log_path and (env("ACP_FIXTURE_FORK") or env("ACP_FIXTURE_RESUME")):
+        return log_path + "." + os.path.basename(session_id)
+
+
+def saved(session_id):
+    path = transcript(session_id)
+    if path and os.path.exists(path):
+        with open(path, encoding="utf-8") as source:
+            return json.load(source)
+
+
 def finish(session_id, reason, usage=None, error=None):
     """Ends the session's work: `idle` with the stop reason. A prompt after
     it starts work of its own rather than steering this."""
+    path = transcript(session_id)
+    if path:
+        session = sessions[session_id]
+        with open(path, "w", encoding="utf-8") as target:
+            json.dump({key: session[key] for key in ("history", "mode", "model") if key in session}, target)
     fields = {"stopReason": reason}
     if usage is not None:
         fields["usage"] = usage
@@ -1067,7 +1087,7 @@ def fork(request_id, params):
     delay = os.environ.get("ACP_FIXTURE_FORK_DELAY")
     if delay:
         wait_out(params["sessionId"], delay)
-    source = sessions.get(params["sessionId"])
+    source = sessions.get(params["sessionId"]) or saved(params["sessionId"])
     if source is None:
         fail(request_id, -32002, "Resource not found: no such session")
         return
@@ -1132,7 +1152,7 @@ def handle(message):
         if env("ACP_FIXTURE_LOST"):
             fail(request_id, -32002, "Resource not found: no such session")
             return
-        sessions.setdefault(session_id, {"mode": "default", "model": "small"})
+        sessions.setdefault(session_id, saved(session_id) or {"mode": "default", "model": "small"})
         sessions[session_id]["mcpServers"] = params.get("mcpServers")
         sessions[session_id]["bridge"] = None
         # v2 snapshots the foreground state before the answer.

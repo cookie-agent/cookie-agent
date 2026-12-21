@@ -380,7 +380,7 @@ async fn the_sessions_other_workspaces_are_the_agents_additional_directories() {
     assert_eq!(new["cwd"], cwd.to_string_lossy().as_ref());
     assert_eq!(new["additionalDirectories"], serde_json::json!([second]));
     // A resume names them too.
-    super::acp::stop_process(engine).await;
+    super::acp::stop_process(engine, session).await;
     turn(engine, session, "second", "say again").await;
     let resume = acp
         .received()
@@ -455,7 +455,7 @@ async fn several_attachments_say_where_the_agents_builtin_tools_run() {
     );
     assert_eq!(received[0][4..], ["say hi"]);
     // A resumed ACP session already knows.
-    super::acp::stop_process(engine).await;
+    super::acp::stop_process(engine, session).await;
     turn(engine, session, "second", "say again").await;
     assert_eq!(
         session_starts(engine, session).pop().unwrap().how,

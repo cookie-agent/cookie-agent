@@ -29,7 +29,7 @@ use cookie_agent_protocol::{
     ToolOutputDeclaration, ToolPresentation, ToolSource, Usage, UserContentPart,
 };
 use cookie_agent_runtime_api::{
-    protocol::{AgentMcpOpenResult, AgentRef, method},
+    protocol::{AgentMcpOpenResult, method},
     rpc::IncomingRequest,
 };
 use futures_util::stream::{FuturesUnordered, StreamExt};
@@ -3583,7 +3583,10 @@ impl Engine {
                         Some(deadline) => tokio::time::sleep_until(deadline).await,
                         None => std::future::pending().await,
                     }
-                } => break None,
+                } => {
+                    self.inner.acp.processes.stop_if_unused(&process, 1, "cancel timed out").await;
+                    break None;
+                }
                 () = process.exited.cancelled() => break None,
                 answer = &mut request, if !answered => match answer {
                     Ok(response) => {
@@ -4410,7 +4413,7 @@ impl Engine {
         } else {
             Vec::new()
         };
-        let bridge = self.open_acp_bridge(session, agent, process).await;
+        let bridge = self.open_acp_bridge(process).await;
         // Bound before the agent hears of it: an agent connects its MCP
         // servers while it answers `session/new`.
         if let Ok(opened) = &bridge {
@@ -5018,19 +5021,12 @@ impl Engine {
         Ok(directories)
     }
 
-    async fn open_acp_bridge(
-        &self,
-        _session: SessionId,
-        agent: &RuntimeAgent,
-        process: &AgentProcess,
-    ) -> Result<AgentMcpOpenResult, String> {
+    async fn open_acp_bridge(&self, process: &AgentProcess) -> Result<AgentMcpOpenResult, String> {
         process
             .client
             .agent_request::<_, AgentMcpOpenResult>(
                 method::AGENT_MCP_OPEN,
-                &AgentRef {
-                    agent: agent.agent.to_string(),
-                },
+                &process.reference,
                 Duration::from_secs(30),
             )
             .await
@@ -5245,6 +5241,7 @@ impl Engine {
     pub(crate) async fn finish_acp_session_close(&self, closing: ClosingAcpSession) {
         let session = closing.live.session;
         self.end_live_session(closing.live, false).await;
+        self.inner.acp.processes.stop_owner(session).await;
         let mut gates = self
             .inner
             .acp

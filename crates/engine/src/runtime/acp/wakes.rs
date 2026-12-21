@@ -15,7 +15,7 @@ use std::sync::{Arc, atomic::Ordering};
 use std::time::Duration;
 
 use cookie_agent_protocol::{
-    AcpSessionUpdate, AgentId, ProducerDeliveryMode, ProducerIdempotencyKey, ProducerMessageId,
+    AcpSessionUpdate, ProducerDeliveryMode, ProducerIdempotencyKey, ProducerMessageId,
     ProducerOwner, SafeDisplayText, SessionId, SessionStatus, UserContent,
 };
 use serde_json::Value;
@@ -290,11 +290,7 @@ impl Engine {
             tokio::pin!(taken);
             taken.as_mut().enable();
             let task = take_task(&live);
-            if self
-                .start_acp_wake(live.session, live.agent.id.clone(), task)
-                .await
-                .is_err()
-            {
+            if self.start_acp_wake(live.clone(), task).await.is_err() {
                 continue;
             }
             if rounds.load(Ordering::SeqCst) == before {
@@ -317,20 +313,25 @@ impl Engine {
 
     /// Whether `live` is still its cookie session's ACP session.
     fn still_live(&self, live: &LiveSession) -> bool {
-        self.live_session(live.session)
-            .is_some_and(|known| known.acp_session_id == live.acp_session_id)
+        self.live_session(live.session).is_some_and(|known| {
+            Arc::ptr_eq(&known.process, &live.process)
+                && known.acp_session_id == live.acp_session_id
+        })
     }
 
-    /// Records that the session's ACP agent `agent` started work on its
+    /// Records that the agent of `live` started work on its
     /// own, which starts a run to show it; nothing when a run is already
     /// open, which takes the work in.
     async fn start_acp_wake(
         &self,
-        session: SessionId,
-        agent: AgentId,
+        live: LiveSession,
         task: Option<WakeTask>,
     ) -> Result<(), EngineError> {
+        let session = live.session;
         self.on_actor(session, move |engine| {
+            if live.process.exited.is_cancelled() || !engine.still_live(&live) {
+                return Ok(());
+            }
             let running = engine
                 .inner
                 .sessions
@@ -394,7 +395,7 @@ impl Engine {
                 Event::ProducerMessageAccepted {
                     message_id: ProducerMessageId::new_v7(),
                     producer_owner: ProducerOwner::AcpAgent {
-                        agent,
+                        agent: live.agent.id,
                         sender: child,
                     },
                     mode: ProducerDeliveryMode::Steer,

@@ -78,11 +78,12 @@ impl Engine {
         // The agents' own transcripts go with the sessions: each session's
         // ACP sessions are closed and deleted where the agent can.
         for (session, records) in acp_sessions {
-            self.delete_acp_sessions(session, records).await;
+            self.delete_acp_sessions(root, session, records).await;
         }
         for session in &deleted {
             self.close_acp_session(*session).await;
         }
+        self.inner.acp.processes.stop_owner(root).await;
         Ok(deleted)
     }
 

@@ -4,6 +4,12 @@ The runtime protocol's version is `MAJOR.MINOR.PATCH`
 (`cookie_agent_protocol::RUNTIME_PROTOCOL_VERSION`); a minor only adds and a
 major breaks (see [Version](runtime-protocol.md#version)).
 
+## 1.26.0
+
+- [ACP agents](runtime-protocol.md#acp-agents): `agent/start`, `agent/stop`,
+  `agent/message`, `agent/exited` and `agent/mcp_open` add an optional
+  `process` so one connection can carry several processes of an agent.
+
 ## 1.25.0
 
 - The settings add `processes` ([processes](runtime-protocol.md#processes)).

@@ -312,10 +312,12 @@ You review the change you are given and report findings; you do not edit.
   documents over `claude` running. A `claude.md` whose `acp.agent` names
   another declaration takes the ID, and the configuration status says the
   `claude` declaration is ignored.
-- **One process.** The documents over a declaration share its agent process
-  on each runtime, each cookie session with its own ACP session, and share
-  what the agent offered there (its models and options in the
-  pickers). Switching a session to another document starts a new ACP
+- **One process per root session.** Documents over the same declaration
+  share an agent process on a runtime within a session and its subagents.
+  Each session has its own ACP conversation. The models and options in
+  the pickers are shared across roots. Older runtimes (protocol before
+  1.26.0) also share the process across roots.
+  Switching a session to another document starts a new ACP
   session, and so does changing a document's `acp.agent`.
 - **`command` and `env` stay with the declaration**, so documents cannot
   change them; a different environment (another `CLAUDE_CONFIG_DIR`) is a
@@ -766,7 +768,11 @@ An ACP session works like any other in the [TUI](../clients/tui.md) and the
 - **Questions** from the agent dock as a panel or a card above the composer
   (see [Questions from the agent](#questions-from-the-agent) and
   [the TUI's questions](../clients/tui.md#questions)).
-- **Interrupting** a turn cancels it on the agent.
+- **Interrupting** a turn asks the agent to cancel it. If it keeps working
+  for two seconds, cookie stops its process, unless another run or background
+  command needs it or the runtime shares it across roots. The turn still
+  ends as cancelled. On your next message cookie starts the agent again
+  and asks it to resume the conversation.
 - **Compaction.** `/compact` runs the agent's own `compact` command when it
   offers one (Claude Code does), with the focus you give; otherwise it is
   refused with `` `<agent>` does not offer compaction ``. Cookie never

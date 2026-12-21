@@ -456,11 +456,15 @@ pub struct AgentsChangedParams {
     pub agents: Vec<AcpAgentReport>,
 }
 
-/// `agent/start` and `agent/stop`: one of the runtime's agents. Starting an
+/// `agent/start`, `agent/stop` and `agent/mcp_open`: one process. Starting an
 /// agent that runs already succeeds; so does stopping one that does not.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct AgentRef {
     pub agent: String,
+    /// Opaque process name within this agent (since 1.26.0). Absent for
+    /// the single shared process.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process: Option<String>,
 }
 
 /// `agent/message`: one ACP JSON-RPC message of `agent`'s process, as one
@@ -468,6 +472,10 @@ pub struct AgentRef {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct AgentMessageParams {
     pub agent: String,
+    /// Opaque process name within this agent (since 1.26.0). Absent for
+    /// the single shared process.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process: Option<String>,
     pub message: Value,
 }
 
@@ -475,6 +483,10 @@ pub struct AgentMessageParams {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct AgentExitedParams {
     pub agent: String,
+    /// Opaque process name within this agent (since 1.26.0). Absent for
+    /// the single shared process.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process: Option<String>,
     /// Its exit code; absent when a signal ended it or it failed to start.
     #[serde(default)]
     pub status: Option<i32>,

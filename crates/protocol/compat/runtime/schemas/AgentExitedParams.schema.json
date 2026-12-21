@@ -13,6 +13,13 @@
         "null"
       ]
     },
+    "process": {
+      "description": "Opaque process name within this agent (since 1.26.0). Absent for\nthe single shared process.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "status": {
       "default": null,
       "description": "Its exit code; absent when a signal ended it or it failed to start.",

@@ -686,6 +686,7 @@ impl super::super::Engine {
     /// them.
     pub(crate) async fn delete_acp_sessions(
         &self,
+        root: SessionId,
         session: SessionId,
         records: Vec<AcpSessionRecord>,
     ) {
@@ -716,26 +717,19 @@ impl super::super::Engine {
             }) else {
                 continue;
             };
-            // A per-session runtime's process is not started only to end
-            // a session on it.
-            if self.inner.runtimes.is_per_session(agent.runtime.as_str()) {
-                if let Some(process) = self
-                    .inner
-                    .acp
-                    .processes
-                    .running_of(agent.runtime.as_str(), agent.agent.as_str())
-                {
-                    end_agent_session(&process, &record.acp_session_id, false, true).await;
-                }
-                continue;
+            // Prefer the tree's own process. A detached transcript is deleted
+            // by ID: reuse a shared process rather than start one per tree.
+            let processes = &self.inner.acp.processes;
+            let key = super::process::ProcessKey {
+                runtime: agent.runtime.to_string(),
+                agent: agent.agent.to_string(),
+                owner: Some(root),
+            };
+            let mut acquired = processes.hold_running(&self.inner, &key).await;
+            if acquired.is_none() && !self.inner.runtimes.is_per_session(&key.runtime) {
+                acquired = processes.acquire(&self.inner, &agent, None).await.ok();
             }
-            if let Ok((process, _use)) = self
-                .inner
-                .acp
-                .processes
-                .acquire(&self.inner, &agent, Some(self.root_session_of(session)))
-                .await
-            {
+            if let Some((process, _use)) = acquired {
                 end_agent_session(&process, &record.acp_session_id, false, true).await;
             }
         }

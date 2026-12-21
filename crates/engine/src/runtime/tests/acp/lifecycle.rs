@@ -128,16 +128,13 @@ async fn the_probe_finds_whether_the_agents_fork_takes_a_fork_point() {
             .starts_with("cookie-fork-probe-")
     );
     assert!(requests(&acp, "session/delete").is_empty());
-    // A later session of the process records it at once.
+    // Another root probes its own process.
     let other = session_with(acp.engine(), &["say two"]).await;
-    assert_eq!(
-        session_starts(acp.engine(), other)[0].fork_point,
-        Some(true)
-    );
+    assert!(probed(acp.engine(), other).await);
     assert_eq!(session_starts(acp.engine(), other)[0].fork, Some(true));
     assert_eq!(
         requests(&acp, "session/fork").len(),
-        1,
+        2,
         "asked once per process"
     );
 
@@ -664,7 +661,7 @@ async fn deleting_a_session_deletes_its_agents_sessions_but_not_its_sources() {
         .unwrap()
         .acp_session_id
         .clone();
-    super::stop_process(engine).await;
+    super::stop_process(engine, child).await;
     delete(engine, child).await;
     let deleted = requests(&acp, "session/delete");
     assert_eq!(deleted.len(), 2, "{deleted:?}");

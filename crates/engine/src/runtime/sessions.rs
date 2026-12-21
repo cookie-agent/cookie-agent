@@ -1040,7 +1040,9 @@ impl Engine {
         if !acp_removed.is_empty() {
             let engine = self.clone();
             tokio::spawn(async move {
-                engine.delete_acp_sessions(session, acp_removed).await;
+                engine
+                    .delete_acp_sessions(engine.root_session_of(session), session, acp_removed)
+                    .await;
             });
         }
         let root = self.inner.artifacts.tree_for(session);
@@ -1256,8 +1258,12 @@ impl Engine {
                         .cloned()
                         .collect::<Vec<_>>()
                 });
-                self.delete_acp_sessions(forked, records.unwrap_or_default())
-                    .await;
+                self.delete_acp_sessions(
+                    self.root_session_of(forked),
+                    forked,
+                    records.unwrap_or_default(),
+                )
+                .await;
                 self.close_acp_session(forked).await;
                 self.forget_deleted_sessions(&HashSet::from([forked]));
                 if let Err(error) = self.inner.store.delete_children(&[forked]) {
