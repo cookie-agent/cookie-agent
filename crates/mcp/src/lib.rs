@@ -1865,7 +1865,9 @@ impl ServerRuntime {
             .collect::<Result<Vec<_>, _>>();
         before_commit();
         let publication = self.publication.lock().unwrap_or_else(|p| p.into_inner());
-        if self.superseded.is_cancelled()
+        // A late list_changed cannot restore a failed server; only a new connect can.
+        if self.current_state() == McpServerState::Failed
+            || self.superseded.is_cancelled()
             || self.list_generation.load(Ordering::Acquire) != generation
         {
             return;

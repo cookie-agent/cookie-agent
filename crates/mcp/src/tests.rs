@@ -1251,6 +1251,20 @@ async fn removing_server_cancels_pending_tool_list_refresh() {
 }
 
 #[test]
+fn a_relist_cannot_publish_tools_after_a_refresh_failure() {
+    let registry = registry(McpServerSource::UserFile);
+    let server = registry.server("fixture").expect("server");
+    server.set_status(McpServerState::Connected, None);
+    server.publish_refresh_failure(server.next_list_generation(), "list failed".into());
+    server.publish_tools(
+        server.next_list_generation(),
+        vec![Tool::new("new", "new", Arc::new(Map::new()))],
+    );
+    assert_eq!(registry.statuses()[0].state, McpServerState::Failed);
+    assert!(tool_names(&registry).is_empty());
+}
+
+#[test]
 fn stale_refresh_failure_cannot_invalidate_newer_publication() {
     let registry = registry(McpServerSource::UserFile);
     let server = registry.server("fixture").expect("server");
