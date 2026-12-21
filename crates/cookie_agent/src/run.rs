@@ -516,6 +516,10 @@ async fn prepare_run(
         .map_err(|error| PrepareError::setup(anyhow!(error)))?;
     let selection = resolve_selection(
         &snapshot.agents,
+        (
+            snapshot.default_agent.as_ref(),
+            engine.configuration().runtime.agents.default.is_some(),
+        ),
         &snapshot.models,
         &snapshot.providers,
         resumed.as_ref(),
@@ -637,6 +641,7 @@ fn resolve_prompt(args: &RunArgs, stdin: &mut dyn IoRead) -> anyhow::Result<Stri
 
 fn resolve_selection(
     agents: &[cookie_agent_protocol::AgentDescriptor],
+    (default_agent, configured): (Option<&AgentId>, bool),
     models: &[AvailableModelDescriptor],
     providers: &[cookie_agent_protocol::ProviderDescriptor],
     resumed: Option<&SessionMeta>,
@@ -671,12 +676,18 @@ fn resolve_selection(
                 && (agent.runnable_as_root || !root_session)
         })
     };
+    let default = cookie_agent_client_state::default_agent_id(default_agent);
     let default_agent = || {
         agents
             .iter()
             .filter(|agent| agent.runnable_as_root && agent.preset == preset)
-            .find(|agent| agent.id.as_str() == "primary")
+            .find(|agent| agent.id == default)
             .or_else(|| {
+                // A different agent can have different permissions. Only
+                // fall back when the default was implicit.
+                if configured {
+                    return None;
+                }
                 agents
                     .iter()
                     .find(|agent| agent.runnable_as_root && agent.preset == preset)
@@ -688,7 +699,13 @@ fn resolve_selection(
             .and_then(|selection| find(&selection.agent))
             .or_else(default_agent),
     }
-    .ok_or_else(|| anyhow!("selected agent is not available for this session"))?;
+    .ok_or_else(|| match &args.agent {
+        Some(id) => anyhow!("agent `{id}` is not available for this session"),
+        None if configured => anyhow!(
+            "default agent `{default}` cannot run here; choose an agent with --agent or change `[agents] default` in config.toml"
+        ),
+        None => anyhow!("selected agent is not available for this session"),
+    })?;
 
     // An ACP agent runs on its synthetic model, which no catalog lists: the
     // agent chooses its own model.
@@ -1410,13 +1427,21 @@ mod tests {
     #[test]
     fn an_acp_agent_runs_on_its_own_model_without_a_provider() {
         let agents = [acp_agent()];
-        let selection =
-            resolve_selection(&agents, &[], &[], None, None, &run_args(&["-a", "codex"]))
-                .expect("selected");
+        let selection = resolve_selection(
+            &agents,
+            (None, false),
+            &[],
+            &[],
+            None,
+            None,
+            &run_args(&["-a", "codex"]),
+        )
+        .expect("selected");
         assert_eq!(selection.agent.as_str(), "codex");
         assert_eq!(selection.model.model.to_string(), "acp/codex");
         let refused = resolve_selection(
             &agents,
+            (None, false),
             &[],
             &[],
             None,

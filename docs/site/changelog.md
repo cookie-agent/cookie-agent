@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: [`cookie run`](clients/cli.md#selection-and-limits) respects the configured default agent and its permissions. If that agent cannot run, the command asks for another agent instead of silently starting a different one.
 - Fixed: a daemon killed while saving an agent in a preset folder no longer leaves a temporary file there that keeps the configuration from loading ([agents](extend/agents.md)).
 - Fixed: deleting an agent whose file is a symbolic link (one kept in a dotfiles folder, say) now removes the link and leaves the file it points to, instead of deleting that file and leaving a dangling link that kept the configuration from loading ([agents](extend/agents.md)).
 - Long sessions with many images no longer lose the earlier thinking and the prompt cache past 20 images: images are sent as a copy of at most 2000 px a side, a request keeps its images within 18 MiB, and the oldest images are removed only when a provider refuses a request for its images, which also gives the per-provider image counts instead of 20 for every model ([image limits](specs/image-limits.md); client protocol 5.2.0, plugin protocol 4.7.0).

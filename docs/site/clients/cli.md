@@ -1155,8 +1155,13 @@ printf '%s\n' 'Review this workspace' | cookie run -p -
 
 ### Selection and limits
 
-The default agent is the root-runnable `primary` agent, or the first
-root-runnable agent. The default model is its first live fallback, including a
+A new run takes `[agents] default`. If unset, it tries `primary`, then the
+first agent that can start a session in the selected preset. A resumed run
+keeps its previous agent if available. `--agent` takes precedence. If a
+configured default cannot run, `cookie run` stops rather than silently
+switching to an agent with different permissions.
+
+The default model is the agent's first live fallback, including a
 valid variant; if none is live, the first available model and its default
 variant are used. Select an agent preset with `--preset`; override the effective
 selection with `-a/--agent`, `-m/--model`, and `--variant`. Use `--variant base`

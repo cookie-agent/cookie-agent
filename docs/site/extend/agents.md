@@ -476,8 +476,10 @@ a later turn falls back to when its own agent is gone. Unset, it is
 that ID, disabled, or not `primary` or `all`) is a configuration diagnostic,
 not a load error, since the official agents arrive after the configuration
 loads; new sessions then start on the first agent that can run as a root,
-and creating one fails when there is none. Clients read the default from
-the agent listing.
+and creating one fails when there is none. The exception is `cookie run`:
+if you set a default that cannot run, it asks you to choose another agent
+with `--agent` rather than risk changing permissions. Clients read the
+default from the agent listing.
 
 There is no starter kit: onboarding sets the models, and fetches the
 official agents when the default agent is missing.
@@ -566,7 +568,7 @@ always shows what ran.
 A later turn resolves against the live configuration. When the selection it
 continues from names a preset, agent, model, or variant that no longer exists,
 the turn falls back instead of failing: an unknown preset to the shared agents,
-a missing agent to `primary` (or the first root-runnable agent), and a missing
+a missing agent to the default agent as described above, and a missing
 model to the agent's first available model. An explicitly requested agent or
 model that does not exist is still an error.
 

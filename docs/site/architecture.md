@@ -265,7 +265,7 @@ or store changes cannot change a run's model behavior midway. Nothing is
 persisted beyond the run's events, which record the bindings as a description
 of what ran. A later turn resolves afresh and best-effort: a history-derived
 selection whose agent, model, or variant is gone falls back to the default
-agent (`primary`, else the first root-runnable one) or the agent's default
+agent (`[agents] default`, `primary` when unset) or the agent's default
 model, while earlier turns keep showing what they actually used.
 
 Local selection/pricing identity is distinct from the effective provider wire
