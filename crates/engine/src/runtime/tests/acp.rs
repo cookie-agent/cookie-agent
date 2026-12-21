@@ -744,6 +744,35 @@ async fn two_roots_start_the_same_agent_separately_and_receive_their_own_replies
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn stop_interrupts_agent_startup_and_session_open() {
+    for method in ["initialize", "session/new"] {
+        let acp = acp_fixture(&[("ACP_FIXTURE_STALL", method)], &[]).await;
+        let engine = acp.engine();
+        let session = engine.create_session(selection()).unwrap().session_id;
+        let run = start(engine, session, "stuck", "say hi").await;
+        with_watchdog(method, async {
+            while !acp.received_methods().iter().any(|m| m == method) {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await;
+        engine.cancel_run(run, origin()).await.unwrap();
+        let outcome = tokio::time::timeout(
+            std::time::Duration::from_secs(8),
+            finished(engine, session, run),
+        )
+        .await
+        .expect("stop does not wait for the request timeout");
+        assert!(matches!(outcome, RunOutcome::Cancelled { .. }));
+        assert_eq!(acp_state_of(engine, session), (false, 0));
+        assert_eq!(
+            acp.received_methods().iter().any(|m| m == "session/new"),
+            method == "session/new"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_ignored_cancel_stops_only_its_roots_process_and_the_next_turn_resumes() {
     let markers = private_tempdir();
     let pid = markers.path().join("agent.pid");

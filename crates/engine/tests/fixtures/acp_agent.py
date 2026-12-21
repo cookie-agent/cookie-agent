@@ -1119,6 +1119,8 @@ def handle(message):
             replies[request_id] = message
             state_lock.notify_all()
         return
+    if method == os.environ.get("ACP_FIXTURE_STALL"):
+        return
     if method == "initialize":
         client_capabilities.update(params.get("capabilities") or {})
         rich = not env("ACP_FIXTURE_IMAGE_ONLY")

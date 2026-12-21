@@ -3149,6 +3149,15 @@ impl Engine {
         // Another agent's turns came last: the agent starts from a summary
         // of the session (`docs/site/specs/agent-switch-handoff.md`).
         let seed = self.acp_handoff(&active, run_id, &agent.id).await?;
+        let processes = &self.inner.acp.processes;
+        let acquired = processes
+            .acquire_until(
+                &self.inner,
+                &agent,
+                Some(self.root_session_of(active.session)),
+                &active.cancellation,
+            )
+            .await;
         if active.cancellation.is_cancelled() {
             // As a stop before the run's loop: a wake's work (the agent's
             // own subagent's, say) is under way and hears of it only so.
@@ -3156,19 +3165,16 @@ impl Engine {
             self.append_run_cancelled_once(&active, run_id, None)?;
             return Ok(());
         }
-        let (process, _use) = self
-            .inner
-            .acp
-            .processes
-            .acquire(
-                &self.inner,
-                &agent,
-                Some(self.root_session_of(active.session)),
-            )
-            .await
-            .map_err(EngineError::Acp)?;
-        let live = self
-            .acp_session(
+        let (process, _use) = acquired.map_err(EngineError::Acp)?;
+        let live = tokio::select! {
+            biased;
+            () = active.cancellation.cancelled() => {
+                self.cancel_live_acp_session(active.session).await;
+                processes.stop_if_unused(&process, 1, "session open cancelled").await;
+                self.append_run_cancelled_once(&active, run_id, None)?;
+                return Ok(());
+            }
+            opened = self.acp_session(
                 active.session,
                 Some(run_id),
                 &agent,
@@ -3176,8 +3182,8 @@ impl Engine {
                 &process,
                 Some(&active.policy),
                 seed,
-            )
-            .await?;
+            ) => opened?,
+        };
         let home = process.client.home();
         let platform = process.client.platform();
         // The names of the tools the bridge lists and, for tools on demand,

@@ -397,6 +397,18 @@ impl Processes {
         agent: &RuntimeAgent,
         root: Option<SessionId>,
     ) -> Result<(Arc<AgentProcess>, ProcessUse), String> {
+        self.acquire_until(inner, agent, root, &CancellationToken::new())
+            .await
+    }
+
+    pub(super) async fn acquire_until(
+        &self,
+        inner: &Arc<super::super::Inner>,
+        agent: &RuntimeAgent,
+        root: Option<SessionId>,
+        cancel: &CancellationToken,
+    ) -> Result<(Arc<AgentProcess>, ProcessUse), String> {
+        let cancelled = || "agent startup cancelled".to_owned();
         let runtime = agent.runtime.as_str();
         // A sessionless check can use any initialized process, including
         // one on a per-session runtime it could not start itself.
@@ -407,10 +419,14 @@ impl Processes {
             return Ok(acquired);
         }
         let per_session = inner.runtimes.is_per_session(runtime);
-        let client = inner
-            .runtimes
-            .agent_connection(runtime, root.filter(|_| per_session))
-            .await?
+        let client = cancel
+            .run_until_cancelled(
+                inner
+                    .runtimes
+                    .agent_connection(runtime, root.filter(|_| per_session)),
+            )
+            .await
+            .ok_or_else(cancelled)??
             .0;
         let split = client.protocol_version().is_some_and(|version| {
             version
@@ -422,10 +438,26 @@ impl Processes {
             agent: agent.agent.to_string(),
             owner: root.filter(|_| per_session || split),
         };
-        let _gate = self.gate(&key).await;
+        let _gate = cancel
+            .run_until_cancelled(self.gate(&key))
+            .await
+            .ok_or_else(cancelled)?;
         let process = match self.running(&key) {
             Some(process) => process,
-            None => self.start(client, key, split).await?,
+            None => match cancel
+                .run_until_cancelled(self.start(client, key.clone(), split))
+                .await
+            {
+                Some(started) => started?,
+                None => {
+                    // Still under the gate: only our own unfinished start
+                    // can be registered here, never another run's process.
+                    if let Some(pending) = self.running(&key) {
+                        self.stop(&pending, &cancelled()).await;
+                    }
+                    return Err(cancelled());
+                }
+            },
         };
         let guard = ProcessUse::hold(&process, inner);
         Ok((process, guard))
