@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: artifact cleanup keeps files used by [archived subagents](engine/sessions.md#archiving), even when another process archived them or an archive index is unreadable.
 - Fixed: after a failed write, retrying no longer loses the next record from [session history](engine/sessions.md#restart_recovery).
 - Fixed: a failed `memory_read` no longer lets the agent overwrite a [memory](concepts/memory.md) it has not seen.
 - A fresh `cookie run` now explains how to [set up an agent](quickstart.md) with `/onboard`.

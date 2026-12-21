@@ -350,7 +350,7 @@ impl SessionStore {
         }
         // Archived subagents' blobs stay in the tree's store while they are
         // packed (`docs/site/specs/large-sessions.md` section 3.1).
-        let archived = self.archived_blobs(root);
+        let archived = self.archived_blobs(root)?;
         let late = crate::events::artifact_refs::resolve_late_manifests(dir, |digest| {
             owners.contains(digest) || archived.contains(digest)
         })

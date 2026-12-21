@@ -480,14 +480,53 @@ impl SessionStore {
             .collect()
     }
 
-    /// The digests the archived subagents of `root` own, which artifact
-    /// collection keeps.
-    pub(super) fn archived_blobs(&self, root: SessionId) -> HashSet<String> {
-        self.child_archives(root)
-            .indexes
-            .iter()
-            .flat_map(|index| index.blobs.iter().cloned())
-            .collect()
+    /// Collection holds the tree lock. Unlike the display cache, its inventory
+    /// must be fresh and complete, including archives mid-restore. Look for
+    /// the archive itself too: a missing index is not proof of no owners.
+    pub(super) fn archived_blobs(&self, root: SessionId) -> Result<HashSet<String>, SessionError> {
+        let dir = self.subagents_dir(root);
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(HashSet::new()),
+            Err(error) => return Err(io_at(&dir)(error)),
+        };
+        let mut heads = HashSet::new();
+        let mut blobs = HashSet::new();
+        for entry in entries {
+            let entry = entry.map_err(io_at(&dir))?;
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            let Some(head) = [ARCHIVE_SUFFIX, RESTORING_SUFFIX, ARCHIVE_INDEX_SUFFIX]
+                .iter()
+                .find_map(|suffix| name.strip_suffix(suffix))
+            else {
+                continue;
+            };
+            let head = head.parse::<SessionId>().map_err(|_| {
+                io_at(&entry.path())(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "invalid archive name",
+                ))
+            })?;
+            if !heads.insert(head) {
+                continue;
+            }
+            let path = dir.join(index_name(head));
+            let metadata = fs::symlink_metadata(&path).map_err(io_at(&path))?;
+            let index = metadata
+                .is_file()
+                .then(|| read_index(&path))
+                .flatten()
+                .filter(|index| index.session_id == head && index.head().is_some())
+                .ok_or_else(|| {
+                    io_at(&path)(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "unreadable or mismatched archive index",
+                    ))
+                })?;
+            blobs.extend(index.blobs);
+        }
+        Ok(blobs)
     }
 
     fn root_archive_path(&self, root: SessionId) -> PathBuf {
