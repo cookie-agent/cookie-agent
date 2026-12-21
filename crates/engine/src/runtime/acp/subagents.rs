@@ -109,13 +109,14 @@ impl Engine {
 
     /// Whether an agent's subagent of `session`'s works.
     pub(crate) fn acp_subagent_working(&self, session: SessionId) -> bool {
-        self.inner
-            .acp
-            .working_subagents
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        // A child's parent is fixed, but finding it can load a summary.
+        let working = super::lock(&self.inner.acp.working_subagents)
             .iter()
-            .any(|child| self.inner.store.parent_of(*child) == Some(session))
+            .copied()
+            .collect::<Vec<_>>();
+        working
+            .into_iter()
+            .any(|child| self.inner.store.parent_of(child) == Some(session))
     }
 
     /// Makes the cookie session of the agent's subagent `child_acp`, a
