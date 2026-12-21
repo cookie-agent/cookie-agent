@@ -310,7 +310,7 @@ impl Engine {
                 "`global` cannot be detached".to_owned(),
             ));
         }
-        let running = self.background_calls_on(session, &attachment);
+        let running = self.inner.background.running_calls_of(session, runtime_id);
         if !running.is_empty() {
             return Err(EngineError::Runtime(format!(
                 "calls still run on `{runtime_id}/{capability}`: {}; stop each with \
@@ -379,29 +379,6 @@ impl Engine {
                 attachment.runtime_id == target.runtime_id
                     && attachment.capability == target.capability
             })
-    }
-
-    /// `session`'s background calls still running on `attachment`: a call
-    /// of one of its tools, by its bare or its `<attachment>_` name.
-    fn background_calls_on(
-        &self,
-        session: SessionId,
-        attachment: &RuntimeAttachment,
-    ) -> Vec<String> {
-        let Some(instance) = self
-            .inner
-            .runtimes
-            .instance(self.root_session_of(session), attachment)
-        else {
-            return Vec::new();
-        };
-        let bare = tool_names(&instance, &SessionToolContext::new(session));
-        let tools = bare
-            .iter()
-            .map(|tool| format!("{}_{tool}", attachment.name))
-            .chain(bare.iter().cloned())
-            .collect();
-        self.inner.background.running_calls_of(session, &tools)
     }
 
     /// Refuses `instance` when one of its tools has the name of a tool that

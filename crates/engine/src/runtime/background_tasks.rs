@@ -97,19 +97,14 @@ impl BackgroundTaskState {
             .retain(|job| !deleted.contains(&job.session));
     }
 
-    /// The background calls of `session` still running whose tool is one of
-    /// `tools`, as `job (tool)`.
-    pub(crate) fn running_calls_of(
-        &self,
-        session: SessionId,
-        tools: &std::collections::BTreeSet<String>,
-    ) -> Vec<String> {
+    /// Background calls of `session` still using `runtime`, as `job (tool)`.
+    pub(crate) fn running_calls_of(&self, session: SessionId, runtime: &str) -> Vec<String> {
         let mut calls = self
             .jobs
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .values()
-            .filter(|job| job.session == session && tools.contains(&job.tool))
+            .filter(|job| job.session == session && job.runtimes.iter().any(|id| id == runtime))
             .map(|job| format!("{} ({})", job.job, job.tool))
             .collect::<Vec<_>>();
         calls.sort();
@@ -129,7 +124,7 @@ impl BackgroundTaskState {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .values()
-            .filter_map(|job| job.runtime.clone())
+            .flat_map(|job| job.runtimes.iter().cloned())
             .collect()
     }
 
@@ -140,7 +135,7 @@ impl BackgroundTaskState {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .values()
-            .filter_map(|job| Some((job.session, job.runtime.clone()?)))
+            .flat_map(|job| job.runtimes.iter().map(|id| (job.session, id.clone())))
             .collect()
     }
 }
@@ -149,8 +144,8 @@ pub(crate) use cookie_agent_protocol::BackgroundActor;
 
 struct Job {
     session: SessionId,
-    /// The runtime the call executes on; `None` for a base-layer tool.
-    runtime: Option<String>,
+    /// The runtime the call executes on, or both endpoints of a transfer.
+    runtimes: Vec<String>,
     job: String,
     tool: String,
     display: Option<String>,
@@ -248,8 +243,8 @@ pub(super) struct DetachedCall {
     pub(super) tool_call_id: ToolCallId,
     /// The tool's published name.
     pub(super) tool: String,
-    /// The runtime the tool executes on; `None` for a base-layer tool.
-    pub(super) runtime: Option<String>,
+    /// The runtime the call executes on, or both endpoints of a transfer.
+    pub(super) runtimes: Vec<String>,
     /// The call's display argument, for the notification row.
     pub(super) display: Option<String>,
     pub(super) by: BackgroundActor,
@@ -289,7 +284,7 @@ impl Engine {
                 call.tool_call_id,
                 Job {
                     session: call.session,
-                    runtime: call.runtime.clone(),
+                    runtimes: call.runtimes.clone(),
                     job: job.clone(),
                     tool: call.tool.clone(),
                     display: call.display.clone(),

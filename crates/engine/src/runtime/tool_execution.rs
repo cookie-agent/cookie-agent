@@ -1224,7 +1224,12 @@ impl Engine {
                                 session: active.session,
                                 tool_call_id: call.id,
                                 tool: call.name.clone(),
-                                runtime: runtime.clone(),
+                                runtimes: if call.name == crate::machines_tool::TRANSFER {
+                                    prepared.resource_scopes().iter()
+                                        .map(|scope| scope.runtime.clone()).collect()
+                                } else {
+                                    runtime.into_iter().collect()
+                                },
                                 display: presentation
                                     .primary_argument
                                     .as_ref()
