@@ -4111,14 +4111,24 @@ impl SessionStore {
         if self.tree_load_pending_for(id) {
             self.ensure_tree_for(id)?;
         }
-        let _mutation = self.lock_mutation();
-        self.ensure_open()?;
-        let projection = self.get(id)?;
-        if !projection.log.is_persisted() {
-            self.persist_buffered(id, &projection)?;
-            self.journal_root(&projection.meta);
+        // Use the same slot and tree publication gate as a first append.
+        // Buffered sessions stay resident. Never wait for a cold reopen
+        // under the slot: the reopen takes it to install its projection.
+        loop {
+            let mutation = self.lock_session(id);
+            self.ensure_open()?;
+            if let Some(projection) = self.get_resident(id) {
+                if !projection.log.is_persisted() {
+                    self.persist_buffered(id, &projection)?;
+                    self.journal_root(&projection.meta);
+                }
+                return Ok(());
+            }
+            drop(mutation);
+            if self.get(id)?.log.is_persisted() {
+                return Ok(());
+            }
         }
-        Ok(())
     }
 
     #[must_use]
