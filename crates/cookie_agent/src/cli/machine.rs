@@ -118,7 +118,7 @@ pub(crate) async fn run_machine_with(
             let token = client
                 .runtime_token()
                 .await
-                .context("machines.runtime_token failed")?
+                .context("machine.runtime_token failed")?
                 .token
                 .context("this daemon serves without a runtime token")?;
             Ok(vec![token])

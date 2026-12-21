@@ -285,8 +285,9 @@ ticket cookie, `HMAC-SHA256` of the daemon token, which the handshake hands
 to an authenticated client, or the token itself in `Authorization`; without
 either it gets `401`, whatever plugin it names. Public paths a plugin
 declares skip the check, never for a path with `.` or `..` segments or
-encoded slashes. The cookie opens plugin pages only, never `/ws` or
-`/runtime`, and the daemon removes it and its token before forwarding.
+encoded slashes. The cookie opens plugin pages and
+[web forwards](../sessions/forwards.md) only, never `/ws` or `/runtime`, and
+the daemon removes it and its token before forwarding.
 
 Plugin pages share the web page's origin and are not sandboxed, so a
 plugin's page script, or an XSS in it, can read the daemon token the web

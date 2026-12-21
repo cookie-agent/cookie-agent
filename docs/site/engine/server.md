@@ -28,15 +28,17 @@ By default the daemon binds IPv4 loopback at the configured port. Its bearer
 token is `[server] token`: when the configuration has none, the daemon
 generates one at its first start and writes it there, so it stays the same
 across restarts. Its first stdout line (`daemon-ready {"url":...}`) carries
-only the URL it listens at, not the token. Clients and dial-in runtimes on this
-machine read it from the same `config.toml`; elsewhere, pass `--token`, set
-`COOKIE_DAEMON_TOKEN`, or copy it into that machine's `[server] token`. See the
+only the URL it listens at, not the token. Clients on this machine read it from
+the same `config.toml`; elsewhere, pass `--token`, set `COOKIE_DAEMON_TOKEN`, or
+copy it into that machine's `[server] token`. See the
 [security contract](../daemon/security.md#daemon-authentication-token).
 
 Runtimes that dial in present `[server] runtime_token` instead, which opens
 `/runtime` and nothing else, so a machine that serves as a runtime never
 holds the client token. The daemon creates it the same way, and
-`cookie machine runtime-token` prints it. See
+`cookie machine runtime-token` prints it; on the runtime's machine, pass it as
+`--token`, set `COOKIE_RUNTIME_TOKEN`, or copy it into `[server] runtime_token`.
+See
 [Runtimes that dial in](../runtimes/dial-in.md).
 
 Plain `cookie` on this machine uses a daemon listening at
