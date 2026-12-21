@@ -68,7 +68,7 @@ pub(super) struct TerminalUpdate {
     pub id: String,
     /// The decoded bytes: the whole output so far for a snapshot, else the
     /// bytes to append.
-    pub output: Option<String>,
+    pub output: Option<Vec<u8>>,
     /// `output` replaces what came before.
     pub snapshot: bool,
     pub exit: Option<Exit>,
@@ -84,10 +84,9 @@ impl TerminalUpdate {
             .filter(|id| !id.is_empty())?
             .to_owned();
         let decode = |data: &Value| {
-            let bytes = base64::engine::general_purpose::STANDARD
+            base64::engine::general_purpose::STANDARD
                 .decode(data.as_str()?)
-                .ok()?;
-            Some(String::from_utf8_lossy(&bytes).into_owned())
+                .ok()
         };
         match kind {
             "terminal_output_chunk" => Some(Self {
@@ -124,14 +123,25 @@ impl TerminalUpdate {
 
     /// What to apply, given that `written` bytes of output came before: a
     /// snapshot adds only what extends them.
-    pub(super) fn meta(self, written: usize) -> TerminalMeta {
-        let output = match self.output {
-            Some(output) if self.snapshot => output
-                .get(written..)
-                .filter(|added| !added.is_empty())
-                .map(str::to_owned),
-            output => output.filter(|output| !output.is_empty()),
+    pub(super) fn meta(self, written: &mut usize, pending: &mut Vec<u8>) -> TerminalMeta {
+        let bytes = self.output.as_deref().unwrap_or_default();
+        let added = if self.snapshot {
+            bytes.get(*written..).unwrap_or_default()
+        } else {
+            bytes
         };
+        *written += added.len();
+        // Chunks split bytes, not characters. Carry an unfinished code point
+        // into the next chunk; count snapshot offsets before lossy decoding.
+        let mut bytes = std::mem::take(pending);
+        bytes.extend_from_slice(added);
+        if self.exit.is_none()
+            && let Err(error) = std::str::from_utf8(&bytes)
+            && error.error_len().is_none()
+        {
+            *pending = bytes.split_off(error.valid_up_to());
+        }
+        let output = (!bytes.is_empty()).then(|| String::from_utf8_lossy(&bytes).into_owned());
         TerminalMeta {
             id: Some(self.id),
             output,
@@ -421,9 +431,11 @@ mod tests {
         )
         .unwrap();
         assert!(update.snapshot);
-        assert_eq!(update.output.as_deref(), Some("one\ntwo\n"));
+        assert_eq!(update.output.as_deref(), Some(b"one\ntwo\n".as_slice()));
         // A snapshot adds only what extends the output already shown.
-        let meta = update.meta(4);
+        let mut written = 4;
+        let mut pending = Vec::new();
+        let meta = update.meta(&mut written, &mut pending);
         assert_eq!(meta.output.as_deref(), Some("two\n"));
         assert_eq!(
             meta.exit,
@@ -437,7 +449,21 @@ mod tests {
             &serde_json::json!({"terminalId": "t1", "data": "dGhyZWUK"}),
         )
         .unwrap();
-        assert_eq!(chunk.meta(100).output.as_deref(), Some("three\n"));
+        assert_eq!(
+            chunk.meta(&mut written, &mut pending).output.as_deref(),
+            Some("three\n")
+        );
+        let mut chunk = |data: &str| {
+            TerminalUpdate::read(
+                "terminal_output_chunk",
+                &serde_json::json!({"terminalId": "t1", "data": data}),
+            )
+            .unwrap()
+            .meta(&mut written, &mut pending)
+            .output
+        };
+        assert_eq!(chunk("4g=="), None);
+        assert_eq!(chunk("gqw=").as_deref(), Some("€"));
         assert_eq!(
             TerminalUpdate::read("terminal_update", &serde_json::json!({})),
             None,

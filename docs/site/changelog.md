@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: [ACP terminal output](extend/acp-agents.md) preserves characters split across two chunks.
 - Fixed: deleting a session clears its [ACP background commands](extend/acp-agents.md) so they no longer keep the agent running or block an idle restart.
 - Fixed: Stop now interrupts [ACP agent](extend/acp-agents.md) startup and session setup instead of waiting for the agent to answer.
 - Fixed: a crashed [ACP agent](extend/acp-agents.md) no longer leaves the run waiting on a child process that inherited its output, and oversized responses end the run with an error.

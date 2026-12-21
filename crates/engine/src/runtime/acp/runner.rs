@@ -1057,6 +1057,7 @@ struct TerminalRoute {
     call: Option<String>,
     /// The bytes of output applied, which a snapshot extends.
     written: usize,
+    pending: Vec<u8>,
     waiting: terminal::TerminalMeta,
 }
 
@@ -1905,8 +1906,7 @@ impl Turn<'_> {
                     .await?;
                 }
                 let route = self.terminals.entry(read.id.clone()).or_default();
-                let meta = read.meta(route.written);
-                route.written += meta.output.as_ref().map_or(0, String::len);
+                let meta = read.meta(&mut route.written, &mut route.pending);
                 match route.call.clone() {
                     Some(call) => {
                         self.show_call_with(
