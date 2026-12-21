@@ -1884,6 +1884,7 @@ impl Engine {
                             content: self.delegate_input(entry).into(),
                         },
                         origin: super::event_origin(cookie_agent_protocol::DELEGATION_ORIGIN),
+                        queued_seq: None,
                         admission,
                         reply,
                     }

@@ -306,6 +306,7 @@ impl Engine {
         admission: Option<(InvocationId, u64)>,
         producer_start: bool,
         admitted: Option<tokio::sync::oneshot::Sender<RunId>>,
+        queued_seq: Option<u64>,
     ) -> Result<RunStartResult, EngineError> {
         // A restart that is due refuses new runs; one still waiting counts
         // this start until the run is active, where it counts the run.
@@ -712,6 +713,19 @@ impl Engine {
             let session = params.session;
             self.on_actor_unreconciled(session, move |engine| {
                 engine.commit_producer_start(session, run_id, run_started)
+            })
+            .await
+        } else if let Some(seq) = queued_seq {
+            // A client can recall the input during setup. Check on the
+            // session actor, in the same command that consumes the entry.
+            let session = params.session;
+            let origin = origin.clone();
+            self.on_actor(session, move |engine| {
+                let log = engine.inner.store.log(session)?;
+                if log.state().queue().get(seq).is_none() {
+                    return Err(EngineError::ToolFailed("queued input was recalled".into()));
+                }
+                engine.append_acknowledged_direct(session, Some(run_id), origin, run_started)
             })
             .await
         } else if admitted.is_some() {

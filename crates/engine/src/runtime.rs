@@ -1023,6 +1023,7 @@ enum SessionCommand {
     },
     Start {
         params: RunStartParams,
+        queued_seq: Option<u64>,
         origin: cookie_agent_protocol::EventOrigin,
         admission: Option<(InvocationId, u64)>,
         reply: oneshot::Sender<Result<RunStartResult, EngineError>>,

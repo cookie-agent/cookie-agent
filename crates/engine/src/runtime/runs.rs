@@ -107,6 +107,15 @@ impl Engine {
         params: RunStartParams,
         origin: EventOrigin,
     ) -> Result<RunStartResult, EngineError> {
+        self.start_user_run(params, origin, None).await
+    }
+
+    pub(super) async fn start_user_run(
+        &self,
+        params: RunStartParams,
+        origin: EventOrigin,
+        queued_seq: Option<u64>,
+    ) -> Result<RunStartResult, EngineError> {
         let session = params.session;
         self.ensure_appendable(session)?;
         // A run that names no runtime for the session's ACP agent keeps the
@@ -123,6 +132,7 @@ impl Engine {
             params,
             origin,
             admission: None,
+            queued_seq,
             reply,
         })
         .await

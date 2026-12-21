@@ -1697,6 +1697,7 @@ impl Engine {
             }
             SessionCommand::Start {
                 params,
+                queued_seq,
                 origin,
                 admission,
                 reply,
@@ -1718,6 +1719,7 @@ impl Engine {
                             admission,
                             false,
                             admission.is_none().then_some(admitted),
+                            queued_seq,
                         );
                         tokio::pin!(start);
                         let mut reply = Some(reply);

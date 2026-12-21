@@ -289,7 +289,7 @@ impl Engine {
                 .clone()
                 .unwrap_or_else(|| super::event_origin("user"));
             let started = self
-                .start_run(
+                .start_user_run(
                     RunStartParams {
                         reset_fallback: false,
                         session,
@@ -298,8 +298,17 @@ impl Engine {
                         content: head.content,
                     },
                     origin,
+                    Some(head.queued_seq),
                 )
                 .await;
+            // A recall during setup leaves the next entry untouched,
+            // even if setup failed before the actor checked the queue.
+            if started.is_err()
+                && let Ok(log) = self.inner.store.log(session)
+                && log.state().queue().get(head.queued_seq).is_none()
+            {
+                continue;
+            }
             let outcome = match started {
                 // The started run consumed the entry; a client's run that
                 // won the race keeps the queue waiting for its completion.
