@@ -232,7 +232,7 @@ max_bytes = 1073741824
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `max_bytes` | integer | `0` | The most bytes one transfer moves: a file's size, or a folder's files together. `0` or less means no limit. |
+| `max_bytes` | integer | `0` | The most bytes one transfer moves: a file's size or the size of a folder's tar archive, including headers and padding. `0` or less means no limit. |
 
 [`transfer`](../reference/tools.md#transfer) copies a file or a folder to
 one of a session's machines, from another of its machines or from an artifact

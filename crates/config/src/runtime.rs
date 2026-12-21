@@ -1938,7 +1938,7 @@ impl AgentsConfig {
 #[serde(deny_unknown_fields)]
 pub struct TransferConfig {
     /// The most bytes one transfer moves: a file's size, or a folder's
-    /// files together. 0 or less means no limit.
+    /// tar archive including headers and padding. 0 or less means no limit.
     #[serde(default)]
     pub max_bytes: i64,
 }

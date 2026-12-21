@@ -832,7 +832,7 @@ directly, without the JSON-RPC hop.
 
 - `[transfer] max_bytes`, an integer, where 0 or less means no limit;
   checked against a file's `size` at open and against the running count
-  for folders.
+  of tar bytes, including headers and padding, for folders.
 - The 48 MiB frame limit is far above a 1 MiB chunk (about 1.4 MiB as
   base64).
 - Throughput is bounded by the slower of the two links to the daemon, plus

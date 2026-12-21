@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: the [transfer limit](engine/machines.md#transfer) and its error message now explain that a folder is counted as a tar archive, including headers and padding.
 - Fixed: [`detach_machine`](reference/tools.md#detach_machine) now refuses to detach either end of a running transfer and lets unrelated background jobs on other machines continue.
 - Fixed: extending a [forward](sessions/forwards.md) in one cookie process now prevents another process from deleting it at its old expiry.
 - Fixed: [`transfer`](reference/tools.md#transfer) keeps the machines shown to the model even if you rename them while it replies.

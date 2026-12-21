@@ -223,10 +223,11 @@ pub(super) async fn prepare(
     let args: TransferArgs = parse_args(TRANSFER, call.arguments)?;
     let failed = ToolError::execution;
     let limit = engine.transfer_limit();
-    let too_large = |size: u64| {
+    let too_large = |size: u64, kind: FsKind| {
         limit.filter(|limit| size > *limit).map(|limit| {
+            let source = if kind == FsKind::Folder { "folder's tar archive" } else { "source" };
             ToolError::resource_limit(format!(
-                "the source holds {} ({size} bytes), more than the {} `[transfer] max_bytes` allows",
+                "the {source} holds {} ({size} bytes), more than the {} `[transfer] max_bytes` allows",
                 human_bytes(size),
                 human_bytes(limit)
             ))
@@ -254,7 +255,11 @@ pub(super) async fn prepare(
                 machine: endpoint.machine,
                 prepared,
             };
-            if let Some(error) = end.prepared.size.and_then(too_large) {
+            if let Some(error) = end
+                .prepared
+                .size
+                .and_then(|size| too_large(size, end.prepared.kind.unwrap_or(FsKind::File)))
+            {
                 return Err(error);
             }
             resources.push(path_resource(
@@ -272,7 +277,7 @@ pub(super) async fn prepare(
             let artifact = engine
                 .transfer_artifact(ctx.session, from.artifact.clone(), from.stream.clone())
                 .await?;
-            if let Some(error) = too_large(artifact.size) {
+            if let Some(error) = too_large(artifact.size, artifact.kind()) {
                 return Err(error);
             }
             SourceEnd::Artifact {
@@ -612,7 +617,7 @@ impl TransferExecutor {
                 && offset + length > limit
             {
                 return Err(format!(
-                    "the folder holds more than the {} `[transfer] max_bytes` allows",
+                    "the folder's tar archive exceeds the {} `[transfer] max_bytes` allows",
                     human_bytes(limit)
                 ));
             }
