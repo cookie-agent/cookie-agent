@@ -12,8 +12,12 @@
 
 use std::{
     collections::BTreeMap,
+    io::Write,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{
+        Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use cookie_agent_config::{AcpDocumentSettings, AcpModelChoice};
@@ -62,6 +66,9 @@ struct KnownEntry {
 pub(crate) struct KnownAgents {
     path: Option<PathBuf>,
     entries: Mutex<BTreeMap<(String, String), KnownAgent>>,
+    // Assigned under entries. Only renames serialize with one another.
+    revision: AtomicU64,
+    published: Mutex<u64>,
 }
 
 impl KnownAgents {
@@ -82,6 +89,7 @@ impl KnownAgents {
         Self {
             path: Some(path),
             entries: Mutex::new(entries),
+            ..Self::default()
         }
     }
 
@@ -170,22 +178,30 @@ impl KnownAgents {
                 known: known.clone(),
             })
             .collect::<Vec<_>>();
-        // Written under the lock: the writes of two changes never
-        // interleave, and the last change is the last written.
+        let revision = self.revision.fetch_add(1, Ordering::Relaxed) + 1;
+        drop(entries);
         if let Some(path) = &self.path
-            && let Err(error) = write_atomic(path, &KnownFile { agents: snapshot })
+            && let Err(error) = self.write_atomic(path, revision, &KnownFile { agents: snapshot })
         {
             eprintln!("cookie-agent: could not write {}: {error}", path.display());
         }
         true
     }
-}
 
-fn write_atomic(path: &Path, file: &KnownFile) -> std::io::Result<()> {
-    let bytes = serde_json::to_vec_pretty(file).map_err(std::io::Error::other)?;
-    let temporary = path.with_extension("json.tmp");
-    std::fs::write(&temporary, bytes)?;
-    std::fs::rename(&temporary, path)
+    fn write_atomic(&self, path: &Path, revision: u64, file: &KnownFile) -> std::io::Result<()> {
+        let bytes = serde_json::to_vec_pretty(file).map_err(std::io::Error::other)?;
+        let mut temporary =
+            tempfile::NamedTempFile::new_in(path.parent().expect("cache directory"))?;
+        temporary.write_all(&bytes)?;
+        // A newer snapshot may have finished writing first. Never replace
+        // it with the older one, even if the wall clock moved backwards.
+        let mut published = self.published.lock().unwrap_or_else(|p| p.into_inner());
+        if *published < revision {
+            temporary.persist(path).map_err(|error| error.error)?;
+            *published = revision;
+        }
+        Ok(())
+    }
 }
 
 /// The option a session's mode lives in: category `mode`, else ID `mode`.
