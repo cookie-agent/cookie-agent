@@ -1119,6 +1119,11 @@ pub(crate) fn assemble_model_context_with<E: Borrow<StoredEvent>>(
             Floors::default(),
             ReplayExtras::new(None, marker.as_ref()),
         )?;
+        // An in-stream window is only a record. The shortened history
+        // still needs a replayable item after cuts and model switches.
+        if native_context.is_none() && !carries_compaction_item(&assembled.history, binding) {
+            return assemble_summary_view(events, store, binding, composed_prompt);
+        }
         return Ok(ModelContext {
             history: assembled.history,
             native_context,
@@ -1133,6 +1138,23 @@ pub(crate) fn assemble_model_context_with<E: Borrow<StoredEvent>>(
         return Err(HistoryError::UnsummarizedNativeCheckpoint);
     }
     assemble_summary_view(events, store, binding, composed_prompt)
+}
+
+/// Responses replays a compaction item only to its original wire model.
+fn carries_compaction_item(history: &[HistoryTurn], binding: &FrozenModelBinding) -> bool {
+    let target = crate::policy::wire_model_id(binding);
+    history.iter().any(|turn| {
+        let HistoryTurn::Assistant(turn) = turn else {
+            return false;
+        };
+        turn.finish.native_replay.as_ref().is_some_and(|artifact| {
+            artifact
+                .source_wire_model_id()
+                .is_some_and(|id| id.as_str() == target)
+                && oven_sdk::replay::latest_responses_compaction(artifact, &turn.message.content)
+                    .is_some()
+        })
+    })
 }
 
 /// The window `commit` holds and the last event it covers, when a request

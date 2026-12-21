@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- After [in-stream compaction](specs/chatgpt-sign-in.md), Cookie now sends the written summary if a model variant change or a replay reset would otherwise leave out the earlier conversation.
 - Corrected the [agent guide](extend/agents.md#agentsmd-context): put workspace instructions in `<cwd>/AGENTS.md`, not `<cwd>/.cookie-agent/agents/AGENTS.md`.
 - The [custom provider guide](extend/providers.md#provider-fields) and endpoint errors now show the loopback URL a provider needs. The `cookie config set` example uses `endpoint`.
 - Fixed: after an interrupted [permission change](reference/protocol.md#permissions), the next change no longer makes the session unreadable on restart.

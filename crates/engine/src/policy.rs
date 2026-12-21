@@ -1234,7 +1234,7 @@ fn resolved_ttls(
 }
 
 /// The model ID `binding` sends on the wire.
-fn wire_model_id(binding: &protocol::FrozenModelBinding) -> &str {
+pub(crate) fn wire_model_id(binding: &protocol::FrozenModelBinding) -> &str {
     binding
         .descriptor
         .provider_metadata
