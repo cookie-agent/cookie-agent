@@ -3031,19 +3031,10 @@ impl Workspace {
         if inputs.is_empty() {
             return;
         }
-        let text = inputs
-            .iter()
-            .map(|input| input.text.clone())
-            .collect::<Vec<_>>()
-            .join("\n");
-        self.composer.update(|composer| {
-            if composer.is_empty() {
-                *composer = text;
-            } else {
-                composer.push('\n');
-                composer.push_str(&text);
-            }
-        });
+        // Each input goes ahead of the current draft. Keep queue order.
+        for input in inputs.into_iter().rev() {
+            self.return_to_draft(ComposerSlot::Session(session_id), input.text, input.files);
+        }
         self.status
             .set("unsent message restored to the composer".into());
     }
@@ -3199,15 +3190,8 @@ impl Workspace {
                 .await
             {
                 Ok(SessionRecallInputResult::Recalled { content }) => {
-                    let text = ComposerInput::of(&content).text;
-                    self.composer.update(|composer| {
-                        if composer.is_empty() {
-                            *composer = text;
-                        } else {
-                            composer.push('\n');
-                            composer.push_str(&text);
-                        }
-                    });
+                    let ComposerInput { text, files } = ComposerInput::of(&content);
+                    self.return_to_draft(ComposerSlot::Session(session_id), text, files);
                 }
                 Ok(SessionRecallInputResult::Gone) => {
                     self.status.set("that message is no longer pending".into());
