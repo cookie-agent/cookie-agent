@@ -343,7 +343,11 @@ token, so these show what the same use would cost on the API.
 gives no reset time; ChatGPT's settings show the plan's usage.
 
 `[providers.chatgpt]` is optional, and only `source = "chatgpt"` with
-`headers` and `models` (managed model overrides) is accepted:
+`headers` and `models` (managed model overrides) is accepted. **Sign in on
+this machine before adding overrides.** Replace `gpt-6-luna` below with a
+model listed for your account. If an override prevents startup, remove it
+from `config.toml`, start Cookie and sign in again, then check the model
+list before restoring it:
 
 ```toml
 [providers.chatgpt]

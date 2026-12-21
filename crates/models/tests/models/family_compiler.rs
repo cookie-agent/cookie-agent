@@ -208,7 +208,10 @@ reasoning = { type = "toggle", enabled = false }
         DynamicCompiler::default()
             .compile_managed("test", &catalog, Some(&authored))
             .unwrap_err(),
-        DynamicCompileError::UnknownModelOverride
+        DynamicCompileError::UnknownModelOverride {
+            provider: catalog.id.clone(),
+            model: ProviderModelId::new("unknown").unwrap(),
+        }
     );
 }
 

@@ -342,8 +342,18 @@ pub struct CompiledDynamicProvider {
 pub enum DynamicCompileError {
     #[error("no_known_protocol_family")]
     UnsupportedProvider,
-    #[error("unknown_model_override")]
-    UnknownModelOverride,
+    #[error(
+        "unknown_model_override: provider `{provider}` has no model `{model}`; remove its override from config.toml{hint}",
+        hint = if provider.as_str() == crate::chatgpt::PROVIDER_ID {
+            ", sign in to ChatGPT and use a model listed for this account"
+        } else {
+            " and check the provider's model list"
+        }
+    )]
+    UnknownModelOverride {
+        provider: ProviderId,
+        model: ProviderModelId,
+    },
     #[error("invalid_setup")]
     Setup,
     #[error("invalid_endpoint")]
@@ -439,7 +449,10 @@ impl DynamicCompiler {
         if let Some(authored) = authored {
             for id in authored.model_overrides.keys() {
                 if !record.models.contains_key(id) {
-                    return Err(DynamicCompileError::UnknownModelOverride);
+                    return Err(DynamicCompileError::UnknownModelOverride {
+                        provider: record.id.clone(),
+                        model: id.clone(),
+                    });
                 }
             }
         }
