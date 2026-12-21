@@ -496,7 +496,7 @@ fn load_root_skipping_hidden(
         Err(error) => return Err(ConfigError::Io(error)),
     };
     if !metadata.is_dir() {
-        return Err(ConfigError::UnsafePath);
+        return Err(skill_document(root, "expected a skill root directory"));
     }
     let mut directories = fs::read_dir(root)
         .map_err(ConfigError::Io)?
@@ -509,8 +509,14 @@ fn load_root_skipping_hidden(
             continue;
         }
         let file_type = entry.file_type().map_err(ConfigError::Io)?;
+        if file_type.is_file() {
+            continue;
+        }
         if !file_type.is_dir() || file_type.is_symlink() {
-            return Err(ConfigError::UnsafePath);
+            return Err(skill_document(
+                &entry.path(),
+                "expected a skill directory, not a symlink or special file",
+            ));
         }
         let directory_name =
             entry
@@ -874,6 +880,23 @@ mod tests {
             format!("---\nname: {name}\ndescription: Test skill\n{extra}---\n{body}\n"),
         )
         .expect("skill document");
+    }
+
+    #[test]
+    fn discovery_skips_regular_files_but_not_symlinks() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let root = root.path();
+        write_skill(root, "review", "review", "", "review");
+        fs::write(root.join(".DS_Store"), b"").expect("metadata");
+        let load = || load_skill_roots(Some(root), None, &[]);
+        assert!(load().expect("registry").get("review").is_some());
+        #[cfg(unix)]
+        {
+            let link = root.join("link");
+            std::os::unix::fs::symlink(root.join(".DS_Store"), &link).expect("link");
+            let error = load().expect_err("unsafe link").to_string();
+            assert!(error.contains(&link.display().to_string()), "{error}");
+        }
     }
 
     #[test]

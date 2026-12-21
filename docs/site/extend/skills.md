@@ -28,6 +28,9 @@ The user locations resolve from the standard home directory and are the normal
 place for reusable personal skills; `~/.agents/skills` is the right home for
 skills shared with other agents that follow the cross-client convention.
 
+Discovery ignores regular files alongside the skill directories, such as a
+README or `.DS_Store`. A symlink in place of a skill directory is an error.
+
 Same-named skills are replaced whole, never merged: a project skill shadows a
 user skill of the same name, and within one directory scope the
 cookie-agent-native root wins over `.agents/skills`. When project skills of two
