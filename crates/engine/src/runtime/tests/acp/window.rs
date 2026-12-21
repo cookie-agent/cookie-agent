@@ -413,7 +413,11 @@ async fn a_long_scripted_session_holds_one_turn_and_answers_as_its_file() {
     }
     finished(engine, session, run).await;
     // The queued input's run starts only once the steered one ends: the
-    // session is briefly not running between them.
+    // session is not running between them, for as long as a sync takes.
+    logged(engine, session, |payload| {
+        matches!(payload, EventPayload::RunStarted { client_run_id, .. } if client_run_id.as_str() == "queued")
+    })
+    .await;
     super::super::golden_history::quiesce(engine, session).await;
     let log = log_of(engine, session);
     let all = log.event_snapshot().len();
