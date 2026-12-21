@@ -10,8 +10,9 @@ a fallback for compaction.
 Author agents under `~/.cookie-agent/agents/`. That user directory and the
 official agents' folder are the only places agent documents are read from: a `<cwd>/.cookie-agent/agents/` directory
 is never opened for agent documents or presets, and leftover files there are
-ignored without a warning. (`AGENTS.md` files there are still read as
-[context](#agentsmd-context).)
+ignored without a warning. For [workspace instructions](#agentsmd-context)
+read at startup, move `<cwd>/.cookie-agent/agents/AGENTS.md` to
+`<cwd>/AGENTS.md`.
 
 ## Agent document structure
 
