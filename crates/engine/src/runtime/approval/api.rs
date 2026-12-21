@@ -15,12 +15,8 @@ impl Engine {
         params: ApprovalRespondParams,
         _origin: EventOrigin,
     ) -> Result<ApprovalRespondResult, EngineError> {
-        let _permission_guard = self
-            .inner
-            .approvals
-            .permission_overlay_mutation
-            .lock()
-            .await;
+        let mutation = &self.inner.approvals.permission_overlay_mutation;
+        let permission_guard = mutation.lock().await;
         let pending = self
             .inner
             .approvals
@@ -37,6 +33,9 @@ impl Engine {
                 .await;
         };
 
+        // Only this operation needs to wait for the runtime. Other
+        // sessions can answer approvals or edit rules in the meantime.
+        drop(permission_guard);
         let guard = executor.lock_owned().await;
         let mut invalidation = match guard.as_ref() {
             Some(executor) => executor.revalidate().await.err().map(|error| match error {
@@ -45,6 +44,9 @@ impl Engine {
             }),
             None => Some(PreparedApprovalInvalidation::PreparedCapabilityLost),
         };
+        // Check for edits during revalidation under the same guard that
+        // protects committing the response (including any rule or grant).
+        let _permission_guard = mutation.lock().await;
         if invalidation.is_none()
             && pending_epoch
                 != self
