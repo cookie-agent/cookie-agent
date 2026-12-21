@@ -81,6 +81,7 @@ impl Engine {
             self.delete_acp_sessions(root, session, records).await;
         }
         for session in &deleted {
+            self.forget_acp_commands(*session, true);
             self.close_acp_session(*session).await;
         }
         self.inner.acp.processes.stop_owner(root).await;

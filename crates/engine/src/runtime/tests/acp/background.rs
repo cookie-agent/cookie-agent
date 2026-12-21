@@ -33,6 +33,20 @@ fn agent_running(engine: &Engine) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn deleting_a_session_releases_its_background_command_and_process() {
+    let acp = acp_fixture(&[], &[]).await;
+    let engine = acp.engine();
+    let session = engine.create_session(selection()).unwrap().session_id;
+    let prompt = format!("background {}", acp.marker("never").display());
+    final_text(&turn(engine, session, "bg", &prompt).await);
+    assert_eq!(engine.acp_background_count(), 1);
+    let tip = engine.inner.store.get(session).unwrap().meta.last_event_seq;
+    engine.delete_session(session, tip).await.unwrap();
+    assert_eq!(engine.acp_background_count(), 0);
+    assert!(!agent_running(engine));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_command_the_agent_left_running_is_background_work_until_it_exits() {
     let acp = acp_fixture(&[], &[]).await;
     let engine = acp.engine();

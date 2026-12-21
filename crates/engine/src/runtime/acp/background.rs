@@ -288,13 +288,20 @@ impl Engine {
     /// with it, and the work of `session` when it is a subagent of the
     /// agent's.
     pub(super) fn acp_commands_gone(&self, session: SessionId) {
+        self.forget_acp_commands(session, false);
+    }
+
+    /// A deleted session receives no more terminal updates. Release even
+    /// running and settling commands before stopping its process.
+    pub(crate) fn forget_acp_commands(&self, session: SessionId, deleted: bool) {
         self.set_acp_subagent_working(session, false);
         let removed = {
             let mut commands = self.acp_commands();
             let before = commands.len();
             // A resumed session may already have commands on its new process.
             commands.retain(|command| {
-                command.session != session || !command.guard.process.exited.is_cancelled()
+                command.session != session
+                    || (!deleted && !command.guard.process.exited.is_cancelled())
             });
             commands.len() != before
         };
