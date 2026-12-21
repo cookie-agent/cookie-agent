@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: loading a large [session list](sessions/index.md) no longer blocks activity updates while reading a month of history.
 - Fixed: forking an open [root session](sessions/index.md) no longer stops writes to unrelated sessions while the fork is saved.
 - Fixed: saving a new [session](sessions/index.md) before an upload no longer blocks writes in other sessions.
 - Fixed: [ACP terminal output](extend/acp-agents.md) preserves characters split across two chunks.

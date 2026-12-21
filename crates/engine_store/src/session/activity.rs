@@ -126,9 +126,18 @@ impl ActivityJournals {
         {
             return Arc::clone(entries);
         }
+        // A cold listing may parse a whole month. Let writers append
+        // meanwhile; install this snapshot only if it still covers the file.
+        drop(cache);
         let (entries, length) = read_journal(&path);
         let entries = Arc::new(entries);
-        cache.insert(month, (Arc::clone(&entries), length));
+        let mut cache = self
+            .cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if fs::metadata(&path).is_ok_and(|metadata| metadata.len() == length) {
+            cache.insert(month, (Arc::clone(&entries), length));
+        }
         entries
     }
 
