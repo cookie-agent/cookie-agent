@@ -10,7 +10,7 @@
 
 use std::io::Cursor;
 
-use image::{DynamicImage, ImageFormat, ImageReader, Limits, imageops::FilterType};
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, imageops::FilterType};
 
 /// The longest side of an image a model is sent, in pixels: what Codex,
 /// opencode, and pi send, and within the stricter size Anthropic asks of
@@ -103,8 +103,13 @@ fn copy_within(bytes: &[u8], max_edge: u32, max_bytes: u64) -> Option<ModelImage
     limits.max_image_width = Some(MAX_SOURCE_EDGE);
     limits.max_image_height = Some(MAX_SOURCE_EDGE);
     limits.max_alloc = Some(MAX_DECODE_BYTES);
-    reader.limits(limits);
-    let image = reader.decode().ok()?;
+    reader.limits(limits.clone());
+    let mut decoder = reader.into_decoder().ok()?;
+    // Reserve the output buffer as ImageReader::decode does.
+    limits.reserve(decoder.total_bytes()).ok()?;
+    decoder.set_limits(limits).ok()?;
+    let orientation = decoder.orientation().ok()?;
+    let image = DynamicImage::from_decoder(decoder).ok()?;
     let first = if source == Some(ImageFormat::Jpeg) {
         CopyFormat::Jpeg
     } else {
@@ -114,11 +119,12 @@ fn copy_within(bytes: &[u8], max_edge: u32, max_bytes: u64) -> Option<ModelImage
         !image.color().has_alpha() || image.to_rgba8().pixels().all(|pixel| pixel.0[3] == u8::MAX);
     let mut edge = max_edge.min(image.width().max(image.height()));
     loop {
-        let scaled = if image.width().max(image.height()) > edge {
+        let mut scaled = if image.width().max(image.height()) > edge {
             image.resize(edge, edge, FilterType::CatmullRom)
         } else {
             image.clone()
         };
+        scaled.apply_orientation(orientation);
         for format in [first, CopyFormat::Jpeg] {
             if format == CopyFormat::Jpeg && first == CopyFormat::Png && !opaque {
                 continue;

@@ -56,6 +56,8 @@ limit from its refusal and remove the oldest images.
 2. **An image is sent as a copy of at most 2000 px a side and 3.75 MiB**
    (`crates/engine/src/model_image.rs`):
    - The copy is a JPEG when the image was one, and a PNG otherwise.
+     New copies apply the original’s EXIF orientation to their pixels.
+     Copies already kept for replay do not change.
    - While the copy is still over 3.75 MiB, it becomes a JPEG if it has no
      transparent pixel, and is then made smaller by a quarter at a time,
      down to 256 px.
