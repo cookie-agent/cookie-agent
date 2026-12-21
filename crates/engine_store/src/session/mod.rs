@@ -1462,6 +1462,11 @@ impl SessionStore {
             return Ok(self.path_for(location, id));
         }
         let root_dir = self.root_path(id);
+        // The archive has been renamed but the unpacked root may not yet
+        // have reached its final name. Neither normal lookup finds it.
+        if !root_dir.is_dir() && !self.is_archived_root(id) {
+            self.recover_root_restore(id, &root_dir)?;
+        }
         if root_dir.is_dir() {
             // An archive that committed while its folder stayed (a crash, or
             // a folder in use) is archived: the folder goes now.

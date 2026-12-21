@@ -384,7 +384,9 @@ pub(super) fn recover_dir(dir: &Path) -> bool {
                     let _ = fs::rename(temporary.join(&name), &target);
                 }
             }
-            true
+            // A root's children are inside its folder. Never discard the
+            // archive if moving that folder into place failed.
+            dir.join(head.to_string()).is_dir() && fsync_directory(dir).is_ok()
         });
         remove_path(&temporary);
         if finished {
@@ -398,6 +400,9 @@ pub(super) fn recover_dir(dir: &Path) -> bool {
     for head in heads_with_suffix(dir, ARCHIVE_INDEX_SUFFIX) {
         let index_path = dir.join(index_name(head));
         if !dir.join(archive_name(head)).is_file() {
+            if dir.join(restoring_name(head)).is_file() {
+                continue; // A failed restore still needs its index on retry.
+            }
             remove_path(&index_path);
             changed = true;
             continue;
@@ -527,6 +532,32 @@ impl SessionStore {
             blobs.extend(index.blobs);
         }
         Ok(blobs)
+    }
+
+    pub(super) fn recover_root_restore(
+        &self,
+        root: SessionId,
+        dir: &Path,
+    ) -> Result<(), SessionError> {
+        let restoring = dir.with_file_name(restoring_name(root));
+        if !restoring.is_file() {
+            return Ok(());
+        }
+        // Wait out a live unarchive between its two renames. Even a shared
+        // mutation guard excludes it and cannot be upgraded.
+        let _mutation = (!self.mutation_held()).then(|| self.lock_mutation());
+        if !restoring.is_file() {
+            return Ok(());
+        }
+        let index = read_index(&self.root_archive_index_path(root));
+        recover_dir(dir.parent().expect("root has a month directory"));
+        if dir.is_dir() {
+            if let Some(index) = index {
+                self.note_root_archive(&index, false);
+            }
+            self.journal_root(&self.read_meta(root, dir)?);
+        }
+        Ok(())
     }
 
     fn root_archive_path(&self, root: SessionId) -> PathBuf {
