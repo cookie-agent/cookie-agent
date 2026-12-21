@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: checking [plugin status](extend/plugins.md#status-and-restarts) no longer waits for a settings save to reach disk.
 - Fixed: listing [forwards](sessions/forwards.md) and accepting connections no longer wait for changes to be written to disk.
 - Fixed: other [ACP agents](extend/acp-agents.md) no longer wait for a large tool list to be hashed before they can call tools.
 - Fixed: a slow runtime rechecking a tool call no longer holds up [approvals and permission edits](engine/approval.md) in other sessions.

@@ -331,6 +331,8 @@ struct PluginRuntime {
     registry: Weak<PluginRegistryInner>,
     /// The settings form it last declared, kept across its connections.
     settings_form: Mutex<Option<cookie_agent_protocol::ElicitationForm>>,
+    /// Orders saves while readers continue to see the last successful one.
+    settings_write: Mutex<()>,
     /// The values the user set, as stored in `settings_path`.
     settings: Mutex<cookie_agent_protocol::ElicitationContent>,
     /// Where its settings are kept; none for a registry without a data
@@ -402,6 +404,7 @@ impl PluginRegistry {
                         .unwrap_or_default();
                     let runtime = Arc::new(PluginRuntime {
                         settings_form: Mutex::new(None),
+                        settings_write: Mutex::default(),
                         settings: Mutex::new(stored),
                         settings_path,
                         name: name.clone(),
@@ -534,13 +537,13 @@ impl PluginRegistry {
             .clone()
             .ok_or_else(|| format!("plugin `{name}` declares no settings"))?;
         let values = {
-            let mut stored = lock(&plugin.settings);
-            let values = settings::apply(&form, &stored, changes)?;
+            let _write = lock(&plugin.settings_write);
+            let values = settings::apply(&form, &lock(&plugin.settings), changes)?;
             if let Some(path) = &plugin.settings_path {
                 settings::save(path, &values)
                     .map_err(|error| format!("could not store the settings: {error}"))?;
             }
-            stored.clone_from(&values);
+            lock(&plugin.settings).clone_from(&values);
             values
         };
         self.inner.changed();
