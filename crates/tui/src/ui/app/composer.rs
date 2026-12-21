@@ -357,7 +357,7 @@ impl App {
         }
         // A paste over a composer selection replaces it, as in any editor;
         // the deletion leaves the cursor in the gap the text fills.
-        self.delete_composer_selection();
+        let replaced = self.delete_composer_selection();
         let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
         // A file dropped on the terminal pastes as its path: offer to attach
         // it rather than attach it unasked.
@@ -374,7 +374,9 @@ impl App {
         }
         // A paste can bring in a lot at once: Ctrl+Z takes it back whole.
         self.mutate_input(|input| {
-            input.checkpoint();
+            if !replaced {
+                input.checkpoint();
+            }
             input.insert_text(&normalized);
         });
     }
