@@ -920,8 +920,17 @@ impl DynamicCompiler {
             .ok_or(DynamicCompileError::UnsupportedAdapter)?;
         crate::authoring::validate_provider_cache(provider.cache.as_ref(), adapter.id())
             .map_err(DynamicCompileError::Cache)?;
-        validate_custom_endpoint(adapter, &provider.endpoint)
-            .map_err(|_| DynamicCompileError::Endpoint)?;
+        validate_custom_endpoint(adapter, &provider.endpoint).map_err(|_| {
+            let crate::adapters::BaseUrlOverridePolicy::CustomHttpsOrReviewedLoopback { path } =
+                crate::adapters::custom_endpoint_policy(adapter)
+            else {
+                return DynamicCompileError::Endpoint;
+            };
+            DynamicCompileError::EndpointSelection(format!(
+                "invalid_endpoint: provider `{provider_id}` needs HTTPS or a loopback URL like \
+                 http://127.0.0.1:8080{path} with a non-default port and that exact path"
+            ))
+        })?;
         let setup_recipe = custom_setup_recipe(adapter);
         let setup = validate_setup(setup_recipe, &provider.setup)
             .map_err(|_| DynamicCompileError::Setup)?;

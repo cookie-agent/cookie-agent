@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- The [custom provider guide](extend/providers.md#provider-fields) and endpoint errors now show the loopback URL a provider needs. The `cookie config set` example uses `endpoint`.
 - Fixed: after an interrupted [permission change](reference/protocol.md#permissions), the next change no longer makes the session unreadable on restart.
 - Fixed: removing the last reference to an image now lets cleanup reclaim its [model-size copy](specs/image-limits.md) too.
 - Fixed: new [model-size copies](specs/image-limits.md) of photos now keep the orientation recorded by the camera.

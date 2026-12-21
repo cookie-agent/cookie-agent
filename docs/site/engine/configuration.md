@@ -212,7 +212,8 @@ From a terminal, `cookie config` does the same against the daemon that
 cookie config edit                      # config.toml in $VISUAL or $EDITOR
 cookie config edit agents/reviewer.md   # a new document starts from a template
 cookie config set loop_warning.enabled false
-cookie config set 'providers."custom.x".base_url' https://llm.example/v1
+# After defining the custom.example provider:
+cookie config set 'providers."custom.example".endpoint' https://llm.example/v1
 cookie config unset model_retry
 cookie config remove agents/reviewer.md
 cookie config reload                    # after editing the files by hand
@@ -222,7 +223,8 @@ cookie config status
 `set` takes a dotted key with TOML quoting and a TOML value; a value that is
 not TOML, such as a bare URL, is a string. It edits only that key, keeping the
 rest of the file and its comments. `edit` asks to edit again when the daemon
-refuses the result.
+refuses the result. See the [custom provider example](../extend/providers.md#custom-model-example)
+for the other required fields.
 
 ## State kept beside the configuration
 

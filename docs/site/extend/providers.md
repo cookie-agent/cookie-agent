@@ -427,13 +427,22 @@ the server; it is not restricted to a tool-less text-only legacy path.
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `source` | string | *(required)* | Must be `"custom"`. |
-| `endpoint` | string | *(required)* | Absolute, query-free URL. Must be `https`, or `http` to `localhost`/a loopback address. Interpolates `${env:NAME}`. |
+| `endpoint` | string | *(required)* | Absolute, query-free URL. Must be `https`, or loopback `http` as described below. Interpolates `${env:NAME}`. |
 | `adaptor` | string | *(required)* | Protocol adaptor ID (see below). |
 | `setup` | map of string values | empty | Adaptor-required setup fields (Vertex `location`/`project`/`resource`, Bedrock `region`, Azure `api_version`/`deployment`). Interpolates `${env:NAME}`. |
 | `auth` | table | *(required)* | Typed auth definition (see below). |
 | `headers` | map of strings | empty | Public provider request-header overrides. Supports environment and session templates. |
 | `cache` | table | adaptor default | [Prompt-cache policy](#prompt-caching) matching `adaptor`. |
 | `models` | map | *(required)* | At least one custom model definition. |
+
+For `http`, use `localhost`, `127.0.0.1` or `[::1]`, an explicit port
+other than 80, and the exact path for the adaptor:
+
+- `/v1beta` for `google-gemini`;
+- `/v2` for `cohere-v2-chat`;
+- `/` for `aws-bedrock-converse`, `azure-openai-chat` and `azure-openai-responses`;
+- `/v1` for all other adaptors, including `openai-compatible`. Neither
+  `/v1/` nor `/proxy/v1` works in its place.
 
 ### Authentication and adaptors
 
