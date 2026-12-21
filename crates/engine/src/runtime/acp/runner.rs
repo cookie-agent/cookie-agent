@@ -1846,8 +1846,10 @@ impl Turn<'_> {
                     (AcpMessageDirection::Sent, "recipientSessionId")
                 };
                 let peer = update.get(peer).and_then(Value::as_str);
-                let peer_session = peer.and_then(|peer| self.engine.acp_subagent_session(peer));
-                let peer = peer.and_then(|peer| self.engine.acp_peer_label(self.session(), peer));
+                let peer_session = peer
+                    .and_then(|peer| super::lock(&self.live.process.subagents).get(peer).copied());
+                let peer =
+                    peer.and_then(|_| self.engine.acp_peer_label(self.session(), peer_session));
                 self.record_update(AcpSessionUpdate {
                     session_message: Some(AcpSessionMessage {
                         direction,

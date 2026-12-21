@@ -626,7 +626,7 @@ impl Engine {
         if acp == bridge.acp_session_id {
             return Some(bridge.session);
         }
-        let child = super::lock(&self.inner.acp.subagents).get(acp).copied()?;
+        let child = super::lock(&bridge.process.subagents).get(acp).copied()?;
         let live = self.live_session(child)?;
         if !Arc::ptr_eq(&live.process, &bridge.process) {
             return None;

@@ -60,12 +60,7 @@ impl Engine {
                 .map(str::trim)
                 .filter(|text| !text.is_empty())
         });
-        let known = self
-            .inner
-            .acp
-            .subagents
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        let known = super::lock(&parent.process.subagents)
             .get(child_acp)
             .copied();
         let child = match known {
@@ -272,27 +267,10 @@ impl Engine {
                 )
                 .await;
         }
-        self.inner
-            .acp
-            .subagents
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(child_acp.to_owned(), child);
+        super::lock(&parent.process.subagents).insert(child_acp.to_owned(), child);
         self.remember_live(&live);
         self.listen_between_runs(&live);
         Ok(child)
-    }
-
-    /// The cookie session of the agent's own subagent whose ACP session is
-    /// `peer`, when it is one.
-    pub(super) fn acp_subagent_session(&self, peer: &str) -> Option<SessionId> {
-        self.inner
-            .acp
-            .subagents
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(peer)
-            .copied()
     }
 
     /// How a message names the subagent session `child`: its title, else
@@ -307,8 +285,12 @@ impl Engine {
     /// How a message between the agent's sessions names `peer`, the other
     /// ACP session, from `session`: a subagent's title or handle, or
     /// `parent` from a subagent of the agent's own.
-    pub(super) fn acp_peer_label(&self, session: SessionId, peer: &str) -> Option<String> {
-        if let Some(child) = self.acp_subagent_session(peer) {
+    pub(super) fn acp_peer_label(
+        &self,
+        session: SessionId,
+        peer: Option<SessionId>,
+    ) -> Option<String> {
+        if let Some(child) = peer {
             return self.acp_session_label(child);
         }
         let projection = self.inner.store.get(session).ok()?;

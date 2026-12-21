@@ -113,6 +113,8 @@ pub(crate) struct AgentProcess {
     /// are not routed yet: their requests wait for the route rather than
     /// being answered at once.
     expected: Mutex<HashSet<String>>,
+    /// A child ID names a cookie session only within this agent process.
+    pub(super) subagents: Mutex<HashMap<String, SessionId>>,
     /// The agent's reports of its calls of cookie's tools, read as they are
     /// routed, ahead of any runner: which session a bridge call is
     /// (`super::mcp`).
@@ -162,6 +164,7 @@ impl AgentProcess {
         lock(&self.sessions).clear();
         lock(&self.early).clear();
         lock(&self.expected).clear();
+        lock(&self.subagents).clear();
         lock(&self.bridge_sightings).clear();
     }
 
@@ -198,6 +201,7 @@ impl AgentProcess {
     /// Stops routing session `session`.
     pub(crate) fn unroute(&self, session: &str) {
         lock(&self.sessions).remove(session);
+        lock(&self.subagents).remove(session);
     }
 
     /// Hands `event` to the runner of session `session`; the event back when
@@ -461,6 +465,7 @@ impl Processes {
             sessions: Mutex::default(),
             early: Mutex::default(),
             expected: Mutex::default(),
+            subagents: Mutex::default(),
             bridge_sightings: Mutex::default(),
             sighted: tokio::sync::Notify::new(),
             exited: closed,

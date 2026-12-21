@@ -349,7 +349,7 @@ impl Engine {
             let child = task
                 .as_ref()
                 .and_then(|task| task.sender.as_deref())
-                .and_then(|sender| engine.acp_subagent_session(sender));
+                .and_then(|sender| super::lock(&live.process.subagents).get(sender).copied());
             let description = match (&task, child) {
                 (Some(_), Some(child)) => {
                     let name = engine.acp_session_label(child);

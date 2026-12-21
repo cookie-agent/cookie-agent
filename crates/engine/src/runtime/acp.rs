@@ -66,9 +66,6 @@ pub(crate) struct AcpState {
     /// (`_session/steering`), by session: they stay waiting, and no client
     /// can take them back, until the agent answers.
     pub(crate) steering: Mutex<HashMap<SessionId, Vec<u64>>>,
-    /// The cookie sessions of the agents' own subagents, by the
-    /// subagent's ACP session ID.
-    pub(crate) subagents: Mutex<HashMap<String, SessionId>>,
     /// The agents' own subagents whose parent says they work
     /// (`subagent_update` state `running`), until their run of that work
     /// ends: their own run may start a moment after their parent's turn
@@ -124,7 +121,6 @@ impl AcpState {
             processes: process::Processes::default(),
             questions: elicitation::Questions::default(),
             steering: Mutex::new(HashMap::new()),
-            subagents: Mutex::new(HashMap::new()),
             working_subagents: Mutex::new(HashSet::new()),
             background: Mutex::new(Vec::new()),
             #[cfg(test)]
