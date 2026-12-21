@@ -19,6 +19,9 @@ pub(super) const CANDIDATES_DIR: &str = "artifact-candidates";
 const THUMBNAILS_DIR: &str = "thumbnails";
 // Keep in sync with the engine's `assets::thumbnail::Format::ALL`.
 const THUMBNAIL_EXTENSIONS: [&str; 2] = ["png", "jpg"];
+// Keep in sync with the engine's `ArtifactStore::model_image` and `model_image::MAX_EDGE`.
+const MODEL_IMAGES_DIR: &str = "model-images";
+const MODEL_IMAGE_SUFFIXES: [&str; 3] = ["2000.png", "2000.jpg", "2000.none"];
 const CACHED_TREE_LIMIT: usize = 24;
 const OPEN_QUEUE_LIMIT: usize = 64;
 
@@ -654,6 +657,8 @@ fn reap_page(
     }
     let blobs = dir.join(BLOBS_DIR);
     let thumbnails = dir.join(THUMBNAILS_DIR);
+    let model_images = dir.join(MODEL_IMAGES_DIR);
+    let has_model_images = directory(&model_images).map_err(at(&model_images))?;
     let has_blobs = directory(&blobs).map_err(at(&blobs))?;
     let has_thumbnails = directory(&thumbnails).map_err(at(&thumbnails))?;
     let mut removed = 0;
@@ -671,6 +676,11 @@ fn reap_page(
                 unlink_file(&thumbnails.join(format!("{digest}.{ext}")))?;
             }
         }
+        if has_model_images {
+            for suffix in MODEL_IMAGE_SUFFIXES {
+                unlink_file(&model_images.join(format!("{digest}-{suffix}")))?;
+            }
+        }
         done.push(digest);
     }
     if !done.is_empty() {
@@ -681,6 +691,9 @@ fn reap_page(
         }
         if has_thumbnails {
             fsync_directory(&thumbnails)?;
+        }
+        if has_model_images {
+            fsync_directory(&model_images)?;
         }
         for digest in done {
             unlink_file(&queue.join(digest))?;

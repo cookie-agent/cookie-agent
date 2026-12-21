@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: removing the last reference to an image now lets cleanup reclaim its [model-size copy](specs/image-limits.md) too.
 - Fixed: new [model-size copies](specs/image-limits.md) of photos now keep the orientation recorded by the camera.
 - Fixed: ordinary model failures and overloads now use separate [retry budgets](engine/models.md#model_retry), including for internal agents.
 - Fixed: a late background summary no longer replaces a newer [manual compaction](sessions/compaction.md).

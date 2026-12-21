@@ -67,6 +67,7 @@ limit from its refusal and remove the oldest images.
    - The original is left as it was, for the user and for `read_artifact`.
    - An image that does not decode, or that no copy can fit, is sent as it
      is (marked `.none`, so it is not tried again).
+   - Collecting an unreferenced blob removes its copy or `.none` marker too.
    - 2000 px stays within Anthropic's stricter size for each image of a
      request of more than 20, which 2,576 px would not.
 3. **A request's images stay within 18 MiB of file bytes** (24 MiB of
