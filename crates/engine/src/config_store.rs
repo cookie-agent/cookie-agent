@@ -309,7 +309,6 @@ impl Engine {
         &self,
         name: String,
     ) -> Result<Option<McpServerInfo>, EngineError> {
-        let _mutation = self.inner.mcp_mutation.lock().await;
         // Started by hand, it stops again once nobody wanted it for
         // `[mcp] idle_stop_after`.
         self.inner.mcp_wanted.touch_global(&name);

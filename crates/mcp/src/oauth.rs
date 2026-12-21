@@ -65,8 +65,8 @@ pub(crate) struct ServerAuth {
     response_error: Arc<Mutex<Option<String>>>,
     flow: Mutex<Option<OAuthFlowState>>,
     generation: AtomicU64,
-    /// Serializes credential changes and token exchanges.
-    lock: AsyncMutex<()>,
+    /// Serializes manual reconnects, credential changes and token exchanges.
+    pub(super) lock: AsyncMutex<()>,
 }
 
 struct OAuthFlowState {

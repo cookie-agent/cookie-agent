@@ -973,6 +973,13 @@ impl McpRegistry {
     /// the attempt.
     pub async fn reconnect_server(&self, name: &str) -> Result<(), ToolError> {
         let server = self.server(name)?;
+        // In the daemon the same gate already excludes removal and replacement
+        // of this server. Do not serialize startup with edits of other servers.
+        #[cfg(feature = "oauth")]
+        let _mutation = server.auth.lock.lock().await;
+        if server.superseded.is_cancelled() {
+            return Err(server.superseded_error());
+        }
         if !server.loaded.config.enabled {
             return Err(ToolError::execution(format!(
                 "MCP server `{name}` is disabled"
