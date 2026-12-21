@@ -443,7 +443,7 @@ where
                 },
             ) {
                 let _ = writeln!(stderr, "cookie run: write terminal output: {error:#}");
-                return EXIT_ENVIRONMENT;
+                return EXIT_FAILURE;
             }
             progress(&args, stderr, &format!("run {run_id} finished"));
             exit_code
