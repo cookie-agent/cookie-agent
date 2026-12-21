@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: [`cookie mcp auth`](clients/cli.md#cookie-mcp-auth) exits after the browser finishes authorization without waiting for Enter.
 - Fixed: interrupting [`cookie run -`](clients/cli.md#prompt-input) while it reads the prompt now stops it without opening the output file or starting a session.
 - Fixed: [`cookie memory`](clients/cli.md#cookie-memory) no longer mistakes a memory URL for the daemon address, and [`cookie mcp`](clients/cli.md#cookie-mcp) accepts `--url` and `--token` after the subcommand too.
 - Each root session now gets its own [ACP agent process](extend/acp-agents.md#in-the-clients), so Stop can end an unresponsive agent without interrupting other sessions (runtime protocol 1.26.0).

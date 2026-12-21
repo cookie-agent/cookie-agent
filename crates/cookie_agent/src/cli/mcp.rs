@@ -72,8 +72,6 @@ pub(super) async fn run_mcp(url: &str, token: &str, command: McpCommand) -> anyh
 /// redirect URL pasted on stdin when the browser runs elsewhere, and hands it
 /// to the daemon, which exchanges the code.
 async fn authorize_mcp_server(client: &Client, server: String) -> anyhow::Result<()> {
-    use tokio::io::AsyncBufReadExt as _;
-
     let listener = OAuthCallbackListener::bind()
         .await
         .context("listen for the OAuth callback")?;
@@ -91,8 +89,16 @@ async fn authorize_mcp_server(client: &Client, server: String) -> anyhow::Result
     println!("Waiting for the browser to return to {redirect_uri}.");
     println!("If the browser runs on another machine, paste the URL it was redirected to.");
 
-    let mut stdin = tokio::io::BufReader::new(tokio::io::stdin()).lines();
-    let mut stdin_open = true;
+    // A browser callback can finish while stdin is still waiting. Tokio's
+    // blocking pool would keep the process alive until another keypress.
+    let (lines, mut stdin) = tokio::sync::mpsc::channel(1);
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines() {
+            if lines.blocking_send(line).is_err() {
+                break;
+            }
+        }
+    });
     let mut status_poll = tokio::time::interval(Duration::from_secs(2));
     let mut signals =
         cookie_agent_protocol::StopSignals::new().context("listen for stop signals")?;
@@ -104,14 +110,13 @@ async fn authorize_mcp_server(client: &Client, server: String) -> anyhow::Result
                 let _ = callback.respond(completed.is_ok()).await;
                 completed
             }
-            line = stdin.next_line(), if stdin_open => match line.context("read stdin")? {
-                Some(line) if line.trim().is_empty() => continue,
-                Some(line) => complete_mcp_auth(client, &server, &line).await,
-                None => {
-                    stdin_open = false;
+            Some(line) = stdin.recv() => {
+                let line = line.context("read stdin")?;
+                if line.trim().is_empty() {
                     continue;
                 }
-            },
+                complete_mcp_auth(client, &server, &line).await
+            }
             _ = status_poll.tick() => {
                 if let Some(message) = ended_mcp_auth(client, &server).await? {
                     anyhow::bail!("MCP authorization for `{server}` ended: {message}");
