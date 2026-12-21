@@ -67,7 +67,8 @@ model, compacts inside its own requests instead of with the standalone call:
   engine summarizes the session beside it, and commits a checkpoint whose
   window records the item. The same model reads from that window; another
   model reads the summary; the session's log then lets go of what came
-  before. A summary that fails commits nothing.
+  before. A summary that fails or finishes after a newer checkpoint has
+  been recorded commits nothing.
 - **The engine's own checkpoint is a backstop.** It waits until the latest
   turn's usage reaches halfway from the trigger to the input budget (85% of
   the budget with the default 70% trigger), so it fires only when the server

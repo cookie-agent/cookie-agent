@@ -1104,18 +1104,32 @@ impl Engine {
         // fails before here leaves no trace.
         let records = fresh.records();
         let (session, run, origin) = (input.session, input.run, input.origin.clone());
-        self.on_actor(session, move |engine| {
-            for (origin, event) in records {
-                engine.append_direct(session, Some(run), super::event_origin(origin), event)?;
-            }
-            engine.append_direct(
-                session,
-                Some(run),
-                origin,
-                Event::ContextCheckpointCommitted { commit },
-            )
-        })
-        .await?;
+        let background = input.in_stream_window.is_some();
+        let committed = self
+            .on_actor(session, move |engine| {
+                // A manual compaction may have replaced the background
+                // summary's input while the summary was being written.
+                if background
+                    && engine.inner.store.log(session)?.latest_checkpoint_seq()
+                        > requested_input_through_seq
+                {
+                    return Ok(false);
+                }
+                for (origin, event) in records {
+                    engine.append_direct(session, Some(run), super::event_origin(origin), event)?;
+                }
+                engine.append_direct(
+                    session,
+                    Some(run),
+                    origin,
+                    Event::ContextCheckpointCommitted { commit },
+                )?;
+                Ok(true)
+            })
+            .await?;
+        if !committed {
+            return Ok(events);
+        }
         // A checkpoint inside a run composes the run's system prompt afresh,
         // as the run's admission did, for its next request; between runs, the
         // next run composes it (forever sessions spec, section 5.2).

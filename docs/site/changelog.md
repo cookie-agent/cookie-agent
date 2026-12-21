@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: a late background summary no longer replaces a newer [manual compaction](sessions/compaction.md).
 - Fixed: short [cron and webhook histories](engine/automation.md) no longer let jobs overlap or webhooks exceed `max_concurrent` by forgetting an active run.
 - Fixed: deleting an [archived session](reference/protocol.md#delete) now checks that the session still matches the history you confirmed.
 - Fixed: taking a [queued message](concepts/clients.md) back while the next run is starting now stops it from running.
