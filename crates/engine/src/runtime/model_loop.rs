@@ -2473,7 +2473,8 @@ impl Engine {
                         .1
                         .clone();
                 let input_through_seq = request_events.last().map_or(0, |event| event.seq);
-                let carries_window = context.native_context.is_some();
+                let carries_window = context.native_context.is_some()
+                    || crate::model_history::carries_compaction_item(&context.history, binding);
                 let pinned_turns = context.pinned_turns;
                 // The context is built from the snapshot alone, so it is built
                 // first: a snapshot still held when the attempt is appended,

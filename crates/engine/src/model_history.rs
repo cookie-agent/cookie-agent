@@ -1141,7 +1141,10 @@ pub(crate) fn assemble_model_context_with<E: Borrow<StoredEvent>>(
 }
 
 /// Responses replays a compaction item only to its original wire model.
-fn carries_compaction_item(history: &[HistoryTurn], binding: &FrozenModelBinding) -> bool {
+pub(crate) fn carries_compaction_item(
+    history: &[HistoryTurn],
+    binding: &FrozenModelBinding,
+) -> bool {
     let target = crate::policy::wire_model_id(binding);
     history.iter().any(|turn| {
         let HistoryTurn::Assistant(turn) = turn else {
