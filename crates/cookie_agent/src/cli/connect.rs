@@ -573,6 +573,18 @@ fn read_secret_line(prompt: &str) -> anyhow::Result<Zeroizing<String>> {
     if unsafe { libc::tcgetattr(libc::STDIN_FILENO, &mut original) } != 0 {
         return Err(io::Error::last_os_error()).context("disable credential echo");
     }
+    // A stop signal skips Drop while read_line blocks. Keep one listener
+    // for the rest of this command, even if it asks for several secrets.
+    static RESTORE_ON_STOP: std::sync::Once = std::sync::Once::new();
+    let mut signals =
+        cookie_agent_protocol::StopSignals::new().context("listen for stop signals")?;
+    RESTORE_ON_STOP.call_once(|| {
+        tokio::spawn(async move {
+            signals.recv().await;
+            drop(EchoGuard(original));
+            std::process::exit(130);
+        });
+    });
     let guard = EchoGuard(original);
     let mut hidden = original;
     hidden.c_lflag &= !libc::ECHO;

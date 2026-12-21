@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: on Unix, Ctrl-C at a credential prompt in [`cookie connect`](clients/cli.md#cookie-connect) or `cookie onboard` restores terminal echo.
 - Fixed: [`cookie mcp auth`](clients/cli.md#cookie-mcp-auth) exits after the browser finishes authorization without waiting for Enter.
 - Fixed: interrupting [`cookie run -`](clients/cli.md#prompt-input) while it reads the prompt now stops it without opening the output file or starting a session.
 - Fixed: [`cookie memory`](clients/cli.md#cookie-memory) no longer mistakes a memory URL for the daemon address, and [`cookie mcp`](clients/cli.md#cookie-mcp) accepts `--url` and `--token` after the subcommand too.
