@@ -11,6 +11,9 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: a tool call that an OpenAI Responses provider marks incomplete, such as one cut off by the output limit, no longer runs ([models](engine/models.md)).
+- Fixed: Gemini rate limits that name a delay are now [retried](engine/models.md#model_retry) after it instead of failing over at once as an exhausted quota.
+- Fixed: when an OpenAI Responses model refuses, its refusal is now shown as the answer and kept for the next request ([models](engine/models.md)).
 - Fixed: [`cookie sessions upgrade`](sessions/index.md#history-formats) reports sessions that need a newer cookie instead of counting them as current.
 - Fixed: pasting the `cookie web` link into a tab already showing the [connect screen](clients/web.md#the-connect-screen) now connects and removes the token from the address bar.
 - Fixed: the [web app](clients/web.md#installing-as-an-app) frees cached conversation data from memory as old sessions leave the recent list.
