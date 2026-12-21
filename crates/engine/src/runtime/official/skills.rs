@@ -83,7 +83,8 @@ pub(crate) struct OfficialSkillsState {
     source_url: Mutex<String>,
     last_error: Mutex<Option<String>>,
     user_roots: Mutex<Option<UserSkillRoots>>,
-    refresh: tokio::sync::Mutex<()>,
+    /// Serializes refreshes and remembers a reload that needs retrying.
+    refresh: tokio::sync::Mutex<bool>,
 }
 
 impl OfficialSkillsState {
@@ -95,7 +96,7 @@ impl OfficialSkillsState {
             source_url: Mutex::new(OFFICIAL_SKILLS_URL.to_owned()),
             last_error: Mutex::new(None),
             user_roots: Mutex::new(None),
-            refresh: tokio::sync::Mutex::new(()),
+            refresh: tokio::sync::Mutex::new(false),
         }
     }
 }
@@ -137,7 +138,7 @@ impl Engine {
     /// Refreshes the official skills now; refreshes do not overlap.
     pub async fn refresh_official_skills(&self) -> OfficialSkillsReport {
         let state = &self.inner.official_skills;
-        let _refresh = state.refresh.lock().await;
+        let mut reload_pending = state.refresh.lock().await;
         if !self.inner.config.load().runtime.skills.official {
             *lock(&state.last_error) = None;
             return OfficialSkillsReport {
@@ -149,18 +150,28 @@ impl Engine {
         let mut report = refresh(&url, &state.root).await;
         report.enabled = true;
         *lock(&state.versions) = Arc::new(report.skills.clone());
-        *lock(&state.last_error) = report.error.clone();
-        if !report.updated.is_empty() || !report.removed.is_empty() {
-            self.reload_daemon_skills().await;
+        *reload_pending |= !report.updated.is_empty() || !report.removed.is_empty();
+        if *reload_pending {
+            match self.reload_daemon_skills().await {
+                Ok(()) => *reload_pending = false,
+                Err(error) => {
+                    let reload = format!("the skills did not load: {error}");
+                    report.error = Some(match report.error.take() {
+                        Some(error) => format!("{error}; {reload}"),
+                        None => reload,
+                    });
+                }
+            }
         }
+        *lock(&state.last_error) = report.error.clone();
         report
     }
 
     /// Reloads the global runtime's skills from the user roots and the
     /// official folder, when the roots are known.
-    async fn reload_daemon_skills(&self) {
+    async fn reload_daemon_skills(&self) -> Result<(), String> {
         let Some(roots) = lock(&self.inner.official_skills.user_roots).clone() else {
-            return;
+            return Ok(());
         };
         let root = self.inner.official_skills.root.clone();
         let loaded = local(move || {
@@ -172,15 +183,9 @@ impl Engine {
             )
             .map_err(|error| error.to_string())
         })
-        .await
-        .and_then(|loaded| loaded);
-        match loaded {
-            Ok(skills) => self.inner.runtimes.global().replace_skills(skills),
-            Err(error) => {
-                *lock(&self.inner.official_skills.last_error) =
-                    Some(format!("the skills did not load: {error}"));
-            }
-        }
+        .await??;
+        self.inner.runtimes.global().replace_skills(loaded);
+        Ok(())
     }
 }
 
