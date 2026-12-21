@@ -1189,7 +1189,9 @@ impl Workspace {
             let report = outcome.report("config.toml");
             match outcome {
                 ConfigApplyOutcome::Applied(_) => {
-                    self.config_form_drafts.set(Default::default());
+                    self.config_form_drafts.update(|current| {
+                        current.retain(|path, value| drafts.get(path) != Some(value));
+                    });
                     self.config_error.set(None);
                 }
                 ConfigApplyOutcome::Refused {
