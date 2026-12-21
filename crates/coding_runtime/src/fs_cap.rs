@@ -27,9 +27,10 @@ mod unix {
     const PREPARED_WEIGHT_LIMIT: usize = 16_384;
     /// Descriptors a prepared target holds open until it is dropped.
     const PREPARED_DESCRIPTORS: usize = 2;
-    /// Permission bits for files and directories the write tool creates.
-    const CREATED_FILE_MODE: u32 = 0o600;
-    const CREATED_DIRECTORY_MODE: u32 = 0o700;
+    /// Permission bits for files and directories the write tool creates, less
+    /// the umask, as any program creates them.
+    const CREATED_FILE_MODE: u32 = 0o666;
+    const CREATED_DIRECTORY_MODE: u32 = 0o777;
 
     struct BudgetReservation;
 
@@ -284,18 +285,19 @@ mod unix {
     }
 
     /// Writes `bytes` to a sibling temporary and renames it over `name`: one
-    /// file sync before the rename and one directory sync after it.
+    /// file sync before the rename and one directory sync after it. A file
+    /// already there keeps its mode; a new one gets `mode` less the umask.
     fn publish(parent: &File, name: &OsStr, bytes: &[u8], mode: u32) -> Result<(), ToolError> {
-        let mode = match rustix::fs::statat(parent, name, AtFlags::SYMLINK_NOFOLLOW) {
+        let kept = match rustix::fs::statat(parent, name, AtFlags::SYMLINK_NOFOLLOW) {
             Ok(stat) => match FileType::from_raw_mode(stat.st_mode) {
                 FileType::Directory => {
                     return Err(ToolError::execution("write target is a directory"));
                 }
                 #[allow(clippy::unnecessary_cast)]
-                FileType::RegularFile => stat.st_mode as u32,
-                _ => mode,
+                FileType::RegularFile => Some(stat.st_mode as u32),
+                _ => None,
             },
-            Err(_) => mode,
+            Err(_) => None,
         };
         let temporary = OsString::from(format!(
             ".cookie-agent-stage-{}-{}",
@@ -307,12 +309,16 @@ mod unix {
                 parent,
                 &temporary,
                 OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC,
-                permission_mode(mode),
+                permission_mode(kept.unwrap_or(mode)),
             )
             .map_err(super::io_error)?,
         );
-        let staged = file
-            .write_all(bytes)
+        // Creating it applied the umask, which the kept mode is not under.
+        let staged = kept
+            .map_or(Ok(()), |kept| {
+                rustix::fs::fchmod(&file, permission_mode(kept)).map_err(std::io::Error::from)
+            })
+            .and_then(|()| file.write_all(bytes))
             .and_then(|()| file.sync_all())
             .map_err(super::io_error)
             .and_then(|()| {

@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: files and folders the [`write`](reference/tools.md#write) tool creates now get the usual permissions under your umask instead of being readable by you alone, and a file it replaces keeps its permissions whatever the umask.
 - Fixed: a [silent reply](specs/silent-replies.md) on a background subagent’s first turn no longer wakes its parent.
 - An unknown model override now names the provider and model and explains how to recover, including when [ChatGPT](extend/providers.md#chatgpt) has no model list yet.
 - Fixed: two cookie processes on one data folder no longer undo each other's changes to [forwards](sessions/forwards.md).
