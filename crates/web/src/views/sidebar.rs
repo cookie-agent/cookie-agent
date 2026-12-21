@@ -275,6 +275,7 @@ pub fn Sidebar(
                 <SessionList workspace=workspace />
             </div>
             <div class="min-h-0 flex-1" class:hidden=move || sessions_shown()></div>
+            <Show when=move || !phone()>{super::update::row(workspace)}</Show>
             <div class="flex shrink-0 items-center gap-1 border-t border-line px-2 py-1.5" class:hidden=move || !views_shown()>
                 <button
                     type="button"
@@ -290,6 +291,7 @@ pub fn Sidebar(
                 <ThemeToggle theme=theme class=FOOT_BUTTON />
             </div>
             <Show when=phone>
+                {super::update::row(workspace)}
                 {phone_tabs(workspace, more)}
             </Show>
             <Show when=move || !paged()>

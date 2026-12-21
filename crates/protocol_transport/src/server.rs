@@ -1347,6 +1347,14 @@ pub trait ServerProtocol: Send + Sync + 'static {
         &self,
         params: cookie_agent_protocol::AssetDeleteParams,
     ) -> Result<cookie_agent_protocol::AssetDeleteResult, ServerFault>;
+    async fn update_status(
+        &self,
+        params: cookie_agent_protocol::UpdateStatusParams,
+    ) -> Result<cookie_agent_protocol::UpdateStatusResult, ServerFault>;
+    async fn install_update(
+        &self,
+        params: cookie_agent_protocol::UpdateInstallParams,
+    ) -> Result<cookie_agent_protocol::UpdateStatusResult, ServerFault>;
     /// Whether the star card shows.
     async fn star_status(
         &self,
@@ -2774,6 +2782,12 @@ async fn dispatch<S: ServerProtocol>(
         }
         cookie_agent_protocol::SHARE_LIST_METHOD => {
             value(server.list_shares(decode(params)?).await?)
+        }
+        cookie_agent_protocol::UPDATE_STATUS_METHOD => {
+            value(server.update_status(decode(params)?).await?)
+        }
+        cookie_agent_protocol::UPDATE_INSTALL_METHOD => {
+            value(server.install_update(decode(params)?).await?)
         }
         cookie_agent_protocol::STAR_STATUS_METHOD => {
             value(server.star_status(decode(params)?).await?)

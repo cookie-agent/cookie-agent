@@ -11,8 +11,11 @@ use std::{
 
 use anyhow::{Context, anyhow, bail};
 use cookie_agent_engine::release::{self, Channel, ReleaseVersion};
+use cookie_agent_protocol::{UpdateOffer, UpdateState, UpdateStatusResult};
+use jiff::Timestamp;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use tokio::sync::watch;
 
 /// The GitHub API of the repository releases are published from.
 pub(crate) const RELEASES_API: &str = "https://api.github.com/repos/cookie-agent/cookie-agent";
@@ -141,6 +144,142 @@ pub(crate) async fn run_update(args: UpdateArgs) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Keep the same executable path across replacements, like daemon restart.
+pub(super) fn start(
+    server: &cookie_agent_server::Server,
+    relaunch: Option<&crate::daemon_restart::Relaunch>,
+) {
+    let installed = Installed::this_build();
+    if installed.channel == Channel::Source {
+        return;
+    }
+    let Some(path) = relaunch
+        .map(|r| r.executable.clone())
+        .or_else(|| running_executable().ok())
+    else {
+        return;
+    };
+    let Ok(releases) = Releases::new(RELEASES_API, std::env::var(TOKEN_ENV).ok()) else {
+        return;
+    };
+    let (state, status) = watch::channel(UpdateStatusResult::default());
+    let updates = state.clone();
+    let api = releases.clone();
+    server.set_update_hook(status, move |tag| {
+        let (reply, start) = begin_install(&updates, &tag)?;
+        if start {
+            let (state, api, path) = (updates.clone(), api.clone(), path.clone());
+            tokio::spawn(async move {
+                let outcome = match install_tag(&api, &tag, &path).await {
+                    Ok(()) => UpdateState::Installed,
+                    Err(error) => UpdateState::Failed {
+                        reason: reason(&error),
+                    },
+                };
+                state.send_modify(|s| {
+                    if let Some(offer) = &mut s.offer {
+                        offer.state = outcome.into();
+                    }
+                });
+            });
+        }
+        Some(reply)
+    });
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        while !state.is_closed() {
+            let idle = !busy(&state.borrow());
+            if idle && let Ok(offer) = check(&releases, &installed).await {
+                state.send_if_modified(|s| {
+                    // An install may have started during the lookup.
+                    if busy(s) {
+                        return false;
+                    }
+                    s.checked_at = Some(Timestamp::now());
+                    if s.offer.as_ref().map(|o| &o.tag) != offer.as_ref().map(|o| &o.tag) {
+                        s.offer = offer;
+                    }
+                    true
+                });
+            }
+            tokio::time::sleep(Duration::from_secs(86400)).await;
+        }
+    });
+}
+
+fn busy(s: &UpdateStatusResult) -> bool {
+    matches!(
+        s.offer.as_ref().and_then(|o| o.state.known()),
+        Some(UpdateState::Installing | UpdateState::Installed)
+    )
+}
+
+async fn check(releases: &Releases, installed: &Installed) -> anyhow::Result<Option<UpdateOffer>> {
+    let wanted = Wanted::Channel(installed.channel);
+    let found = releases.find(&wanted, &installed.target).await?;
+    let candidate = candidate(&found, &installed.target)?;
+    Ok(
+        is_newer(installed, &wanted, &candidate).then(|| UpdateOffer {
+            tag: candidate.tag.to_owned(),
+            nightly_built_at: candidate
+                .version
+                .nightly_stamp()
+                .and_then(|stamp| Timestamp::from_second(stamp.try_into().ok()?).ok()),
+            state: UpdateState::Available.into(),
+        }),
+    )
+}
+
+/// Check and reserve the offer under the same lock, even across clients.
+fn begin_install(
+    state: &watch::Sender<UpdateStatusResult>,
+    tag: &str,
+) -> Option<(UpdateStatusResult, bool)> {
+    let mut reply = None;
+    let start = state.send_if_modified(|s| {
+        let start = !busy(s);
+        let Some(offer) = s.offer.as_mut().filter(|o| o.tag == tag) else {
+            return false;
+        };
+        if start {
+            offer.state = UpdateState::Installing.into();
+        }
+        reply = Some(s.clone());
+        start
+    });
+    Some((reply?, start))
+}
+
+async fn install_tag(releases: &Releases, tag: &str, path: &Path) -> anyhow::Result<()> {
+    let found = releases
+        .find(&Wanted::Tag(tag.to_owned()), release::TARGET)
+        .await?;
+    let candidate = candidate(&found, release::TARGET)?;
+    anyhow::ensure!(candidate.tag == tag, "the offered release changed");
+    install(releases, &candidate, path, |_| {}).await?;
+    if let Some(receipt) = receipt_path() {
+        let _ = update_receipt(&receipt, path, &release_version_text(tag));
+    }
+    Ok(())
+}
+
+// Never expose HTTP URLs, headers or downloaded programs' stderr to clients.
+fn reason(error: &anyhow::Error) -> String {
+    if let Some(http) = error.downcast_ref::<reqwest::Error>() {
+        return match http.status() {
+            Some(code) => format!("The download failed (HTTP {code})."),
+            None => "The daemon could not download the update.".into(),
+        };
+    }
+    if let Some(io) = error.downcast_ref::<io::Error>() {
+        return format!("The daemon could not install the update: {}.", io.kind());
+    }
+    if error.to_string().contains("SHA-256") {
+        return "The download failed its checksum check.".into();
+    }
+    "The daemon could not verify the release for this machine.".into()
+}
+
 /// The channel or tag `args` ask for, refusing a build from source unless
 /// they name one.
 fn wanted(installed: &Installed, args: &UpdateArgs) -> anyhow::Result<Wanted> {
@@ -212,7 +351,14 @@ async fn update(
         );
     }
     println!("cookie {} → {to}", installed.describe());
-    install(releases, &candidate, executable).await?;
+    install(releases, &candidate, executable, |size| {
+        println!(
+            "downloaded {} ({:.1} MB), sha256 ok",
+            candidate.archive.name,
+            size as f64 / 1_000_000.0
+        );
+    })
+    .await?;
     println!("replaced {}", executable.display());
     let version = release_version_text(candidate.tag);
     if let Some(receipt) = receipt
@@ -347,6 +493,7 @@ enum Found {
 }
 
 /// The GitHub releases API.
+#[derive(Clone)]
 pub(crate) struct Releases {
     client: reqwest::Client,
     api: String,
@@ -489,6 +636,7 @@ async fn install(
     releases: &Releases,
     candidate: &Candidate<'_>,
     executable: &Path,
+    downloaded: impl FnOnce(u64),
 ) -> anyhow::Result<()> {
     let directory = executable
         .parent()
@@ -512,11 +660,7 @@ async fn install(
         .text(&candidate.checksum.browser_download_url)
         .await?;
     verify_checksum(&expected, &digest, &candidate.archive.name)?;
-    println!(
-        "downloaded {} ({:.1} MB), sha256 ok",
-        candidate.archive.name,
-        size as f64 / 1_000_000.0
-    );
+    downloaded(size);
     let binary = {
         let (archive, into) = (archive.clone(), scratch.path().to_owned());
         tokio::task::spawn_blocking(move || extract_binary(&archive, &into))

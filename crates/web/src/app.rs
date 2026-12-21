@@ -127,6 +127,13 @@ pub(crate) struct Redial {
 }
 
 impl Connection {
+    pub(crate) fn engine_version(self) -> String {
+        match self.phase.get() {
+            Phase::Connected { engine_version, .. } => engine_version,
+            _ => String::new(),
+        }
+    }
+
     pub(crate) fn offers_workspace_usage(self) -> bool {
         !self.is_guest
             && self
@@ -896,6 +903,7 @@ pub fn App() -> impl IntoView {
                         <DaemonNotice connection=connection />
                         <RestartBanner workspace=connection.workspace />
                         <RestartDialog workspace=connection.workspace />
+                        {crate::views::update::dialog(connection.workspace, connection)}
                         <ShareDialogView workspace=connection.workspace />
                         <SessionShareDialogView workspace=connection.workspace />
                         <MediaViewer workspace=connection.workspace />
@@ -1396,6 +1404,7 @@ pub(crate) fn about_section(connection: Connection) -> impl IntoView {
         rows
     };
     view! {
+        {crate::views::update::about(connection.workspace, connection)}
         <h2 class="text-sm font-bold">"Versions"</h2>
         <dl id="about" class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
             {move || {

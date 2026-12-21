@@ -55,6 +55,7 @@ is an unknown top-level field and fails.
 | `utility_model` | [Default models](#default-models): the model, or fallback list, agents reach as `${utility_model}`, for the internal approval and title agents |
 | **[Server and clients](server.md)** | |
 | `server` | [Server](server.md#server): where the daemon listens, its tokens, and the daemon clients on this machine use |
+| `update` | [Update checks](server.md#update): whether the daemon checks for new releases |
 | `public` | [Public address](server.md#public): the public address share links and webhook URLs use, and a port that serves only those paths |
 | `share` | [Share links](server.md#share): whether the daemon serves share links |
 | `notifications` | [Push notifications](server.md#notifications): when the daemon pushes to phones and browsers, and what a notification shows |
@@ -185,7 +186,7 @@ error. Applying a configuration does this:
 | `runtimes.<id>.mcp`, `runtimes.<id>.acp` | At once, for a connected runtime: added servers and agents start, removed ones stop, changed ones restart (see [Runtime templates](../runtimes/templates.md)) |
 | `processes`, `runtimes.<id>.processes` | At once, for the processes each connected runtime starts afterwards; the slice's memory limit is set again (see [Processes](machines.md#processes)) |
 | `shell_environment`, `runtimes.<id>.shell_environment` | At once: each connected runtime captures again, and processes it starts afterwards get the new environment; a reload captures again even when nothing changed (see [Shell Environment](machines.md#shell_environment)) |
-| `server` (its other keys), `public.listen`, `plugins`, a template's `command`, `env`, and timeouts | Only after the daemon restarts; the reload reports them as needing a restart, and a client can restart the daemon (see [Restarting the daemon](../daemon/persistent.md#restarting-the-daemon)) |
+| `server` (its other keys), `update.check`, `public.listen`, `plugins`, a template's `command`, `env`, and timeouts | Only after the daemon restarts; the reload reports them as needing a restart, and a client can restart the daemon (see [Restarting the daemon](../daemon/persistent.md#restarting-the-daemon)) |
 | `usage.snapshot_interval` | Only after the persistent daemon restarts; changing it is reported as needing a daemon restart |
 
 Skills are not reloaded.

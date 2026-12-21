@@ -959,6 +959,20 @@ locked; the other keywords and the memory itself are yours. See
   documentation, and repository, cookie's license, the third-party notices,
   and the [credits](#credits).
 
+### Updating cookie
+
+When the daemon finds a newer stable release or nightly on its channel,
+**Update to…** appears at the foot of the sidebar. **×** hides the offer
+in this browser until the next stable version or, on nightly, for seven
+days. **Settings › About** still shows it.
+
+Open the offer to see what's new. **Update** downloads and checks the
+release on the daemon's machine and replaces its executable. Running
+sessions continue. Choose when to [restart](#restarting-the-daemon) to
+use it. If the update fails, the dialog shows the reason. Choose **Try again**
+or copy the command to run on that machine. See [Update checks](../engine/server.md#update)
+to turn the checks off. Source builds never check, and guests see no offer.
+
 ### Restarting the daemon
 
 While the daemon's configuration lists parts that only a restart applies, a

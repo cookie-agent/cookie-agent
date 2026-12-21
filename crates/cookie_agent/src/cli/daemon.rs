@@ -171,6 +171,7 @@ pub(super) async fn run_daemon(
                 ..
             },
     } = options;
+    let check_updates = configuration.runtime.update.check;
     let ephemeral = address.port() == 0;
     if ephemeral && let Some(port) = launch.relaunch.as_ref().and_then(|r| r.ephemeral_port) {
         address.set_port(port);
@@ -299,6 +300,9 @@ pub(super) async fn run_daemon(
         runtime
             .engine
             .set_restart_hook(Box::new(move || restart.cancel()));
+    }
+    if check_updates {
+        super::update::start(&runtime.server, launch.relaunch.as_ref());
     }
     listener.hand_over(std::sync::Arc::clone(&runtime.server));
     let ready = Instant::now();

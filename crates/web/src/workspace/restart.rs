@@ -77,6 +77,10 @@ impl Workspace {
         spawn_local(async move {
             let outcome = RestartOutcome::from_result(when, client.restart_daemon(when).await);
             let status = outcome.status();
+            if matches!(outcome, RestartOutcome::Unsupported) && self.installed_update() {
+                self.can_restart.set(false);
+                self.show_update();
+            }
             if matches!(outcome, RestartOutcome::Scheduled { .. }) {
                 // Until a notification says more, what the answer said.
                 if self.restarting.get_untracked().is_none() {

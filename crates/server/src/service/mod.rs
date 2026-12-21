@@ -26,12 +26,17 @@ use std::{
 };
 
 use cookie_agent_engine::{Engine, status::StatusBoard};
-use cookie_agent_protocol::{MessageStream, TransportError, in_process_pair};
+use cookie_agent_protocol::{MessageStream, TransportError, UpdateStatusResult, in_process_pair};
 use cookie_agent_protocol_transport::{Authentication, Client};
 use thiserror::Error;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
+
+struct UpdateHook {
+    status: tokio::sync::watch::Receiver<UpdateStatusResult>,
+    install: Box<dyn Fn(String) -> Option<UpdateStatusResult> + Send + Sync>,
+}
 
 /// Protocol service composed with one coherent engine runtime.
 #[derive(Clone)]
@@ -45,6 +50,7 @@ pub struct Server {
     pub(crate) push: Arc<crate::push::PushService>,
     /// What the server shares with its listener.
     pub(crate) shared: Arc<Shared>,
+    update: Arc<std::sync::OnceLock<UpdateHook>>,
     /// A share connection sees daemon status without owner-only capabilities.
     guest_status: Option<tokio::sync::watch::Receiver<cookie_agent_protocol::DaemonStatus>>,
 }
@@ -281,8 +287,21 @@ impl Server {
             restarting: Arc::clone(&shared.restarting),
             shared,
             push,
+            update: Arc::default(),
             guest_status: None,
         }
+    }
+
+    /// Wired by a release daemon before serving, never by embedded servers.
+    pub fn set_update_hook(
+        &self,
+        status: tokio::sync::watch::Receiver<UpdateStatusResult>,
+        install: impl Fn(String) -> Option<UpdateStatusResult> + Send + Sync + 'static,
+    ) {
+        let _ = self.update.set(UpdateHook {
+            status,
+            install: Box::new(install),
+        });
     }
 
     /// Stops serving: the daemon is `stopping`.

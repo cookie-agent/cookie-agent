@@ -2661,6 +2661,7 @@ impl StateStore {
             | ClientDelivery::MemoryChanged(_)
             | ClientDelivery::AssetsChanged(_)
             | ClientDelivery::SharesChanged(_)
+            | ClientDelivery::UpdateChanged(_)
             | ClientDelivery::StarChanged(_)
             | ClientDelivery::ProjectsChanged(_)
             | ClientDelivery::CronsChanged(_)

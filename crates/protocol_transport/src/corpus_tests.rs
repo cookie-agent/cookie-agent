@@ -486,6 +486,7 @@ fn delivery_kind(delivery: &ClientDelivery) -> Option<&'static str> {
         ClientDelivery::MemoryChanged(_) => "memory_changed",
         ClientDelivery::AssetsChanged(_) => "assets_changed",
         ClientDelivery::SharesChanged(_) => "shares_changed",
+        ClientDelivery::UpdateChanged(_) => "update_changed",
         ClientDelivery::StarChanged(_) => "star_changed",
         ClientDelivery::ProjectsChanged(_) => "projects_changed",
         ClientDelivery::CronsChanged(_) => "crons_changed",

@@ -74,6 +74,7 @@ mod star;
 mod tool_groups;
 mod tree;
 mod unread;
+mod update;
 mod webhook;
 
 pub use archive::ArchivedPage;
@@ -475,6 +476,8 @@ pub struct Workspace {
     /// is.
     pub has_star: RwSignal<bool>,
     pub star: RwSignal<StarPhase>,
+    pub update: RwSignal<cookie_agent_protocol::UpdateStatusResult>,
+    pub update_dialog: RwSignal<bool>,
     /// This connection is a guest's (`docs/site/specs/conversation-shares.md`
     /// section 6): the link it came through, and what the link allows.
     pub guest: RwSignal<Option<cookie_agent_protocol::GuestHello>>,
@@ -952,6 +955,8 @@ impl Workspace {
             has_shares: RwSignal::new(false),
             has_star: RwSignal::new(false),
             star: RwSignal::new(StarPhase::Hidden),
+            update: RwSignal::new(Default::default()),
+            update_dialog: RwSignal::new(false),
             guest: RwSignal::new(None),
             session_share_dialog: RwSignal::new(None),
             share_url: RwSignal::new(None),
@@ -1203,6 +1208,9 @@ impl Workspace {
         self.refresh_config_status();
         self.refresh_shares();
         self.refresh_star();
+        self.update_dialog.set(false);
+        self.update.set(Default::default());
+        self.read_update(None);
         self.subscriptions
             .update_value(|subscriptions| subscriptions.reset());
         self.finish_waiting_sign_in();
@@ -1489,6 +1497,10 @@ impl Workspace {
             }
             ClientDelivery::SharesChanged(_) => {
                 self.refresh_shares();
+                return;
+            }
+            ClientDelivery::UpdateChanged(_) => {
+                self.read_update(None);
                 return;
             }
             ClientDelivery::StarChanged(_) => {

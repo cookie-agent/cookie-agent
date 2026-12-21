@@ -1596,6 +1596,30 @@
     {
       "direction": "from_daemon",
       "kind": "notification",
+      "method": "update.changed",
+      "params": "UpdateChangedNotification",
+      "params_role": "information",
+      "result": null
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "update.install",
+      "params": "UpdateInstallParams",
+      "params_role": "command",
+      "result": "UpdateStatusResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
+      "method": "update.status",
+      "params": "UpdateStatusParams",
+      "params_role": "command",
+      "result": "UpdateStatusResult"
+    },
+    {
+      "direction": "from_daemon",
+      "kind": "notification",
       "method": "webhook.changed",
       "params": "WebhooksChangedNotification",
       "params_role": "information",

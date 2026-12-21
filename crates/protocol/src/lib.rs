@@ -246,6 +246,7 @@ pub mod strict;
 mod threads;
 mod tool_exposure;
 mod transport;
+mod update;
 mod uploads;
 mod webhook;
 mod workspace_usage;
@@ -310,6 +311,7 @@ pub use transport::{
     InProcessStream, MAX_WEBSOCKET_MESSAGE_BYTES, MessageFrame, MessageStream, Transport,
     TransportError, in_process_pair,
 };
+pub use update::*;
 pub use uploads::*;
 pub use webhook::*;
 pub use workspace_usage::*;

@@ -61,6 +61,21 @@ also serves the [web client](../clients/web.md) on its listener; see
 | `page_url` | string | *(none)* | Where this daemon's web page can be reached, such as a tunnel's address: an `http://` or `https://` URL with no credentials, query, or fragment. The daemon reads it and sends it to clients in the handshake, and the TUI builds its links to [assets](../sessions/assets.md) from it. Unset, clients build links from the URL they reached the daemon at. Clients on this machine do not read it, unlike `url`. |
 | `session_idle_eviction_after` | duration string | `"30m"` | How long a root session's tree sits unused (no new event, nobody watching it, no pending work) before it is paged out of memory. Using the session again reloads it from disk. Compact `ms`, `s`, `m`, `h`, and `d` suffixes are accepted; `"0s"` pages a tree out at the next check, made every minute, once nobody watches it. Unlike the rest of the table, a change applies at once, from the next check. |
 
+## Update checks [update] {#update}
+
+A release build of `cookie daemon` checks GitHub for a newer release on
+its own channel about a minute after startup and then daily. The
+[web client](../clients/web.md#updating-cookie) offers to install it. The
+daemon never installs an update or restarts on its own.
+
+`check` is a boolean, `true` by default. To disable the checks, set it to
+`false` and restart the daemon. This does not affect `cookie update`.
+
+```toml
+[update]
+check = false
+```
+
 ## Public address [public] {#public}
 
 The address the internet reaches the daemon's public paths at, and a port

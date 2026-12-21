@@ -736,6 +736,8 @@ pub struct EngineConfig {
     #[serde(default)]
     pub server: ServerConfig,
     #[serde(default)]
+    pub update: UpdateConfig,
+    #[serde(default)]
     pub usage: UsageConfig,
     #[serde(default)]
     pub tool_output: ToolOutputConfig,
@@ -846,6 +848,7 @@ pub(crate) struct RawRuntimeLayer {
     pub(crate) small_model: Option<ConfiguredModels>,
     pub(crate) utility_model: Option<ConfiguredModels>,
     pub(crate) server: Option<ServerConfig>,
+    pub(crate) update: Option<UpdateConfig>,
     pub(crate) usage: Option<UsageConfig>,
     pub(crate) tool_output: Option<ToolOutputConfig>,
     pub(crate) subagent_output: Option<SubagentOutputConfig>,
@@ -1080,6 +1083,19 @@ fn default_host() -> String {
 }
 const fn default_port() -> u16 {
     DEFAULT_PORT
+}
+
+/// `[update]`: read when the daemon starts.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UpdateConfig {
+    pub check: bool,
+}
+
+impl Default for UpdateConfig {
+    fn default() -> Self {
+        Self { check: true }
+    }
 }
 
 /// `[usage]`: snapshot settings read when the persistent daemon starts.
@@ -2879,6 +2895,9 @@ pub(crate) fn apply_settings(runtime: &mut EngineConfig, layer: &RawRuntimeLayer
     }
     if let Some(value) = &layer.server {
         runtime.server = value.clone();
+    }
+    if let Some(value) = layer.update {
+        runtime.update = value;
     }
     if let Some(value) = layer.usage {
         runtime.usage = value;

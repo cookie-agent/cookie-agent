@@ -307,6 +307,27 @@ impl Server {
         });
     }
 
+    pub(super) fn start_update_notifications(&self, context: ServerContext) {
+        use cookie_agent_protocol::{UPDATE_CHANGED_METHOD, UpdateChangedNotification};
+        let Some(hook) = self.update.get().filter(|_| self.guest_status.is_none()) else {
+            return;
+        };
+        let mut receiver = hook.status.clone();
+        receiver.mark_unchanged();
+        tokio::spawn(async move {
+            let shutdown = context.shutdown();
+            while let Some(Ok(())) = shutdown.run_until_cancelled(receiver.changed()).await {
+                if context
+                    .notify(UPDATE_CHANGED_METHOD, &UpdateChangedNotification {})
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+    }
+
     /// Signals star card changes to this connection; bursts coalesce.
     pub(super) fn start_star_notifications(&self, context: ServerContext) {
         let mut receiver = self.engine.subscribe_star_changes();

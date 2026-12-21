@@ -90,6 +90,7 @@ mod skills;
 mod slash;
 mod star;
 mod tool_groups;
+pub(crate) mod update;
 mod usage;
 mod webhook_form;
 mod webhooks;

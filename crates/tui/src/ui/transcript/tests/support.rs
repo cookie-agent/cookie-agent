@@ -118,6 +118,7 @@ pub(crate) fn production_provider_harness(
             model_cache_ttls: std::collections::BTreeMap::new(),
             agents: cookie_agent_config::AgentsConfig::default(),
             transfer: cookie_agent_config::TransferConfig::default(),
+            update: Default::default(),
             usage: Default::default(),
             restart_recovery: cookie_agent_config::RestartRecoveryConfig::default(),
             sessions: cookie_agent_config::SessionsConfig::default(),

@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- The [web client](clients/web.md#updating-cookie) offers updates on the daemon's release channel and lets you install one and choose when to restart ([update checks](engine/server.md#update), client protocol 5.3.0).
 - Fixed: [`cookie skills update`](extend/skills.md#official-skills) now reports when skills could not be loaded and retries on the next refresh even when nothing new was downloaded.
 - Fixed: an invalid [official skill](extend/skills.md#official-skills) index entry no longer deletes the last good cached version.
 - Fixed: when [plugin settings](development/plugins.md#settings) are saved during a restart, the plugin now receives the latest values.

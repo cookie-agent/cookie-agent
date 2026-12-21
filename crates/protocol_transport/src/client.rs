@@ -205,6 +205,7 @@ pub enum ClientDelivery {
     /// A share link was made, changed, revoked, or removed (client
     /// protocol 1.86.0); refetch `share.list`.
     SharesChanged(cookie_agent_protocol::SharesChangedNotification),
+    UpdateChanged(cookie_agent_protocol::UpdateChangedNotification),
     /// The star card's state changed (client protocol 1.106.0); ask
     /// `star.status` again.
     StarChanged(cookie_agent_protocol::StarChangedNotification),
@@ -1261,6 +1262,27 @@ impl Client {
         self.call(
             cookie_agent_protocol::ASSET_DELETE_METHOD,
             &cookie_agent_protocol::AssetDeleteParams { store, asset },
+        )
+        .await
+    }
+
+    pub async fn update_status(
+        &self,
+    ) -> Result<cookie_agent_protocol::UpdateStatusResult, ClientError> {
+        self.call(
+            cookie_agent_protocol::UPDATE_STATUS_METHOD,
+            &cookie_agent_protocol::UpdateStatusParams {},
+        )
+        .await
+    }
+
+    pub async fn install_update(
+        &self,
+        tag: String,
+    ) -> Result<cookie_agent_protocol::UpdateStatusResult, ClientError> {
+        self.call(
+            cookie_agent_protocol::UPDATE_INSTALL_METHOD,
+            &cookie_agent_protocol::UpdateInstallParams { tag },
         )
         .await
     }
@@ -3535,6 +3557,9 @@ async fn route_notification(
             let changed: cookie_agent_protocol::SharesChangedNotification =
                 serde_json::from_str(params)?;
             let _ = deliveries.send(ClientDelivery::SharesChanged(changed));
+        }
+        cookie_agent_protocol::UPDATE_CHANGED_METHOD => {
+            let _ = deliveries.send(ClientDelivery::UpdateChanged(serde_json::from_str(params)?));
         }
         cookie_agent_protocol::STAR_CHANGED_METHOD => {
             let changed: cookie_agent_protocol::StarChangedNotification =

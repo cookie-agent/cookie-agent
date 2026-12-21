@@ -34,6 +34,7 @@ mod sessions_archive;
 mod share;
 mod shell_environment;
 mod speech;
+mod update;
 mod usage;
 mod variant_order;
 mod webhooks;

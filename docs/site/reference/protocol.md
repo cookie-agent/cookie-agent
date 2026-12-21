@@ -1,7 +1,7 @@
 # Protocol Reference
 
 The daemon exposes JSON-RPC 2.0 over a WebSocket at `/ws`. This build speaks
-client protocol `5.2.0`; the [changelog](protocol-changelog.md) lists what
+client protocol `5.3.0`; the [changelog](protocol-changelog.md) lists what
 each version changed. A client and a daemon connect when their majors are
 equal ([Compatibility](compatibility.md#handshakes) states the rules).
 
@@ -11,7 +11,7 @@ A client must call `handshake` before any other method:
 
 ```json
 { "jsonrpc": "2.0", "id": 1, "method": "handshake", "params": {
-    "protocol_version": "5.2.0",
+    "protocol_version": "5.3.0",
     "client": { "kind": "web", "instance_id": "<uuid>" },
     "token": "<the daemon's token>" } }
 ```
@@ -19,7 +19,7 @@ A client must call `handshake` before any other method:
 The reply:
 
 ```json
-{ "protocol_version": "5.2.0", "engine_version": "0.3.0",
+{ "protocol_version": "5.3.0", "engine_version": "0.3.0",
   "origin": "client:web-<id>", "machine": "<opaque>",
   "status": { "phase": "ready" },
   "server_time": "2026-12-14T10:00:00.123Z" }
@@ -398,6 +398,8 @@ Idempotent redelivery resolves against the state preceding the original run.
 | `asset.thumbnail` | `store`, `asset` ID (see [Assets](#assets)) | The `sha256` of the current content and its `thumbnail?`: `media_type`, base64 `data`, `width`, `height`; without one, `retry_later` |
 | `asset.rename` | `store`, `asset` ID, `title` (1 to 96 characters on one line) | The renamed `asset` |
 | `asset.delete` | `store`, `asset` ID | Empty object |
+| `update.status` | None (see [Daemon updates](#daemon-updates)) | `checked_at?`, `offer?` |
+| `update.install` | `tag` from the current offer | Same as `update.status` |
 | `star.status` | None (see [The star card](#the-star-card)) | `show`, and `login?`: the GitHub account the daemon stars as |
 | `star.answer` | `answer`: `star`, `opened`, `later`, or `dismiss` (see [The star card](#the-star-card)) | `starred`: GitHub accepted the star |
 | `share.list` | `asset?` ID, `session?` ID (see [Share links](#share-links)) | The live `shares`, newest first, `enabled`, and the live `sessions` (conversation shares) |
@@ -1208,6 +1210,21 @@ deleted session tree's and project's (`project.delete` also returns
 `shares_disabled` and every link answers as gone; `share.list` says so in
 `enabled`. Each change but a view sends `share.changed` to every
 connection.
+
+### Daemon updates
+
+`update.status` reads the daemon's last successful check without starting a
+check. An empty object means no successful check yet or checks disabled.
+Otherwise `checked_at` is its timestamp and `offer`, if present, has `tag`,
+`nightly_built_at` (timestamp, nightlies only) and `state`. Its open `kind`
+is `available`, `installing`, `installed` (restart due), or `failed` with
+`reason` (text). See [self-update](../specs/self-update.md#web-update).
+
+`update.install` starts installation in the background; it never restarts
+the daemon. A tag other than the current offer, or no offer, gives `-32602`.
+A repeat returns the current state while installing or installed, and
+retries after failure. Guests cannot call either method and receive no
+`update.changed` notifications.
 
 ### The star card
 
@@ -2222,6 +2239,7 @@ subscriptions to the deleted sessions end with them: no further
 | `memory.changed` | A memory file changed through the daemon; an empty object |
 | `asset.changed` | An asset was written, renamed, or deleted through the daemon; an empty object |
 | `share.changed` | A share link was made, changed, revoked, or removed with its asset; an empty object |
+| `update.changed` | The check or install status changed; ask `update.status` again. An empty object |
 | `star.changed` | The star card's state changed; ask `star.status` again. An empty object |
 | `project.changed` | A project was created, changed, or deleted; an empty object |
 | `cron.changed` | A cron job was created, changed, fired, or deleted; an empty object |

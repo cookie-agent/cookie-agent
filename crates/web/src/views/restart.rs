@@ -83,7 +83,7 @@ pub(crate) fn RestartDialog(workspace: Workspace) -> impl IntoView {
                     }
                 }
             >
-                <p id="restart-title" class="font-bold">"Restart the daemon?"</p>
+                <p id="restart-title" class="font-bold">{move || super::update::restart_title(workspace).unwrap_or_else(|| "Restart the daemon?".into())}</p>
                 <p class="text-muted" id="restart-explanation">{move || restart_explanation(running())}</p>
                 <div class="flex flex-col gap-2 sm:flex-row-reverse sm:flex-wrap">
                     <button

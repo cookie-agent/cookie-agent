@@ -1,0 +1,107 @@
+{
+  "$defs": {
+    "UpdateOffer": {
+      "properties": {
+        "nightly_built_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/UpdateState"
+        },
+        "tag": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tag",
+        "state"
+      ],
+      "type": "object"
+    },
+    "UpdateState": {
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "available",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "installing",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Installed on disk; the running daemon still needs a restart.",
+          "properties": {
+            "kind": {
+              "const": "installed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "failed",
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ],
+      "x-open": true
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "checked_at": {
+      "description": "Last successful check. Absent when checks are off or none succeeded.",
+      "format": "date-time",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "offer": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/UpdateOffer"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "title": "UpdateStatusResult",
+  "type": "object"
+}

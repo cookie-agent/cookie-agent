@@ -5,6 +5,12 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md)).
 
+## 5.3.0
+
+- [Daemon updates](protocol.md#daemon-updates): `update.status` reads the
+  current offer and install state, `update.install` installs the offered tag,
+  and `update.changed` asks owner clients to read the status again.
+
 ## 5.2.0
 
 - New state event `image_limit_learned { attempt_id, resolved_model,

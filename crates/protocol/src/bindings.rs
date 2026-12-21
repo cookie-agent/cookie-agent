@@ -412,6 +412,8 @@ fn client_methods() -> Vec<MethodSpec> {
         request!(ASSET_RENAME_METHOD, ToDaemon, AssetRenameParams => AssetRenameResult),
         request!(ASSET_DELETE_METHOD, ToDaemon, AssetDeleteParams => AssetDeleteResult),
         request!(SHARE_LIST_METHOD, ToDaemon, SharesListParams => SharesListResult),
+        request!(UPDATE_STATUS_METHOD, ToDaemon, UpdateStatusParams => UpdateStatusResult),
+        request!(UPDATE_INSTALL_METHOD, ToDaemon, UpdateInstallParams => UpdateStatusResult),
         request!(STAR_STATUS_METHOD, ToDaemon, StarStatusParams => StarStatusResult),
         request!(STAR_ANSWER_METHOD, ToDaemon, StarAnswerParams => StarAnswerResult),
         request!(SHARE_CREATE_METHOD, ToDaemon, ShareCreateParams => ShareCreateResult),
@@ -519,6 +521,7 @@ fn client_methods() -> Vec<MethodSpec> {
         notification!(MEMORY_CHANGED_METHOD, FromDaemon, MemoryChangedNotification),
         notification!(ASSET_CHANGED_METHOD, FromDaemon, AssetsChangedNotification),
         notification!(SHARE_CHANGED_METHOD, FromDaemon, SharesChangedNotification),
+        notification!(UPDATE_CHANGED_METHOD, FromDaemon, UpdateChangedNotification),
         notification!(STAR_CHANGED_METHOD, FromDaemon, StarChangedNotification),
         notification!(
             PROJECT_CHANGED_METHOD,

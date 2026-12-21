@@ -139,7 +139,7 @@ pub(crate) fn status_lines(status: &cookie_agent_protocol::DaemonStatus) -> Vec<
 /// How this process was started, to start it again.
 #[derive(Debug)]
 pub(crate) struct Relaunch {
-    executable: PathBuf,
+    pub(crate) executable: PathBuf,
     arguments: Vec<OsString>,
     environment: Vec<(OsString, OsString)>,
     directory: PathBuf,

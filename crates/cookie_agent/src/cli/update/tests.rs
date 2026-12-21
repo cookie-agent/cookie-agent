@@ -426,6 +426,21 @@ async fn stable_server(archive: Vec<u8>, checksum: Option<String>) -> String {
     .await
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn only_the_offered_tag_can_start_one_install() {
+    let base = stable_server(vec![], None).await;
+    let api = Releases::new(&base, None).unwrap();
+    let offer = check(&api, &installed("v0.4.0")).await.unwrap();
+    let (state, _) = watch::channel(UpdateStatusResult {
+        offer,
+        checked_at: None,
+    });
+    assert!(begin_install(&state, "v0.6.0").is_none());
+    assert!(begin_install(&state, "v0.5.0").unwrap().1);
+    assert!(!begin_install(&state, "v0.5.0").unwrap().1);
+}
+
 /// Updates an installed stable `0.4.0` at `executable` from `base`, with
 /// the receipt `receipt-for-test.json` beside it.
 #[cfg(unix)]

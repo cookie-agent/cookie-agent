@@ -206,6 +206,7 @@ pub fn load_from_tree(tree: &ConfigTree) -> Result<LoadedConfiguration, ConfigEr
         small_model: None,
         utility_model: None,
         server: ServerConfig::default(),
+        update: crate::UpdateConfig::default(),
         usage: crate::UsageConfig::default(),
         tool_output: ToolOutputConfig::default(),
         subagent_output: SubagentOutputConfig::default(),
@@ -743,6 +744,7 @@ fn decode_runtime_layer(
         "small_model",
         "utility_model",
         "server",
+        "update",
         "usage",
         "tool_output",
         "subagent_output",
@@ -794,12 +796,14 @@ fn decode_runtime_layer(
             key_line(text, key).unwrap_or(1)
         )));
     }
-    // Serde can decode a struct from a positional array, but `[usage]` is a table.
-    if table.get("usage").is_some_and(|value| !value.is_table()) {
-        return Err(ConfigError::Toml(format!(
-            "{}: `usage` must be a table",
-            path.display()
-        )));
+    // Serde can decode a struct from a positional array, but these are tables.
+    for key in ["usage", "update"] {
+        if table.get(key).is_some_and(|value| !value.is_table()) {
+            return Err(ConfigError::Toml(format!(
+                "{}: `{key}` must be a table",
+                path.display()
+            )));
+        }
     }
     if table
         .get("context_compaction")

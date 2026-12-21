@@ -106,6 +106,7 @@ impl Engine {
             || now.port != then.port
             || now.token != then.token
             || now.runtime_token != then.runtime_token
+            || applied.runtime.update != started.runtime.update
             || (self.inner.dashboard_usage.is_running()
                 && applied.runtime.usage != started.runtime.usage)
         {

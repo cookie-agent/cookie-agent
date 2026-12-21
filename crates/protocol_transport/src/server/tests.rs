@@ -707,6 +707,18 @@ impl ServerProtocol for StubServer {
     ) -> Result<cookie_agent_protocol::AssetRenameResult, ServerFault> {
         Err(ServerFault::method_not_found("stub"))
     }
+    async fn update_status(
+        &self,
+        _: cookie_agent_protocol::UpdateStatusParams,
+    ) -> Result<cookie_agent_protocol::UpdateStatusResult, ServerFault> {
+        Err(ServerFault::method_not_found("stub"))
+    }
+    async fn install_update(
+        &self,
+        _: cookie_agent_protocol::UpdateInstallParams,
+    ) -> Result<cookie_agent_protocol::UpdateStatusResult, ServerFault> {
+        Err(ServerFault::method_not_found("stub"))
+    }
     async fn star_status(
         &self,
         _: cookie_agent_protocol::StarStatusParams,

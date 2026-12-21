@@ -47,6 +47,7 @@ impl ServerProtocol for Server {
         self.start_project_notifications(context.clone());
         self.start_asset_notifications(context.clone());
         self.start_share_notifications(context.clone());
+        self.start_update_notifications(context.clone());
         self.start_star_notifications(context.clone());
         self.start_cron_notifications(context.clone());
         self.start_webhook_notifications(context.clone());
@@ -1463,6 +1464,27 @@ impl ServerProtocol for Server {
             .delete_asset(params)
             .await
             .map_err(protocol_fault)
+    }
+
+    async fn update_status(
+        &self,
+        _: cookie_agent_protocol::UpdateStatusParams,
+    ) -> Result<cookie_agent_protocol::UpdateStatusResult> {
+        Ok(self
+            .update
+            .get()
+            .map(|hook| hook.status.borrow().clone())
+            .unwrap_or_default())
+    }
+
+    async fn install_update(
+        &self,
+        params: cookie_agent_protocol::UpdateInstallParams,
+    ) -> Result<cookie_agent_protocol::UpdateStatusResult> {
+        self.update
+            .get()
+            .and_then(|hook| (hook.install)(params.tag))
+            .ok_or_else(|| ServerFault::invalid_params("That update is no longer available."))
     }
 
     async fn star_status(

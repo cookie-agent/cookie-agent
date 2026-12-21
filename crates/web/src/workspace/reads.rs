@@ -28,6 +28,7 @@ pub(super) struct Reads {
     pub projects: Latest,
     pub config: Latest,
     pub config_status: Latest,
+    pub update: Latest,
     pub runtime: Latest,
     pub onboarding: Latest,
     /// `notification.get` with what the browser says of push.

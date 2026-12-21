@@ -1,6 +1,6 @@
 # `cookie update`: updating to the newest stable or nightly release
 
-Status: **implemented** (2026-10-30; no protocol change); decisions in
+Status: **implemented** (CLI 2026-10-30; [web client](#web-update) 2026-12-21, client protocol 5.3.0); decisions in
 [section 11](#11-decisions), implementation notes in
 [section 13](#13-implementation-notes). Builds on the release process in
 `RELEASING.md` and the [install page](../install.md).
@@ -51,7 +51,7 @@ Release facts this design relies on (observed 2026-10-30):
 - It never restarts the daemon; it only says when a restart is due.
 
 Non-goals: updating remote runtimes ([Q4](#11-decisions)), an
-"update available" notice in the clients ([Q3](#11-decisions)), background
+"update available" notice in the TUI ([Q3](#11-decisions)), background
 auto-update, package managers (cookie ships none), and replacing
 source builds without being asked.
 
@@ -236,6 +236,18 @@ This keeps `cookie-reinstall` dev installs safe from an accidental update
   not know as diagnostics. Cookie proceeds anyway, because the flag was
   explicit.
 
+### Updating from the web client (2026-12-21) {#web-update}
+
+Release daemons check as `cookie update --check` about a minute after
+startup and then daily, unless [`update.check`](../engine/server.md#update)
+is off. A failed check is silent. Only the daemon keeps the current offer
+and install state, in memory. [Owner clients](../reference/protocol.md#daemon-updates)
+can install just that tag, once at a time, using the same verification
+and replacement as the CLI and the executable path captured at startup.
+The [web client](../clients/web.md#updating-cookie) lets the user hide
+the offer locally, install the release and choose when to restart. There
+is no automatic restart.
+
 ## 10. Docs, tests, and release process
 
 - `install.md`: a new "Updating" section, and the Nightly builds section
@@ -263,7 +275,7 @@ The user decided all five on 2026-10-30.
 |---|---|---|
 | Q1 | When a stable is published after a user's nightly, does `cookie update` on the nightly channel move them to it? | **No.** The channel sticks; the next nightly contains it. |
 | Q2 | Daemon after the update: hint only (the printed restart message of [section 9](#9-the-running-daemon-and-other-machines)), hint plus a `--restart-daemon` opt-in, or restart by default? | **Hint only.** No `--restart-daemon` flag; the user restarts it. |
-| Q3 | Should the TUI, the web client, or `cookie` startup say "update available"? | **No.** |
+| Q3 | Should the TUI, the web client, or `cookie` startup say "update available"? | **Web client only** (revised 2026-12-21). |
 | Q4 | Should `cookie update` also update remote runtimes? | **No.** Run it on each machine. |
 | Q5 | Source builds: refuse without `--channel`, or default to stable? | **Refuse** ([section 8](#8-source-builds)). |
 

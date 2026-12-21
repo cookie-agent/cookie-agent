@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "tag": {
+      "description": "Must match the current offer. Never a channel or a user-selected release.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "tag"
+  ],
+  "title": "UpdateInstallParams",
+  "type": "object"
+}

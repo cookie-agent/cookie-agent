@@ -604,6 +604,8 @@ mod tests {
         "attachment.save_asset",
         "asset.rename",
         "asset.delete",
+        "update.status",
+        "update.install",
         "star.status",
         "star.answer",
         "share.list",
