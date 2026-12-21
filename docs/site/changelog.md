@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: upgrading [session history](sessions/index.md#history-formats) preserves job and webhook IDs in unrelated tool results.
 - Cookie now remembers when a provider rejects an [in-stream compaction](specs/chatgpt-sign-in.md) item and uses the written summary for later requests.
 - After [in-stream compaction](specs/chatgpt-sign-in.md), Cookie now sends the written summary if a model variant change or a replay reset would otherwise leave out the earlier conversation.
 - Corrected the [agent guide](extend/agents.md#agentsmd-context): put workspace instructions in `<cwd>/AGENTS.md`, not `<cwd>/.cookie-agent/agents/AGENTS.md`.

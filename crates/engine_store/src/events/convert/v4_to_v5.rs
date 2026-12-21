@@ -54,23 +54,34 @@ fn prefix_origin(origin: &mut Value) {
     });
 }
 
-/// Prefixes the bare cron and webhook IDs of every record below `value`.
-fn prefix_ids(value: &mut Value) {
-    match value {
-        Value::Array(items) => items.iter_mut().for_each(prefix_ids),
-        Value::Object(object) => {
-            for (key, member) in object.iter_mut() {
-                match key.as_str() {
-                    "job_id" => replace_with(member, |id| prefixed(id, "", CronJobId::PREFIX)),
-                    "webhook_id" => {
-                        replace_with(member, |id| prefixed(id, "", WebhookId::PREFIX));
-                    }
-                    "source" if member.is_string() => replace_with(member, |source| {
-                        prefixed(source, CRON_SOURCE, CronJobId::PREFIX)
-                            .or_else(|| prefixed(source, WEBHOOK_SOURCE, WebhookId::PREFIX))
-                    }),
-                    _ => prefix_ids(member),
+/// Only engine fields carry these handles. In particular, a tool's result
+/// and metadata may contain unrelated IDs and sources of the same shape.
+fn prefix_ids(payload: &mut Value) {
+    let cron_id = |id: &str| prefixed(id, "", CronJobId::PREFIX);
+    match payload["type"].as_str() {
+        Some("session_created") => {
+            for path in ["/cron/job_id", "/cache_compaction/job_id"] {
+                if let Some(job) = payload.pointer_mut(path) {
+                    replace_with(job, cron_id);
                 }
+            }
+            if let Some(webhook) = payload.pointer_mut("/webhook/webhook_id") {
+                replace_with(webhook, |id| prefixed(id, "", WebhookId::PREFIX));
+            }
+        }
+        Some("context_checkpoint_committed") if payload["reason"]["type"] == "cache_expiry" => {
+            if let Some(job) = payload.pointer_mut("/reason/job_id") {
+                replace_with(job, cron_id);
+            }
+        }
+        Some("producer_message_accepted" | "producer_message_discarded")
+            if payload["producer_owner"]["type"] == "external" =>
+        {
+            if let Some(source) = payload.pointer_mut("/producer_owner/source") {
+                replace_with(source, |source| {
+                    prefixed(source, CRON_SOURCE, CronJobId::PREFIX)
+                        .or_else(|| prefixed(source, WEBHOOK_SOURCE, WebhookId::PREFIX))
+                });
             }
         }
         _ => {}
