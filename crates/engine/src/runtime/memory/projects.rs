@@ -2,7 +2,7 @@
 //! sections 4 to 7): the `project.*` requests, a session's membership, and
 //! what a run admission reads of the session's project.
 
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use cookie_agent_protocol::{
     AgentMdEntry, AgentMdProject, AgentMdSkipped, AttachmentName, ProjectAgentsMd,
@@ -12,6 +12,7 @@ use cookie_agent_protocol::{
 };
 
 use crate::runtime::{Engine, EngineError, Event, agent_md::AttachmentAgentMd};
+use crate::session::ListWindow;
 use crate::{
     memory::{agents::AgentMemory, store::MemoryOwners, url::MemoryName},
     projects::{Project, ProjectChange, ProjectError, ProjectStore, short_digest},
@@ -81,10 +82,20 @@ impl Engine {
 
     /// The root sessions as their own metadata records them, unresolved.
     fn raw_roots(&self) -> Vec<SessionMeta> {
-        self.inner
-            .store
-            .list_roots()
+        [false, true]
             .into_iter()
+            .flat_map(|archived| {
+                self.inner
+                    .store
+                    .list_roots_in(
+                        ListWindow {
+                            archived,
+                            ..ListWindow::default()
+                        },
+                        &HashSet::new(),
+                    )
+                    .sessions
+            })
             .filter(|meta| matches!(meta.origin, SessionOrigin::Root))
             .collect()
     }
@@ -222,11 +233,10 @@ impl Engine {
         }
         .into_iter()
         .filter(|meta| meta.project.as_ref() == Some(&id))
-        .map(|meta| meta.session_id)
         .collect::<Vec<_>>();
         let running = roots
             .iter()
-            .copied()
+            .map(|meta| meta.session_id)
             .filter(|root| self.tree_busy(*root))
             .collect::<Vec<_>>();
         if !running.is_empty() {
@@ -241,8 +251,13 @@ impl Engine {
         self.delete_crons_of_project(id.clone()).await?;
         self.delete_webhooks_of_project(id.clone()).await?;
         let mut deleted_sessions = 0;
-        for root in roots {
-            let last_seq = self.inner.store.get(root)?.meta.last_event_seq;
+        for meta in roots {
+            let root = meta.session_id;
+            let last_seq = if meta.archived_at.is_some() {
+                meta.last_event_seq
+            } else {
+                self.inner.store.get(root)?.meta.last_event_seq
+            };
             self.delete_session(root, last_seq).await?;
             deleted_sessions += 1;
         }

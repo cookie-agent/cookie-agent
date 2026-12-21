@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: deleting a [project](reference/protocol.md#projects) now counts and removes its archived sessions too.
 - Switching to a [model](engine/models.md) without reasoning support no longer fails because an earlier answer included thinking.
 - Fixed: a [session](engine/sessions.md#archiving) interrupted while unarchiving can be opened again after a restart.
 - Fixed: upgrading [session history](sessions/index.md#history-formats) preserves job and webhook IDs in unrelated tool results.

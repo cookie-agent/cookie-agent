@@ -903,6 +903,7 @@ as a `ProjectInfo`: its opaque `id`, which sessions refer to it by; its
 `name`, which follows the memory name rule and is the name of its memory
 folder; an optional `emoji`; its `revision`; its `defaults`; whether it
 `has_agents_md`; and the counts of its root `sessions` and its `memories`.
+Archived roots count too and are deleted with the project.
 
 `defaults` is `{ preset?, agent?, global, runtimes, exposure? }`: `global` and
 `runtimes` (`[{ runtime_id, capability?, workspace? }]`) have the shape of
