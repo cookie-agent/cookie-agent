@@ -1086,16 +1086,16 @@ impl PreparedExecutor for MemoryExecutor {
                     .await?
                     .map_err(store_error)?
                 };
-                engine
-                    .inner
-                    .memory_seen
-                    .saw(session, url.clone(), read.entry.revision.clone());
                 let (output, page) =
                     read_output(&url, &read, &caller, &limits, Timestamp::now(), request)?;
                 let excerpt = cookie_agent_runtime_api::display::fit_block(
                     page.excerpt_block(url.to_string(), Some("markdown".to_owned())),
                     None,
                 )?;
+                engine
+                    .inner
+                    .memory_seen
+                    .saw(session, url.clone(), read.entry.revision.clone());
                 Ok(result(
                     format!("Read {url}"),
                     output,
