@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: a stop signal during [TUI startup](clients/tui.md#starting-the-tui) no longer leaves the terminal in raw mode while Cookie checks the background color.
 - Fixed: in the [terminal composer](clients/tui.md#composer), one Ctrl-Z undoes a paste over selected text.
 - Fixed: a [daemon](daemon/persistent.md#separate-server-and-client) keeps running and can restart even if its supervisor closes the output pipe after reading the ready line.
 - Fixed: if [`cookie run`](clients/cli.md#exit-codes) cannot write its final output, it exits with 1 rather than 5, which means setup failed before the run started.

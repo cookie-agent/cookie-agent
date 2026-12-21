@@ -2733,6 +2733,9 @@ async fn run_terminal(
     crate::markdown::warm_up_syntax_assets();
     install_terminal_panic_hook();
     let tui_config = crate::config::load(None).context("load TUI configuration")?;
+    // A stop signal quits like `/quit`, so the terminal is restored and an
+    // in-process daemon shuts down.
+    let signals = cookie_agent_protocol::StopSignals::new().context("listen for stop signals")?;
     let detection = crate::terminal_detect::detect_startup_theme(tui_config.theme);
     let theme = Theme::with_kind_from_env(detection.kind);
     tracing::info!(
@@ -2750,9 +2753,6 @@ async fn run_terminal(
         app.onboarding = onboarding::OnboardingState::with_state_file(path);
     }
     app.poll_onboarding();
-    // A stop signal quits like `/quit`, so the terminal is restored and an
-    // in-process daemon shuts down.
-    let signals = cookie_agent_protocol::StopSignals::new().context("listen for stop signals")?;
     let mut restore = TerminalRestore;
     enable_raw_mode().context("enable terminal raw mode")?;
     restore.raw_mode_enabled();
