@@ -359,7 +359,18 @@ impl SessionStore {
             .unwrap_or_else(|err| err.into_inner())
             .take_reachability(root);
         owners.refresh(dir)?;
-        let _mutation = lock()?;
+        let _mutation = match lock() {
+            Ok(guard) => guard,
+            Err(error) => {
+                // A busy store skips this pass. Keep the parsed counts:
+                // the next pass still refreshes and certifies every stamp.
+                self.artifact_cleanup
+                    .lock()
+                    .unwrap_or_else(|err| err.into_inner())
+                    .cache_reachability(root, owners);
+                return Err(error);
+            }
+        };
         self.ensure_open()?;
         let _lock = self.lock_artifact_tree(root, dir)?;
         if self.has_buffered_owners(root) {
