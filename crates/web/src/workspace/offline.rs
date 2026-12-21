@@ -245,6 +245,11 @@ impl Workspace {
         }
     }
 
+    pub(super) fn cache_release(self, session: SessionId) {
+        self.offline
+            .update_value(|cache| cache.recorder.release(session));
+    }
+
     /// Stops keeping `session`, which was deleted or archived.
     pub(super) fn cache_drop(self, session: SessionId) {
         let Some(url) = self.cache_url() else {

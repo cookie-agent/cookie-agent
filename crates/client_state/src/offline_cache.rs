@@ -340,6 +340,18 @@ impl Recorder {
         }
     }
 
+    /// Release a settled session's in-memory copy. Leave pending changes
+    /// for the next flush; the database evicts clean copies independently.
+    pub fn release(&mut self, session: SessionId) {
+        if self
+            .sessions
+            .get(&session)
+            .is_some_and(|entry| !entry.dirty && !entry.dropped)
+        {
+            self.sessions.remove(&session);
+        }
+    }
+
     /// Stops keeping `session`: it was deleted or archived, or its tree
     /// left the recent ones. The copy on the device goes on the next
     /// [`Self::take_changes`].

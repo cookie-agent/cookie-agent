@@ -2549,6 +2549,7 @@ impl Workspace {
         if refused {
             return;
         }
+        self.cache_release(session_id);
         if let Some(client) = self.client() {
             spawn_local(async move {
                 let _ = client.unsubscribe_events(session_id).await;
