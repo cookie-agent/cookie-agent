@@ -330,11 +330,12 @@ pub(crate) fn connection_closed(
 
 /// Records that `connection` of bridge `key` fetched `tools`.
 fn fetched(inner: &Inner, key: &BridgeKey, connection: u64, tools: &[Value]) {
+    let fetched = fingerprint(tools);
     if let Some(open) = super::lock(&inner.acp.processes.bridges)
         .get_mut(key)
         .and_then(|bridge| bridge.connections.get_mut(&connection))
     {
-        open.fetched = Some(fingerprint(tools));
+        open.fetched = Some(fetched);
         open.notified = false;
     }
 }
