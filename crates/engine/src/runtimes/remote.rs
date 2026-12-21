@@ -1657,17 +1657,22 @@ impl RuntimeClient {
             .and_then(DiagnosticTail::text)
     }
 
-    /// Tells a plugin to stop (`plugin/shutdown`) and closes the connection
-    /// once it has gone or its shutdown grace has passed; a process that has
-    /// not exited after another grace is killed.
+    /// A plugin that stops reading can block even enqueueing `plugin/shutdown`.
+    /// Give sending and waiting for exit a single grace period.
     pub(crate) async fn shutdown_plugin(&self) {
-        let _ = self
-            .inner
-            .peer
-            .notify(cookie_agent_protocol::PLUGIN_SHUTDOWN_METHOD, &Empty {})
-            .await;
-        let _ = tokio::time::timeout(self.inner.shutdown_grace, self.inner.peer.closed()).await;
-        self.inner.peer.close();
+        let peer = &self.inner.peer;
+        let shutdown = async {
+            let _ = peer
+                .notify(cookie_agent_protocol::PLUGIN_SHUTDOWN_METHOD, &Empty {})
+                .await;
+            peer.closed().await
+        };
+        if tokio::time::timeout(self.inner.shutdown_grace, shutdown)
+            .await
+            .is_err()
+        {
+            peer.close_with("plugin shutdown timed out");
+        }
     }
 
     /// This connection's producer epoch.

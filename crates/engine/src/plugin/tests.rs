@@ -177,6 +177,30 @@ async fn intercept(
 }
 
 #[tokio::test]
+async fn restart_closes_a_plugin_even_when_its_send_queue_is_full() {
+    let mut plugin = config("slow", &[("FIXTURE_EVENT_DELAY_MS", "60000")]);
+    plugin.shutdown_grace_ms = 100;
+    let registry = start(vec![("slow", plugin)]).await;
+    wait_for(&registry, "slow", PluginState::Connected).await;
+    let client = registry.connections().pop().unwrap();
+    let event = raw_params(&serde_json::json!({"text": "x".repeat(8192)}));
+    // The fixture stops reading after the first event. Fill the peer's queue.
+    while let Ok(result) = tokio::time::timeout(
+        Duration::from_millis(100),
+        client.notify_raw("plugin/event", &event),
+    )
+    .await
+    {
+        result.expect("enqueue event");
+    }
+    registry.restart("slow").expect("restart");
+    tokio::time::timeout(WAIT, client.closed())
+        .await
+        .expect("blocked plugin closed");
+    registry.shutdown().await;
+}
+
+#[tokio::test]
 async fn restart_replaces_the_process_and_reports_the_change() {
     let marker = tempfile::tempdir().expect("marker directory");
     let pid_file = marker.path().join("pid");
