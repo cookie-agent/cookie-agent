@@ -88,29 +88,41 @@ pub fn write_tree(original: &ConfigTree, candidate: &ConfigTree) -> Result<(), C
         .filter(|path| original.get(path) != candidate.get(path))
         .cloned()
         .collect::<std::collections::BTreeSet<_>>();
-    let mut written = Vec::new();
+    let mut written: Vec<(ConfigPath, Option<std::path::PathBuf>)> = Vec::new();
     for path in &paths {
         let file = root.join(path.as_str());
+        // Removing a linked document removes the link alone, so putting it
+        // back is making the link again.
+        let link = candidate
+            .get(path)
+            .is_none()
+            .then(|| fs::read_link(&file).ok())
+            .flatten();
         let result = file
             .parent()
             .ok_or(ConfigError::UnsafePath)
             .and_then(create_private_directories)
             .and_then(|()| commit(&file, original.get(path), candidate.get(path), |_| {}));
         if let Err(error) = result {
-            for path in written.iter().rev() {
+            for (path, link) in written.iter().rev() {
                 let file = root.join(ConfigPath::as_str(path));
-                let _ = commit(&file, candidate.get(path), original.get(path), |_| {});
+                let _ = match link {
+                    Some(target) => create_link(target, &file).map_err(ConfigError::Io),
+                    None => commit(&file, candidate.get(path), original.get(path), |_| {}),
+                };
             }
             return Err(error);
         }
-        written.push(path.clone());
+        written.push((path.clone(), link));
     }
     for path in &paths {
         if let Some(preset) = path.document().preset()
             && candidate.get(path).is_none()
             && !candidate.has_preset(preset)
         {
-            match fs::remove_dir(root.join("agents").join(preset)) {
+            let directory = root.join("agents").join(preset);
+            remove_temporaries(&directory);
+            match fs::remove_dir(directory) {
                 Ok(()) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 Err(error) => return Err(ConfigError::Io(error)),
@@ -216,18 +228,59 @@ fn resolve_links(path: &Path) -> Result<std::path::PathBuf, ConfigError> {
     ))))
 }
 
+#[cfg(unix)]
+fn create_link(target: &Path, link: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
+#[cfg(windows)]
+fn create_link(target: &Path, link: &Path) -> std::io::Result<()> {
+    std::os::windows::fs::symlink_file(target, link)
+}
+
+/// Whether `name` is one [`commit`] gives the temporary file of an agent
+/// document, `.<id>.md.<pid>.<numbers>.tmp`: a process that died while
+/// writing leaves it behind.
+pub(crate) fn is_temporary_document(name: &str) -> bool {
+    let Some((document, numbers)) = name
+        .strip_prefix('.')
+        .and_then(|name| name.strip_suffix(".tmp"))
+        .and_then(|name| name.rsplit_once(".md."))
+    else {
+        return false;
+    };
+    let hex = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_hexdigit());
+    !document.is_empty()
+        && matches!(numbers.split('.').count(), 2 | 3)
+        && numbers.split('.').all(hex)
+}
+
+/// Removes the temporaries of dead writes from a preset directory that is
+/// about to go. What cannot be removed makes removing the directory fail.
+fn remove_temporaries(directory: &Path) {
+    for entry in fs::read_dir(directory).into_iter().flatten().flatten() {
+        if entry
+            .file_name()
+            .to_str()
+            .is_some_and(is_temporary_document)
+        {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
 /// Replaces `path` with `candidate`, or removes it when `candidate` is
 /// `None`, while `path` still holds `original` (`None`: does not exist).
-/// A linked `path` changes the file the link points to.
+/// Replacing a linked `path` changes the file the link points to; removing
+/// it removes the link and leaves that file.
 fn commit(
     path: &Path,
     original: Option<&[u8]>,
     candidate: Option<&[u8]>,
     mut observe: impl FnMut(CommitStep),
 ) -> Result<(), ConfigError> {
-    let path = &resolve_links(path)?;
-    let parent = path.parent().ok_or(ConfigError::UnsafePath)?;
     let Some(candidate) = candidate else {
+        let parent = path.parent().ok_or(ConfigError::UnsafePath)?;
         if read_original(path)?.as_deref() != original {
             return Err(ConfigError::ChangedOnDisk(path.to_owned()));
         }
@@ -238,6 +291,8 @@ fn commit(
         }
         return sync_directory(parent).map_err(ConfigError::Io);
     };
+    let path = &resolve_links(path)?;
+    let parent = path.parent().ok_or(ConfigError::UnsafePath)?;
     fs::create_dir_all(parent).map_err(ConfigError::Io)?;
     #[cfg(unix)]
     let (temporary, mut temporary_file) = create_unix_temporary(parent, path)?;

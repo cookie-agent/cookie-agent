@@ -241,6 +241,7 @@ impl ConfigTree {
                 name: name.clone(),
             })?;
             let mut names = sorted_entry_names(&directory)?;
+            names.retain(|name| !crate::writer::is_temporary_document(name));
             if let Some(index) = names.iter().position(|file| file == "AGENTS.md") {
                 names.remove(index);
                 tree.instruction_presets.insert(name.clone());
