@@ -74,14 +74,17 @@ pub struct DaemonPatch {
 fn resolve_on(request: &IdbRequest) -> Promise {
     Promise::new(&mut |resolve, reject| {
         let read = request.clone();
-        let done = Closure::once_into_js(move |_: web_sys::Event| {
-            let _ = resolve.call1(&JsValue::NULL, &read.result().unwrap_or(JsValue::UNDEFINED));
+        // Only one event fires. A separate once_into_js callback for the
+        // other outcome would never release its captured values.
+        let settle = Closure::once_into_js(move |event: web_sys::Event| {
+            if event.type_() == "success" {
+                let _ = resolve.call1(&JsValue::NULL, &read.result().unwrap_or(JsValue::UNDEFINED));
+            } else {
+                let _ = reject.call1(&JsValue::NULL, &JsValue::from_str("IndexedDB failed"));
+            }
         });
-        let failed = Closure::once_into_js(move |_: web_sys::Event| {
-            let _ = reject.call1(&JsValue::NULL, &JsValue::from_str("IndexedDB failed"));
-        });
-        request.set_onsuccess(Some(done.unchecked_ref()));
-        request.set_onerror(Some(failed.unchecked_ref()));
+        request.set_onsuccess(Some(settle.unchecked_ref()));
+        request.set_onerror(Some(settle.unchecked_ref()));
     })
 }
 
@@ -92,15 +95,16 @@ async fn result_of(request: Stored<IdbRequest>) -> Stored<JsValue> {
 /// Resolves when the transaction commits.
 fn committed(transaction: &IdbTransaction) -> Promise {
     Promise::new(&mut |resolve, reject| {
-        let done = Closure::once_into_js(move |_: web_sys::Event| {
-            let _ = resolve.call0(&JsValue::NULL);
-        });
         // An error is followed by an abort: only the abort settles it.
-        let aborted = Closure::once_into_js(move |_: web_sys::Event| {
-            let _ = reject.call1(&JsValue::NULL, &JsValue::from_str("IndexedDB aborted"));
+        let settle = Closure::once_into_js(move |event: web_sys::Event| {
+            if event.type_() == "complete" {
+                let _ = resolve.call0(&JsValue::NULL);
+            } else {
+                let _ = reject.call1(&JsValue::NULL, &JsValue::from_str("IndexedDB aborted"));
+            }
         });
-        transaction.set_oncomplete(Some(done.unchecked_ref()));
-        transaction.set_onabort(Some(aborted.unchecked_ref()));
+        transaction.set_oncomplete(Some(settle.unchecked_ref()));
+        transaction.set_onabort(Some(settle.unchecked_ref()));
     })
 }
 
