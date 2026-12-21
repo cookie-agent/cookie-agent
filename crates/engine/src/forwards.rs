@@ -1308,18 +1308,19 @@ impl Forwards {
     /// expired ones.
     pub(crate) async fn reconcile(self: &Arc<Self>, engine: &crate::Engine) {
         let now = jiff::Timestamp::now();
-        let expired = self
-            .records()
-            .iter()
-            .filter(|record| record.expires_at.is_some_and(|at| at <= now))
-            .map(|record| record.handle.clone())
-            .collect::<HashSet<_>>();
-        if !expired.is_empty() {
-            let _ = self.mutate(|records| {
-                records.retain(|record| !expired.contains(&record.handle));
-                Ok(())
-            });
-            engine.revoke_forward_shares(&expired);
+        // The cache only tells us when to sweep. Another process may
+        // have extended a forward since we read it.
+        let expired = |record: &ForwardRecord| record.expires_at.is_some_and(|at| at <= now);
+        if self.records().iter().any(expired)
+            && let Ok(removed) = self.mutate(|records| {
+                Ok(records
+                    .extract_if(.., |record| expired(record))
+                    .map(|record| record.handle)
+                    .collect::<HashSet<_>>())
+            })
+            && !removed.is_empty()
+        {
+            engine.revoke_forward_shares(&removed);
         }
         let records = self.records();
         let wanted = records

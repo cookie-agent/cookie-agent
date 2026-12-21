@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: extending a [forward](sessions/forwards.md) in one cookie process now prevents another process from deleting it at its old expiry.
 - Fixed: [`transfer`](reference/tools.md#transfer) keeps the machines shown to the model even if you rename them while it replies.
 - Fixed: [`transfer`](reference/tools.md#transfer) now merges read-only source folders and refuses file–folder conflicts instead of deleting the existing item.
 - The [web client](clients/web.md#updating-cookie) offers updates on the daemon's release channel and lets you install one and choose when to restart ([update checks](engine/server.md#update), client protocol 5.3.0).
