@@ -765,6 +765,23 @@ pub fn App() -> impl IntoView {
     // reads or rewrites the address.
     let callback = oauth::take_callback();
     let connection = Connection::new();
+    // Pasting the daemon link over its connect screen changes only the
+    // fragment. Run launch again to consume the token and connect.
+    let hash = window_event_listener(
+        leptos::ev::Custom::new("hashchange"),
+        move |_: web_sys::Event| {
+            if !connection.attached.get_untracked()
+                && !connection.is_guest
+                && browser::page_fragment()
+                    .as_deref()
+                    .and_then(crate::connect::token_from_fragment)
+                    .is_some()
+            {
+                browser::reload();
+            }
+        },
+    );
+    on_cleanup(move || hash.remove());
     let landing = RwSignal::new(None::<Landing>);
     let workspace = connection.workspace;
     // Another tab's transcript choice applies here too.
