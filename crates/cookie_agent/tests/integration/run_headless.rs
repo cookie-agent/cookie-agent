@@ -344,7 +344,7 @@ impl Fixture {
             &mut input,
             &mut stdout,
             &mut stderr,
-            interrupt,
+            || interrupt,
         )
         .await;
         RunResult {
@@ -2428,7 +2428,7 @@ async fn terminal_events_determine_failure_permission_and_cancellation_codes() {
         &mut race_input,
         &mut race_output,
         &mut race_stderr,
-        pending(),
+        pending,
     )
     .await;
     assert_eq!(race_code, 0, "{}", String::from_utf8_lossy(&race_stderr));
@@ -2583,7 +2583,7 @@ async fn environment_gap_recovery_and_delegated_approval_are_hermetic() {
         &mut input,
         &mut gap_output,
         &mut gap_stderr,
-        pending(),
+        pending,
     )
     .await;
     assert_eq!(gap_code, 0, "{}", String::from_utf8_lossy(&gap_stderr));

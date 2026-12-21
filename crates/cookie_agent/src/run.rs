@@ -350,11 +350,13 @@ pub async fn execute(engine: &Engine, args: RunArgs) -> i32 {
     let mut stdin = io::stdin();
     let mut stdout = io::stdout();
     let mut stderr = io::stderr();
-    let signals = cookie_agent_protocol::StopSignals::new();
-    execute_with_io(engine, args, &mut stdin, &mut stdout, &mut stderr, async {
-        match signals {
-            Ok(mut signals) => signals.recv().await,
-            Err(_) => std::future::pending().await,
+    execute_with_io(engine, args, &mut stdin, &mut stdout, &mut stderr, || {
+        let signals = cookie_agent_protocol::StopSignals::new();
+        async move {
+            match signals {
+                Ok(mut signals) => signals.recv().await,
+                Err(_) => std::future::pending().await,
+            }
         }
     })
     .await
@@ -366,7 +368,7 @@ pub async fn execute_with_io<F>(
     stdin: &mut dyn IoRead,
     stdout: &mut dyn IoWrite,
     stderr: &mut dyn IoWrite,
-    interrupt: F,
+    listen: impl FnOnce() -> F,
 ) -> i32
 where
     F: Future<Output = ()>,
@@ -386,6 +388,8 @@ where
             return EXIT_ENVIRONMENT;
         }
     };
+    // Leave the default signal handlers in place during the blocking prompt read.
+    let interrupt = listen();
     let mode = args.output_mode();
     let mut file = match args.output_file.as_ref() {
         Some(path) => match std::fs::File::create(path) {
