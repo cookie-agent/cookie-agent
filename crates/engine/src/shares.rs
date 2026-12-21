@@ -4,9 +4,13 @@
 //! session it opens. No bytes are copied: every request reads the asset
 //! store or the session.
 //!
-//! Writes are atomic and serialized by one lock. View counts are kept in
-//! memory and written by [`ShareStore::flush`], which the engine's janitor
-//! calls every minute and shutdown calls once.
+//! Another process on the data root may change the file, so every read is
+//! of the file as it is, and every change rereads it under the memory lock
+//! ([`crate::memory::MemoryLock`]), as `crons.json`'s do: a link revoked
+//! anywhere is gone everywhere. Writes are atomic, and a change that cannot
+//! be written has not happened. Views are counted in memory and added to
+//! the file's by [`ShareStore::flush`], which the engine's janitor calls
+//! every minute and shutdown calls once.
 
 use std::{
     collections::HashMap,
@@ -17,6 +21,8 @@ use std::{
 
 use cookie_agent_protocol::{AssetId, AssetStore, SessionId, ShareCreated, ShareId};
 use serde::{Deserialize, Serialize};
+
+use crate::memory::{MemoryError, MemoryRoot};
 
 /// The store's file under the data root.
 pub(crate) const SHARES_FILE: &str = "shares.json";
@@ -41,6 +47,12 @@ pub enum ShareError {
     OtherKind(ShareId),
     #[error("the share store failed: {0}")]
     Store(String),
+}
+
+impl From<MemoryError> for ShareError {
+    fn from(error: MemoryError) -> Self {
+        Self::Store(error.to_string())
+    }
 }
 
 /// One link as the store keeps it.
@@ -100,20 +112,39 @@ struct ShareFile {
     shares: Vec<ShareRecord>,
 }
 
+/// Views of one link counted since they were last written.
+#[derive(Clone, Copy)]
+struct Views {
+    count: u64,
+    last: jiff::Timestamp,
+}
+
 #[derive(Default)]
 struct State {
-    /// `None` until the file is read.
-    records: Option<Vec<ShareRecord>>,
-    /// Views counted since the file was last written.
-    views_dirty: bool,
+    /// The views the file does not have yet, by link.
+    views: HashMap<ShareId, Views>,
     /// The guests connected now, by link. Nothing of it is kept.
     guests: HashMap<ShareId, u32>,
+}
+
+/// Adds `views` to the records they are of.
+fn add_views(records: &mut [ShareRecord], views: &HashMap<ShareId, Views>) {
+    for record in records {
+        if let Some(views) = views.get(&record.id) {
+            record.views = record.views.saturating_add(views.count);
+            record.last_viewed = record.last_viewed.max(Some(views.last));
+        }
+    }
 }
 
 /// Every share link of a data root.
 pub(crate) struct ShareStore {
     path: PathBuf,
+    memory: MemoryRoot,
     state: Mutex<State>,
+    /// Serializes changes within this process; the memory lock serializes
+    /// processes.
+    mutation: Mutex<()>,
     changes: tokio::sync::watch::Sender<u64>,
 }
 
@@ -132,7 +163,9 @@ impl ShareStore {
     pub(crate) fn new(data_root: &Path) -> Self {
         Self {
             path: data_root.join(SHARES_FILE),
+            memory: MemoryRoot::new(data_root),
             state: Mutex::default(),
+            mutation: Mutex::default(),
             changes: tokio::sync::watch::channel(0).0,
         }
     }
@@ -147,25 +180,44 @@ impl ShareStore {
             .send_modify(|count| *count = count.wrapping_add(1));
     }
 
-    /// Runs `work` on the records, read from the file the first time, and
-    /// writes them back when it returns `true` with its value.
-    fn with<T>(
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The records as the file has them now, with the views counted here.
+    fn read(&self) -> Result<Vec<ShareRecord>, ShareError> {
+        let mut records = read_file(&self.path)?;
+        add_views(&mut records, &self.state().views);
+        Ok(records)
+    }
+
+    /// Runs `work` on the records as the file has them now, and writes them
+    /// back when it returns `true` with its value.
+    fn change<T>(
         &self,
         work: impl FnOnce(&mut Vec<ShareRecord>) -> (T, bool),
     ) -> Result<T, ShareError> {
-        let mut state = self
-            .state
+        let _mutation = self
+            .mutation
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if state.records.is_none() {
-            state.records = Some(read_file(&self.path)?);
-        }
-        let records = state.records.as_mut().expect("read above");
-        let (value, write) = work(records);
+        let memory_lock = self.memory.lock()?;
+        let mut records = read_file(&self.path)?;
+        let views = self.state().views.clone();
+        add_views(&mut records, &views);
+        let (value, write) = work(&mut records);
         if write {
-            write_file(&self.path, records)?;
-            state.views_dirty = false;
-            drop(state);
+            write_file(&self.path, &records)?;
+            // Views counted meanwhile stay for the next write.
+            self.state().views.retain(|id, counted| {
+                counted.count -= views.get(id).map_or(0, |written| written.count);
+                counted.count > 0
+            });
+        }
+        drop(memory_lock);
+        if write {
             self.changed();
         }
         Ok(value)
@@ -173,13 +225,14 @@ impl ShareStore {
 
     /// The live links, newest first; expired ones are removed.
     pub(crate) fn list(&self, now: jiff::Timestamp) -> Result<Vec<ShareRecord>, ShareError> {
-        self.with(|records| {
-            let before = records.len();
-            records.retain(|record| record.live(now));
-            let mut live = records.clone();
-            live.sort_by_key(|record| std::cmp::Reverse(record.created.at));
-            (live, records.len() != before)
-        })
+        let mut live = self.read()?;
+        let before = live.len();
+        live.retain(|record| record.live(now));
+        if live.len() != before {
+            self.remove(|record| !record.live(now))?;
+        }
+        live.sort_by_key(|record| std::cmp::Reverse(record.created.at));
+        Ok(live)
     }
 
     /// The live link `id`.
@@ -188,15 +241,10 @@ impl ShareStore {
         id: &ShareId,
         now: jiff::Timestamp,
     ) -> Result<Option<ShareRecord>, ShareError> {
-        self.with(|records| {
-            (
-                records
-                    .iter()
-                    .find(|record| &record.id == id && record.live(now))
-                    .cloned(),
-                false,
-            )
-        })
+        Ok(self
+            .read()?
+            .into_iter()
+            .find(|record| &record.id == id && record.live(now)))
     }
 
     /// The newest live link of `asset`.
@@ -205,21 +253,16 @@ impl ShareStore {
         asset: AssetId,
         now: jiff::Timestamp,
     ) -> Result<Option<ShareRecord>, ShareError> {
-        self.with(|records| {
-            (
-                records
-                    .iter()
-                    .filter(|record| record.asset() == Some(asset) && record.live(now))
-                    .max_by_key(|record| record.created.at)
-                    .cloned(),
-                false,
-            )
-        })
+        Ok(self
+            .read()?
+            .into_iter()
+            .filter(|record| record.asset() == Some(asset) && record.live(now))
+            .max_by_key(|record| record.created.at))
     }
 
     /// Keeps `record`, a new link.
     pub(crate) fn insert(&self, record: ShareRecord) -> Result<(), ShareError> {
-        self.with(|records| {
+        self.change(|records| {
             records.push(record);
             ((), true)
         })
@@ -232,7 +275,7 @@ impl ShareStore {
         now: jiff::Timestamp,
         change: impl FnOnce(&mut ShareRecord),
     ) -> Result<ShareRecord, ShareError> {
-        self.with(|records| {
+        self.change(|records| {
             match records
                 .iter_mut()
                 .find(|record| &record.id == id && record.live(now))
@@ -251,7 +294,7 @@ impl ShareStore {
         &self,
         mut remove: impl FnMut(&ShareRecord) -> bool,
     ) -> Result<u64, ShareError> {
-        self.with(|records| {
+        self.change(|records| {
             let before = records.len();
             records.retain(|record| !remove(record));
             let removed = (before - records.len()) as u64;
@@ -261,42 +304,27 @@ impl ShareStore {
 
     /// Counts a view of link `id`, kept in memory until [`Self::flush`].
     pub(crate) fn viewed(&self, id: &ShareId, now: jiff::Timestamp) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(record) = state
-            .records
-            .as_mut()
-            .and_then(|records| records.iter_mut().find(|record| &record.id == id))
-        {
-            record.views = record.views.saturating_add(1);
-            record.last_viewed = Some(now);
-            state.views_dirty = true;
-        }
+        let mut state = self.state();
+        let views = state.views.entry(id.clone()).or_insert(Views {
+            count: 0,
+            last: now,
+        });
+        views.count = views.count.saturating_add(1);
+        views.last = now;
     }
 
     /// Counts a guest connecting through link `id`: a view, and one more
     /// connected until [`Self::guest_left`].
     pub(crate) fn guest_joined(&self, id: &ShareId, now: jiff::Timestamp) {
         self.viewed(id, now);
-        *self
-            .state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .guests
-            .entry(id.clone())
-            .or_insert(0) += 1;
+        *self.state().guests.entry(id.clone()).or_insert(0) += 1;
         self.changed();
     }
 
     /// A guest of link `id` went away.
     pub(crate) fn guest_left(&self, id: &ShareId) {
         {
-            let mut state = self
-                .state
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut state = self.state();
             if let Some(count) = state.guests.get_mut(id) {
                 *count = count.saturating_sub(1);
                 if *count == 0 {
@@ -321,15 +349,14 @@ impl ShareStore {
     /// Writes the view counts counted since the last write, and removes
     /// expired links.
     pub(crate) fn flush(&self, now: jiff::Timestamp) -> Result<(), ShareError> {
-        let dirty = self
-            .state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .views_dirty;
-        self.with(|records| {
+        let counted = !self.state().views.is_empty();
+        if !counted && self.read()?.iter().all(|record| record.live(now)) {
+            return Ok(());
+        }
+        self.change(|records| {
             let before = records.len();
             records.retain(|record| record.live(now));
-            ((), dirty || records.len() != before)
+            ((), counted || records.len() != before)
         })
     }
 }

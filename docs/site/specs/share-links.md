@@ -88,7 +88,10 @@ asset changes what the link shows, and deleting the asset ends the link.
 
 - **No bytes are copied.** A link names its asset, and every request reads
   the asset store. The share store holds only records.
-- **Writes are atomic** and serialized by one lock, as the asset index is.
+- **Writes are atomic.** Several processes may use one data root, so every
+  request reads the file as it is, and every change rereads it under the
+  memory lock, as cron jobs' do. A link revoked in one process is gone in
+  all of them, and a change that cannot be written has not happened.
   View counts are kept in memory and written at most once a minute and at
   shutdown. A crash loses at most a minute of counts.
 

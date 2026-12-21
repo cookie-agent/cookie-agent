@@ -348,10 +348,16 @@ impl GuestGuard {
     }
 }
 
+/// How often an open guest connection's link is read again.
+const LINK_RECHECK: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Closes a guest connection, by `close`, once its link no longer works or
 /// changes: revoked, removed with its session, past its expiry, or set up
 /// otherwise. A client whose link still works connects again and hears from
 /// the handshake what it may do now, under the label it now goes by.
+///
+/// A change made in this process is announced; one another process on the
+/// data root makes is found by looking again every [`LINK_RECHECK`].
 async fn watch_link(engine: Engine, id: ShareId, opened: GuestLink, close: CancellationToken) {
     let mut changes = engine.subscribe_share_changes();
     loop {
@@ -362,9 +368,11 @@ async fn watch_link(engine: Engine, id: ShareId, opened: GuestLink, close: Cance
                 return;
             }
         };
-        let until_expiry = link.expires_at.map(|at| {
+        let recheck = link.expires_at.map_or(LINK_RECHECK, |at| {
             let left = at.duration_since(jiff::Timestamp::now());
-            std::time::Duration::try_from(left).unwrap_or_default()
+            std::time::Duration::try_from(left)
+                .unwrap_or_default()
+                .min(LINK_RECHECK)
         });
         tokio::select! {
             () = close.cancelled() => return,
@@ -373,12 +381,7 @@ async fn watch_link(engine: Engine, id: ShareId, opened: GuestLink, close: Cance
                     return;
                 }
             }
-            () = async {
-                match until_expiry {
-                    Some(left) => tokio::time::sleep(left).await,
-                    None => std::future::pending().await,
-                }
-            } => {}
+            () = tokio::time::sleep(recheck) => {}
         }
     }
 }
