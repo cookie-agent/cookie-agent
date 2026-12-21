@@ -13,7 +13,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::events::{EventLogError, append_jsonl, load_jsonl_shared};
+use crate::events::{EventLogError, append_jsonl, load_jsonl, load_jsonl_shared};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -119,13 +119,12 @@ pub(crate) enum TestFailure {
 }
 
 impl GrantInvalidationJournal {
-    pub fn open(path: PathBuf) -> Result<Arc<Self>, GrantJournalError> {
-        let records = load_jsonl_shared::<GrantInvalidationRecord>(&path)?;
+    fn validate(path: &Path, records: &[GrantInvalidationRecord]) -> Result<(), GrantJournalError> {
         for (index, record) in records.iter().enumerate() {
             let expected = index as u64 + 1;
             if record.seq != expected {
                 return Err(GrantJournalError::Corrupt {
-                    path,
+                    path: path.to_owned(),
                     message: format!(
                         "grant invalidation sequence {} is not contiguous; expected {expected}",
                         record.seq
@@ -134,7 +133,7 @@ impl GrantInvalidationJournal {
             }
             if record.grant_ids.is_empty() || record.resource_digests.is_empty() {
                 return Err(GrantJournalError::Corrupt {
-                    path,
+                    path: path.to_owned(),
                     message: "grant invalidation must contain grants and normalized resources"
                         .into(),
                 });
@@ -142,11 +141,17 @@ impl GrantInvalidationJournal {
             let unique = record.grant_ids.iter().copied().collect::<HashSet<_>>();
             if unique.len() != record.grant_ids.len() {
                 return Err(GrantJournalError::Corrupt {
-                    path,
+                    path: path.to_owned(),
                     message: "grant invalidation contains duplicate grant IDs".into(),
                 });
             }
         }
+        Ok(())
+    }
+
+    pub fn open(path: PathBuf) -> Result<Arc<Self>, GrantJournalError> {
+        let records = load_jsonl_shared::<GrantInvalidationRecord>(&path)?;
+        Self::validate(&path, &records)?;
         Ok(Arc::new(Self {
             path,
             state: Mutex::new(GrantJournalState {
@@ -180,6 +185,12 @@ impl GrantInvalidationJournal {
         if grant_ids.is_empty() {
             return Ok(());
         }
+        // Unlike a shared open, invalidation runs on the owning tree's
+        // actor. Repair any torn tail and include records another owner
+        // committed since our read before choosing the next sequence.
+        let records = load_jsonl::<GrantInvalidationRecord>(&self.path)?;
+        Self::validate(&self.path, &records)?;
+        state.records = records;
         let seq = state
             .records
             .last()
