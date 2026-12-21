@@ -3722,9 +3722,30 @@ impl SessionStore {
                 None
             }
         };
-        let _mutation = self.lock_mutation();
-        self.ensure_open()?;
-        let source = self.get(source_id)?;
+        // A root forks into a private new tree. Its slot protects the
+        // source log and reviewer, and the shared lock excludes structural
+        // changes. A child fork still changes an existing tree's index.
+        let (_mutation, source) = loop {
+            let slot = self.lock_session(source_id);
+            self.ensure_open()?;
+            if let Some(source) = self.get_resident(source_id)
+                && matches!(source.meta.origin, SessionOrigin::Root)
+            {
+                break (slot, source);
+            }
+            drop(slot);
+            let mutation = self.lock_mutation();
+            self.ensure_open()?;
+            if self.is_owned(source_id) && self.get_resident(source_id).is_none() {
+                // Evicted since the read ahead. Reopen outside the lock.
+                drop(mutation);
+                self.get(source_id)?;
+                continue;
+            }
+            break (mutation, self.get(source_id)?);
+        };
+        // The fresh id cannot already be held by a competing fork.
+        let _destination = self.lock_session(session_id);
         if !source.log.is_persisted() {
             return Err(SessionError::InvalidSequence {
                 session_id: source_id,
