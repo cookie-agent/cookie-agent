@@ -1051,15 +1051,22 @@ impl PluginRuntime {
         };
         let shutdown = registry.shutdown.clone();
         drop(registry);
+        // Arm before taking the settings snapshot: a save during the handshake
+        // must request another start with the latest values.
+        let arm_restart = || {
+            let restart = shutdown.child_token();
+            *lock(&self.restart) = restart.clone();
+            restart
+        };
+        let mut restart = arm_restart();
         let mut connection = self.connect().await;
         self.finish_first_attempt();
         loop {
-            let restart = shutdown.child_token();
-            *lock(&self.restart) = restart.clone();
             let reason = match connection {
                 Ok(connected) => match self.serve(connected, &restart).await {
                     Ended::Shutdown => return,
                     Ended::Restart => {
+                        restart = arm_restart();
                         self.set_state(PluginState::Starting, None);
                         connection = self.connect().await;
                         continue;
@@ -1096,6 +1103,7 @@ impl PluginRuntime {
                         self.set_state(PluginState::Stopped, None);
                         return;
                     }
+                    restart = arm_restart();
                     self.set_state(PluginState::Starting, None);
                     self.connect().await
                 }
@@ -1104,6 +1112,7 @@ impl PluginRuntime {
                         self.set_state(PluginState::Stopped, None);
                         return;
                     }
+                    restart = arm_restart();
                     self.set_state(PluginState::Starting, None);
                     self.connect().await
                 }

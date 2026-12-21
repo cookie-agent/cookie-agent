@@ -932,6 +932,41 @@ async fn initialize_params(path: &Path, after: Option<&Value>) -> Value {
 }
 
 #[tokio::test]
+async fn the_last_settings_saved_during_a_restart_reach_the_plugin() {
+    let dir = tempfile::tempdir().unwrap();
+    let params = dir.path().join("initialize.json");
+    let plugin = config(
+        "keys",
+        &[
+            ("FIXTURE_RESULT_EXTRA", SETTINGS_FORM),
+            ("FIXTURE_INITIALIZE_PARAMS_FILE", params.to_str().unwrap()),
+            ("FIXTURE_DELAY_MS", "500"),
+        ],
+    );
+    let registry = start(vec![("keys", plugin)]).await;
+    wait_for(&registry, "keys", PluginState::Connected).await;
+    let save = |id| {
+        registry.set_settings(
+            "keys",
+            BTreeMap::from([
+                ("client_id".into(), Some(text(id))),
+                ("client_secret".into(), Some(text("test"))),
+            ]),
+        )
+    };
+    save("first").await.unwrap();
+    wait_for(&registry, "keys", PluginState::Starting).await;
+    save("second").await.unwrap();
+    save("third").await.unwrap();
+    eventually(WAIT, "latest settings", || {
+        let sent: Value = serde_json::from_slice(&std::fs::read(&params).unwrap()).unwrap();
+        sent["settings"]["client_id"] == "third"
+    })
+    .await;
+    registry.shutdown().await;
+}
+
+#[tokio::test]
 async fn settings_are_kept_hidden_from_clients_and_restart_the_plugin() {
     let directory = tempfile::tempdir().unwrap();
     let params = directory.path().join("initialize.json");
