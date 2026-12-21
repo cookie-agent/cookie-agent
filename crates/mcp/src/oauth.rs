@@ -1047,6 +1047,13 @@ impl McpRegistry {
 
     pub async fn begin_auth(&self, name: &str, redirect_uri: &str) -> Result<String, ToolError> {
         let server = self.server(name)?;
+        // Serialize discovery with edits of this server and with cancel,
+        // but not with operations on other servers.
+        let _mutation = server.auth.lock.lock().await;
+        let _connect = server.connect_lock.lock().await;
+        if server.superseded.is_cancelled() {
+            return Err(server.superseded_error());
+        }
         server.begin_auth(redirect_uri).await
     }
 
@@ -1055,8 +1062,11 @@ impl McpRegistry {
         server.complete_auth(callback_url).await
     }
 
-    pub fn cancel_auth(&self, name: &str) -> Result<(), ToolError> {
+    pub async fn cancel_auth(&self, name: &str) -> Result<(), ToolError> {
         let server = self.server(name)?;
+        // Wait for discovery to publish its flow, never for the token
+        // exchange (which holds auth.lock and needs to be cancellable).
+        let _connect = server.connect_lock.lock().await;
         let flow = server
             .auth
             .flow

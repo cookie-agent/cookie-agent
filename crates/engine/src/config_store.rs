@@ -330,7 +330,6 @@ impl Engine {
         name: String,
         redirect_uri: String,
     ) -> Result<String, EngineError> {
-        let _mutation = self.inner.mcp_mutation.lock().await;
         self.inner
             .mcp
             .begin_auth(&name, &redirect_uri)
@@ -356,10 +355,10 @@ impl Engine {
     }
 
     pub async fn cancel_mcp_auth(&self, name: String) -> Result<(), EngineError> {
-        let _mutation = self.inner.mcp_mutation.lock().await;
         self.inner
             .mcp
             .cancel_auth(&name)
+            .await
             .map_err(|error| EngineError::Mcp(error.to_string()))
     }
 

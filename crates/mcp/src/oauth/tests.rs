@@ -1012,7 +1012,7 @@ async fn oauth_callback_timeout_returns_to_needs_auth() {
         .begin_auth("remote", CLIENT_REDIRECT)
         .await
         .expect("fresh flow after timeout");
-    registry.cancel_auth("remote").expect("cancel retry");
+    registry.cancel_auth("remote").await.expect("cancel retry");
     registry.shutdown().await;
     fixture.stop().await;
 }
@@ -1057,7 +1057,7 @@ async fn state_mismatch_ends_the_flow_and_cancel_clears_it() {
         .begin_auth("remote", CLIENT_REDIRECT)
         .await
         .expect("retry OAuth");
-    registry.cancel_auth("remote").expect("cancel OAuth");
+    registry.cancel_auth("remote").await.expect("cancel OAuth");
     wait_for_auth_flow(&registry, false).await;
     assert!(
         registry.statuses()[0]
@@ -1074,7 +1074,7 @@ async fn state_mismatch_ends_the_flow_and_cancel_clears_it() {
         .await
         .expect("fresh flow");
     assert_ne!(authorization_url, retry_url);
-    registry.cancel_auth("remote").expect("cancel retry");
+    registry.cancel_auth("remote").await.expect("cancel retry");
     registry.shutdown().await;
     fixture.stop().await;
 }
@@ -1277,7 +1277,7 @@ async fn a_flow_for_another_redirect_registers_its_client_again() {
         .begin_auth("remote", CLIENT_REDIRECT)
         .await
         .expect("loopback flow");
-    registry.cancel_auth("remote").expect("cancel");
+    registry.cancel_auth("remote").await.expect("cancel");
     let page = registry
         .begin_auth("remote", PAGE_REDIRECT)
         .await

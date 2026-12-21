@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: a slow [MCP sign-in](extend/mcp.md) no longer holds up changes to unrelated servers during OAuth discovery.
 - Fixed: a slow [MCP reconnect](extend/mcp.md) no longer blocks edits to unrelated servers or configuration reloads.
 - Fixed: checking [plugin status](extend/plugins.md#status-and-restarts) no longer waits for a settings save to reach disk.
 - Fixed: listing [forwards](sessions/forwards.md) and accepting connections no longer wait for changes to be written to disk.
