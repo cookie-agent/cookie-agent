@@ -152,7 +152,13 @@ async fn a_running_or_settling_command_keeps_the_agents_process_from_idling_out(
     .await;
     assert!(!engine.acp_background_pending(session));
     assert_eq!(engine.acp_background_count(), 0);
-    assert!(engine.get_session(session).unwrap().waiting_on.is_empty());
+    // Recorded after the command is let go, behind the store's lock.
+    with_watchdog("the session waiting on nothing", async {
+        while !engine.get_session(session).unwrap().waiting_on.is_empty() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
 }
 
 /// A restart waiting on a command that exited holds until the agent's
