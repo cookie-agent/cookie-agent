@@ -236,5 +236,7 @@ cookie sessions upgrade
 It moves the store to this build's layout first, as a daemon's start does,
 then converts every session. It reports each tree it converted, each it
 skipped because another cookie process holds it, and each session it cannot
-convert, and exits nonzero when there was one. The backups stay until you
-delete them. See [History formats](../reference/events.md#history-formats).
+convert, and exits nonzero when there was one. If any log in a tree needs
+a newer cookie, the command reports that and leaves the tree alone. The
+backups stay until you delete them. See
+[History formats](../reference/events.md#history-formats).

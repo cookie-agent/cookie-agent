@@ -169,11 +169,10 @@ pub(super) fn begin(root_dir: &Path) -> Result<(), SessionError> {
 
 /// A sealed tree can only upgrade from a complete, uniform, supported
 /// format. Mixed formats are allowed only under the durable conversion intent.
-pub(super) fn needs_history_conversion(root_dir: &Path) -> Result<bool, SessionError> {
-    let formats = logs(root_dir)?
-        .iter()
-        .map(|log| log_format(log).map(Option::flatten))
-        .collect::<Result<Vec<_>, _>>()?;
+pub(super) fn needs_history_conversion(
+    root_dir: &Path,
+    formats: &[Option<u32>],
+) -> Result<bool, SessionError> {
     let Some(format) = formats
         .iter()
         .copied()

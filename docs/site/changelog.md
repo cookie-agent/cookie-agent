@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: [`cookie sessions upgrade`](sessions/index.md#history-formats) reports sessions that need a newer cookie instead of counting them as current.
 - Fixed: pasting the `cookie web` link into a tab already showing the [connect screen](clients/web.md#the-connect-screen) now connects and removes the token from the address bar.
 - Fixed: the [web app](clients/web.md#installing-as-an-app) frees cached conversation data from memory as old sessions leave the recent list.
 - Fixed: on a slow disk, [session writes](specs/store-locks-and-durability.md) no longer queue behind a reviewer log sync or a waiting artifact cleanup.

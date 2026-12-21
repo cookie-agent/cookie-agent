@@ -26,8 +26,7 @@ pub struct TreeConversion {
     /// Each log converted, with the history format it had.
     pub converted: Vec<(SessionId, u32)>,
     /// Each log left as it is because no conversion from its format exists:
-    /// `None` for one written before history formats, else its format,
-    /// such as a newer build's.
+    /// `None` for one written before history formats, else its format.
     pub left: Vec<(SessionId, Option<u32>)>,
     /// The tree's artifacts moved from `artifacts/` to `blobs/`.
     pub artifacts_moved: bool,
@@ -74,12 +73,29 @@ const STAGED_SUFFIX: &str = "convert.tmp";
 /// old summaries, is removed and rebuilt by the next tree load. A failure
 /// before that leaves every original log untouched. The blobs the logs stopped
 /// naming are recorded before the first original goes, and stay. A log already
-/// current, of a newer format, or of one no conversion exists from is left for
-/// its open to judge. Each step can be repeated, so a conversion a crash cut
-/// short goes on at the next.
+/// current or of an older format no conversion exists from is left for
+/// its open to judge. A newer format blocks conversion of the whole tree.
+/// Each step can be repeated, so a conversion a crash cut short goes on at
+/// the next.
 pub fn convert_tree(root: SessionId, root_dir: &Path) -> Result<TreeConversion, SessionError> {
     use artifact_migration::State;
 
+    // Check the whole tree before even recovering an ownership journal:
+    // a newer writer's sidecars must be left to a build that understands it.
+    let logs = artifact_migration::logs(root_dir)?;
+    let mut formats = Vec::with_capacity(logs.len());
+    for log in &logs {
+        let format = log_format(log)?.flatten();
+        if format.is_some_and(|version| version > cookie_agent_protocol::HISTORY_FORMAT) {
+            return Err(EventLogError::RequiresNewerEngine {
+                path: log.clone(),
+                event: None,
+                history_format: format,
+            }
+            .into());
+        }
+        formats.push(format);
+    }
     match artifact_migration::state(root_dir)? {
         State::Sealed => {
             artifact_migration::recover(root_dir)?;
@@ -87,7 +103,7 @@ pub fn convert_tree(root: SessionId, root_dir: &Path) -> Result<TreeConversion, 
             queue_obsolete_blobs(root_dir)?;
             // A later history conversion changes the indexed log bytes. Move
             // the seal back to an intent before replacing any member's log.
-            if !artifact_migration::needs_history_conversion(root_dir)? {
+            if !artifact_migration::needs_history_conversion(root_dir, &formats)? {
                 return Ok(TreeConversion::default());
             }
             artifact_migration::begin_history_conversion(root_dir)?;
@@ -97,7 +113,7 @@ pub fn convert_tree(root: SessionId, root_dir: &Path) -> Result<TreeConversion, 
     }
     quarantine_legacy_obsolete_blobs(root_dir)?;
     let artifacts_moved = move_legacy_artifacts(root_dir)?;
-    let members = artifact_migration::logs(root_dir)?
+    let members = logs
         .into_iter()
         .map(|log| {
             let dir = log.parent().expect("log belongs to a member");
