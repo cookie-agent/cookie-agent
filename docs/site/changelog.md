@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: an invalid [official skill](extend/skills.md#official-skills) index entry no longer deletes the last good cached version.
 - Fixed: when [plugin settings](development/plugins.md#settings) are saved during a restart, the plugin now receives the latest values.
 - Fixed: restarting a [plugin](extend/plugins.md#status-and-restarts) that stops reading events no longer hangs beyond its shutdown grace.
 - Fixed: a failed [MCP server](extend/mcp.md) can no longer offer tools again before it reconnects.

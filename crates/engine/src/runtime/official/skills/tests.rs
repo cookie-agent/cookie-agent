@@ -222,6 +222,21 @@ async fn a_file_that_does_not_match_the_index_is_refused_and_the_cache_stays() {
         skill_md("alpha", "First.")
     );
     assert_eq!(report.skills["alpha"], "1.0.0", "the cached version stays");
+
+    // A malformed index entry is a failed update, not a removal either.
+    publish(
+        &routes,
+        &[(
+            "alpha",
+            "2.0.0",
+            "not-a-range",
+            skill_md("alpha", "Second."),
+        )],
+    );
+    let report = fixture.engine.refresh_official_skills().await;
+    assert!(report.error.is_some());
+    assert_eq!(report.skills["alpha"], "1.0.0");
+    assert!(root.join("alpha/SKILL.md").is_file());
     fixture.engine.shutdown().await;
 }
 

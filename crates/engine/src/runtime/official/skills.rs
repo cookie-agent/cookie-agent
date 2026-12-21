@@ -242,29 +242,31 @@ async fn refresh(url: &str, root: &Path) -> OfficialSkillsReport {
             return report;
         }
     };
-    let mut refusals = Vec::new();
-    let mut wanted = BTreeMap::new();
-    for skill in index.skills {
-        if let Err(reason) = valid_entry(&skill) {
-            refusals.push(format!("`{}`: {reason}", skill.name));
-            continue;
-        }
-        match version_satisfies(&skill.requires_cookie, env!("CARGO_PKG_VERSION")) {
-            Some(true) => {
-                wanted.insert(skill.name.clone(), skill);
-            }
-            Some(false) => {}
-            None => refusals.push(format!(
-                "`{}`: `{}` is not a version range",
-                skill.name, skill.requires_cookie
-            )),
-        }
-    }
     let kept_by_name = kept
         .into_iter()
         .map(|skill| (skill.name.clone(), skill))
         .collect::<BTreeMap<_, _>>();
     let mut now_kept = BTreeMap::new();
+    let mut refusals = Vec::new();
+    let mut wanted = BTreeMap::new();
+    for skill in index.skills {
+        let compatible = valid_entry(&skill).and_then(|()| {
+            version_satisfies(&skill.requires_cookie, env!("CARGO_PKG_VERSION"))
+                .ok_or_else(|| format!("`{}` is not a version range", skill.requires_cookie))
+        });
+        match compatible {
+            Ok(true) => {
+                wanted.insert(skill.name.clone(), skill);
+            }
+            Ok(false) => {}
+            Err(reason) => {
+                refusals.push(format!("`{}`: {reason}", skill.name));
+                if let Some(previous) = kept_by_name.get(&skill.name) {
+                    now_kept.insert(skill.name, previous.clone());
+                }
+            }
+        }
+    }
     for (name, skill) in wanted {
         let directory = root.join(&name);
         match update_skill(&client, base, &directory, &skill).await {
