@@ -243,30 +243,76 @@ fn fingerprint(tools: &[Value]) -> u64 {
     hasher.finish()
 }
 
-/// Binds bridge `bridge` of runtime `runtime` to `session`.
-pub(crate) fn bind(
-    inner: &Arc<Inner>,
-    agent: &RuntimeAgent,
-    runtime: &str,
+/// Bridge IDs are local to one instance of a runtime, not its template.
+pub(crate) type BridgeKey = (String, u64, String);
+
+pub(super) fn bridge_key(client: &RuntimeClient, bridge: &str) -> BridgeKey {
+    (
+        client.runtime_id().to_owned(),
+        client.epoch(),
+        bridge.to_owned(),
+    )
+}
+
+/// The agent can connect while it answers session/new. Until the live
+/// session takes over, an error or cancellation must close the bridge.
+pub(super) struct PendingBridge<'a> {
+    inner: &'a Inner,
+    client: &'a RuntimeClient,
+    bridge: Option<&'a str>,
+}
+
+impl PendingBridge<'_> {
+    pub(super) fn keep(mut self) {
+        self.bridge = None;
+    }
+}
+
+impl Drop for PendingBridge<'_> {
+    fn drop(&mut self) {
+        if let Some(bridge) = self.bridge {
+            tokio::spawn(unbind(self.inner, self.client, bridge));
+        }
+    }
+}
+
+pub(super) fn unbind(
+    inner: &Inner,
+    client: &RuntimeClient,
     bridge: &str,
+) -> impl Future<Output = ()> + use<> {
+    super::lock(&inner.acp.processes.bridges).remove(&bridge_key(client, bridge));
+    let client = client.clone();
+    let params = cookie_agent_runtime_api::protocol::AgentMcpBridgeRef {
+        bridge: bridge.to_owned(),
+    };
+    async move {
+        let _ = client.agent_notify(method::AGENT_MCP_CLOSE, &params).await;
+    }
+}
+
+pub(super) fn bind<'a>(
+    inner: &'a Inner,
+    agent: &RuntimeAgent,
+    client: &'a RuntimeClient,
+    bridge: &'a str,
     session: SessionId,
-) {
-    inner
-        .acp
-        .processes
-        .bridges
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .insert(
-            (runtime.to_owned(), bridge.to_owned()),
-            Bridge {
-                binding: BridgeBinding {
-                    session,
-                    agent: agent.clone(),
-                },
-                connections: Default::default(),
+) -> PendingBridge<'a> {
+    super::lock(&inner.acp.processes.bridges).insert(
+        bridge_key(client, bridge),
+        Bridge {
+            binding: BridgeBinding {
+                session,
+                agent: agent.clone(),
             },
-        );
+            connections: Default::default(),
+        },
+    );
+    PendingBridge {
+        inner,
+        client,
+        bridge: Some(bridge),
+    }
 }
 
 /// A bridge connection ended: forgets it.
@@ -275,15 +321,15 @@ pub(crate) fn connection_closed(
     client: &RuntimeClient,
     params: &AgentMcpClosedParams,
 ) {
-    if let Some(bridge) = super::lock(&inner.acp.processes.bridges)
-        .get_mut(&(client.runtime_id().to_owned(), params.bridge.clone()))
+    if let Some(bridge) =
+        super::lock(&inner.acp.processes.bridges).get_mut(&bridge_key(client, &params.bridge))
     {
         bridge.connections.remove(&params.connection);
     }
 }
 
 /// Records that `connection` of bridge `key` fetched `tools`.
-fn fetched(inner: &Inner, key: &(String, String), connection: u64, tools: &[Value]) {
+fn fetched(inner: &Inner, key: &BridgeKey, connection: u64, tools: &[Value]) {
     if let Some(open) = super::lock(&inner.acp.processes.bridges)
         .get_mut(key)
         .and_then(|bridge| bridge.connections.get_mut(&connection))
@@ -295,7 +341,7 @@ fn fetched(inner: &Inner, key: &(String, String), connection: u64, tools: &[Valu
 
 /// Answers one MCP message a bridge connection sent.
 pub(crate) fn message(engine: Engine, client: RuntimeClient, params: AgentMcpParams) {
-    let key = (client.runtime_id().to_owned(), params.bridge.clone());
+    let key = bridge_key(&client, &params.bridge);
     let binding = super::lock(&engine.inner.acp.processes.bridges)
         .get_mut(&key)
         .map(|bridge| {
@@ -365,7 +411,7 @@ impl Engine {
     async fn mcp_answer(
         &self,
         binding: &BridgeBinding,
-        (key, connection): (&(String, String), u64),
+        (key, connection): (&BridgeKey, u64),
         method: &str,
         params: &Value,
         response_sent: tokio::sync::oneshot::Receiver<()>,
@@ -401,7 +447,7 @@ impl Engine {
                 Ok(json!({"tools": tools}))
             }
             "tools/call" => {
-                let result = self.bridge_call(binding, params, response_sent).await;
+                let result = self.bridge_call(key, binding, params, response_sent).await;
                 // Before the result, so the agent can fetch the new list
                 // before its next step.
                 self.announce_tool_changes(binding.session).await;
@@ -560,7 +606,7 @@ impl Engine {
                     .agent_notify(
                         method::AGENT_MCP,
                         &AgentMcpParams {
-                            bridge: key.1.clone(),
+                            bridge: key.2.clone(),
                             connection,
                             message: json!({
                                 "jsonrpc": "2.0",
@@ -769,6 +815,7 @@ impl Engine {
     /// error one when the call failed or was refused.
     async fn bridge_call(
         &self,
+        key: &BridgeKey,
         binding: &BridgeBinding,
         params: &Value,
         response_sent: tokio::sync::oneshot::Receiver<()>,
@@ -808,7 +855,14 @@ impl Engine {
         };
         let outside_turns =
             || failed("these tools can be called only during your turns".to_owned());
-        let Some(bridge) = self.live_session(binding.session) else {
+        let owner = || {
+            self.live_session(binding.session).filter(|live| {
+                live.bridge
+                    .as_deref()
+                    .is_some_and(|id| bridge_key(&live.process.client, id) == *key)
+            })
+        };
+        let Some(bridge) = owner() else {
             return outside_turns();
         };
         let attribution = match self
@@ -820,7 +874,11 @@ impl Engine {
         };
         #[cfg(test)]
         self.inner.test_hooks.bridge_attributed(attribution.session);
-        let Some(live) = self.live_session(attribution.session) else {
+        // Attribution can wait for an agent report across a reconnect.
+        let Some(live) = self
+            .live_session(attribution.session)
+            .filter(|live| Arc::ptr_eq(&live.process, &bridge.process) && owner().is_some())
+        else {
             return outside_turns();
         };
         let (reply, answer) = tokio::sync::oneshot::channel();

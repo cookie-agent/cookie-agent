@@ -828,6 +828,50 @@ fn acp_state_of(engine: &Engine, session: SessionId) -> (bool, usize) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_bridge_id_belongs_to_one_runtime_connection_and_one_live_session() {
+    let acp = acp_fixture(&[], &[]).await;
+    let engine = acp.engine();
+    let a = engine.create_session(selection()).unwrap().session_id;
+    let b = engine.create_session(selection()).unwrap().session_id;
+    turn(engine, a, "first", "say one").await;
+    turn(engine, b, "second", "say two").await;
+    // As if B ran on a second instance of the same runtime, also with b1.
+    {
+        let mut bridges = engine.inner.acp.processes.bridges.lock().unwrap();
+        let key = |session| {
+            bridges
+                .iter()
+                .find(|(_, bridge)| bridge.binding.session == session)
+                .unwrap()
+                .0
+                .clone()
+        };
+        let (runtime, epoch, id) = key(a);
+        let other = key(b);
+        let other = bridges.remove(&other).unwrap();
+        bridges.insert((runtime, epoch + 1, id), other);
+    }
+    let call = "mcp call list_agents {}";
+    assert!(final_text(&turn(engine, a, "call", call).await).ends_with("error: False"));
+    let mut live = engine.live_session(a).unwrap();
+    live.bridge = None;
+    engine.remember_live(&live);
+    assert!(final_text(&turn(engine, a, "stale", call).await).ends_with("error: True"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_session_open_releases_its_bridge() {
+    let acp = acp_fixture(&[("ACP_FIXTURE_FAIL_NEW", "1")], &[]).await;
+    let engine = acp.engine();
+    let session = engine.create_session(selection()).unwrap().session_id;
+    assert!(matches!(
+        turn(engine, session, "fail", "say hi").await,
+        RunOutcome::Failed { .. }
+    ));
+    assert_eq!(acp_state_of(engine, session), (false, 0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_stopped_process_and_a_paged_out_session_leave_no_acp_session_behind() {
     let acp = acp_fixture(&[], &[]).await;
     let engine = acp.engine();

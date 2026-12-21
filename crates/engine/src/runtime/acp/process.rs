@@ -301,8 +301,8 @@ pub(crate) struct Processes {
     /// held until it closed: the session opens no other before.
     pub(crate) closing: Mutex<HashMap<SessionId, Arc<tokio::sync::Mutex<()>>>>,
     /// Which cookie session each MCP bridge serves, and its open
-    /// connections, by runtime and bridge.
-    pub(crate) bridges: Mutex<HashMap<(String, String), super::mcp::Bridge>>,
+    /// connections, by runtime connection and bridge.
+    pub(crate) bridges: Mutex<HashMap<super::mcp::BridgeKey, super::mcp::Bridge>>,
     /// What wakes the runner of a session's turn when the session takes
     /// input to steer, while that turn can steer its agent.
     steering: Mutex<HashMap<SessionId, Arc<tokio::sync::Notify>>>,
@@ -666,7 +666,7 @@ impl Processes {
                 return true;
             }
             if let Some(bridge) = &live.bridge {
-                bridges.push((process.key.runtime.clone(), bridge.clone()));
+                bridges.push(super::mcp::bridge_key(&process.client, bridge));
             }
             false
         });

@@ -1141,6 +1141,9 @@ def handle(message):
             "authMethods": [],
         })
     elif method == "session/new":
+        if env("ACP_FIXTURE_FAIL_NEW"):
+            fail(request_id, -32000, "Authentication required")
+            return
         session_id = new_session_id()
         sessions[session_id] = {"mode": "default", "model": "small", "mcpServers": params.get("mcpServers"), "cwd": params.get("cwd"), "history": []}
         if env("ACP_FIXTURE_EAGER_MCP") and mcp_open(sessions[session_id]):

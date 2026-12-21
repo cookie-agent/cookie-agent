@@ -4416,15 +4416,9 @@ impl Engine {
         let bridge = self.open_acp_bridge(process).await;
         // Bound before the agent hears of it: an agent connects its MCP
         // servers while it answers `session/new`.
-        if let Ok(opened) = &bridge {
-            super::mcp::bind(
-                &self.inner,
-                agent,
-                &process.key.runtime,
-                &opened.bridge,
-                session,
-            );
-        }
+        let pending = bridge.as_ref().ok().map(|opened| {
+            super::mcp::bind(&self.inner, agent, &process.client, &opened.bridge, session)
+        });
         let mcp_servers = match &bridge {
             Ok(opened) => {
                 let (command, args) = opened
@@ -4722,7 +4716,7 @@ impl Engine {
             agent: agent.clone(),
             acp_session_id,
             cwd,
-            bridge: bridge.ok().map(|opened| opened.bridge),
+            bridge: bridge.as_ref().ok().map(|opened| opened.bridge.clone()),
             options,
             // The context went with the system prompt, or goes with the
             // first prompt.
@@ -4772,6 +4766,9 @@ impl Engine {
             .await?;
         }
         self.remember_live(&live);
+        if let Some(pending) = pending {
+            pending.keep();
+        }
         self.listen_between_runs(&live);
         Ok(live)
     }
@@ -5280,23 +5277,7 @@ impl Engine {
     /// `session/delete` when the agent offers it.
     pub(super) async fn end_live_session(&self, live: LiveSession, delete: bool) {
         if let Some(bridge) = &live.bridge {
-            self.inner
-                .acp
-                .processes
-                .bridges
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .remove(&(live.process.key.runtime.clone(), bridge.clone()));
-            let _ = live
-                .process
-                .client
-                .agent_notify(
-                    method::AGENT_MCP_CLOSE,
-                    &cookie_agent_runtime_api::protocol::AgentMcpBridgeRef {
-                        bridge: bridge.clone(),
-                    },
-                )
-                .await;
+            super::mcp::unbind(&self.inner, &live.process.client, bridge).await;
         }
         if !live.is_live() {
             return;
