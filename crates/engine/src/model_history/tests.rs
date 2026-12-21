@@ -1465,13 +1465,13 @@ fn model_switch_to_reasoning_replay_target_keeps_normalized_reasoning() {
 }
 
 #[test]
-fn model_switch_defers_native_block_filtering_to_target_codec() {
+fn model_switch_keeps_native_replay_but_omits_unsupported_reasoning() {
     let context = switched_context(&model_binding_named("fallback-zero"));
     let HistoryTurn::Assistant(turn) = &context.history[1] else {
         panic!("assistant turn");
     };
     assert!(turn.finish.native_replay.is_some());
-    assert!(context_has_reasoning(&context));
+    assert!(!context_has_reasoning(&context));
     assert!(
         turn.message
             .content
@@ -1490,11 +1490,11 @@ fn cross_protocol_reasoning_replay_target_keeps_normalized_reasoning() {
 }
 
 #[test]
-fn cross_protocol_target_receives_complete_source_for_payload_validation() {
+fn cross_protocol_non_reasoning_target_omits_reasoning() {
     let mut current = model_binding_named("fallback-zero");
     current.descriptor.adapter_id = AdapterId::new("other-protocol");
     let context = switched_context(&current);
-    assert!(context_has_reasoning(&context));
+    assert!(!context_has_reasoning(&context));
     assert!(context.replay_decisions.is_empty());
 }
 
@@ -1514,7 +1514,7 @@ fn cross_provider_reasoning_replay_target_keeps_normalized_reasoning() {
 }
 
 #[test]
-fn cross_provider_non_reasoning_target_defers_filtering_to_codec() {
+fn cross_provider_non_reasoning_target_omits_reasoning() {
     let mut current = model_binding_named("fallback-zero");
     let provider_id = ProviderId::new("other").expect("provider");
     current.selection.model = ModelKey::new(
@@ -1524,7 +1524,7 @@ fn cross_provider_non_reasoning_target_defers_filtering_to_codec() {
     .expect("model key");
     current.descriptor.identity.provider_id = oven_sdk::ProviderId::new(provider_id.as_str());
     let context = switched_context(&current);
-    assert!(context_has_reasoning(&context));
+    assert!(!context_has_reasoning(&context));
     assert!(context.replay_decisions.is_empty());
 }
 

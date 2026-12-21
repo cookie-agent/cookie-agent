@@ -3218,10 +3218,13 @@ fn restore_turn_with_store(
                         .and_then(serde_json::Value::as_str),
                 )
             });
-    // A model switch may project normalized reasoning only when the target
-    // declares support for replaying provider-authoritative reasoning.
-    let preserve_reasoning =
-        native_replay.is_some() || binding.descriptor.capabilities.replay.reasoning;
+    // The SDK validates normalized reasoning before the target codec sees
+    // the native replay, so even signed turns need a reasoning-capable model.
+    let capabilities = &binding.descriptor.capabilities;
+    let preserve_reasoning = capabilities
+        .features
+        .contains(oven_sdk::Capability::REASONING)
+        && (native_replay.is_some() || capabilities.replay.reasoning);
     Ok((
         CompletedTurn {
             message: AssistantMessage {
