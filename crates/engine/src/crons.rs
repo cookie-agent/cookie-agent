@@ -599,11 +599,18 @@ impl StoredJob {
         self.max_consecutive_failures.unwrap_or(configured)
     }
 
-    /// Appends `fire`, keeping the last `limit` fires.
+    /// Keep the last `limit` fires and any older ones still needed
+    /// for the overlap check or to record the run's end.
     pub(crate) fn record(&mut self, fire: StoredFire, limit: usize) {
         self.history.push(fire);
-        let excess = self.history.len().saturating_sub(limit.max(1));
-        self.history.drain(..excess);
+        let mut excess = self.history.len().saturating_sub(limit.max(1));
+        self.history.retain(|fire| {
+            if excess == 0 {
+                return true;
+            }
+            excess -= 1;
+            matches!(fire.outcome, StoredOutcome::Pending) || fire.awaits_run()
+        });
     }
 
     /// Disables the job for `reason`; it has no next fire.

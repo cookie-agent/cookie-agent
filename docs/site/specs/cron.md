@@ -163,8 +163,9 @@ The daemon keeps, per job:
   against `max_runs` (skips do not count);
 - **`consecutive_failures`**;
 - **`last_fire`**;
-- **the run history:** the last `[cron] history` fires (default 20), oldest
-  dropped first. Each entry has:
+- **the run history:** the last `[cron] history` fires (default 20), plus
+  older fires still pending or awaiting a run's end when the history is
+  trimmed. Each entry has:
   - the scheduled time and the actual fire time;
   - the session it went to (the new session for a new-session job) and
     the run it started or steered into;

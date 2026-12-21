@@ -228,7 +228,8 @@ a duplicate.
   resets the count. After `--max-failures` in a row (else
   `[webhooks] max_consecutive_failures`, 3) the webhook is disabled and its
   URL answers `404` until you enable it again.
-- **History:** the last `[webhooks] history` events (50), each with its
+- **History:** the last `[webhooks] history` deliveries and failures (50), plus
+  events waiting for delivery or a run’s end. Each entry shows its
   outcome, its thread, the session and run it reached, and how that run
   ended. Requests refused, filtered, or duplicated are counted, not kept.
 

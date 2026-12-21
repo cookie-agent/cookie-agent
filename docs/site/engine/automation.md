@@ -23,7 +23,7 @@ missed_grace = "10m"
 |---|---|---|---|
 | `enabled` | boolean | `true` | Whether the daemon fires jobs. With `false`, each due fire is recorded as skipped (`firing turned off`) and the job moves to its next fire; jobs, the `cron.*` requests, and the cron tools keep working. |
 | `max_consecutive_failures` | integer | `3` | Failures in a row that disable a job, unless the job sets its own `max_consecutive_failures`. A failure is a fire that cannot start or a run it started that ends `failed`; skips and cancelled runs do not count, and a completed run resets the count. Must be at least 1. |
-| `history` | integer | `20` | Fires each job's history keeps, oldest dropped first. Must be 1..=1000. |
+| `history` | integer | `20` | Recent fires kept per job, plus any older fires still pending or awaiting a run's end. Must be 1..=1000. |
 | `missed_grace` | duration | `"10m"` | How late a fire missed while the daemon was down still runs. When the daemon starts, a job's latest missed fire no older than this fires once; the fires before it are recorded as skipped (`daemon was down`). A whole number with `ms`, `s`, `m`, `h`, or `d`; `"0s"` catches nothing up. |
 
 ## Webhooks [webhooks] {#webhooks}
@@ -52,4 +52,4 @@ history = 50
 | `max_per_hour` | integer | `60` | Events a webhook accepts per rolling hour, unless it sets its own; more answer `429`. 0 or less means no limit. |
 | `max_consecutive_failures` | integer | `3` | Failures in a row that disable a webhook, unless it sets its own. 0 or less never disables. |
 | `backlog` | integer | `100` | Events a new-session webhook holds while as many of its sessions run as it allows; a full backlog answers `503`. Must be 1..=10000. |
-| `history` | integer | `50` | Events each webhook's history keeps, oldest dropped first. Must be 1..=1000. |
+| `history` | integer | `50` | Recent deliveries and failures kept per webhook, plus events still waiting for delivery or a run's end. Must be 1..=1000. |

@@ -236,7 +236,8 @@ resets the count. A failed fire does not count toward `max_runs`.
 
 ### History
 
-Each job keeps its last `[cron] history` fires. An entry has the scheduled
+Each job keeps its last `[cron] history` fires. Older fires stay while pending
+or awaiting a run’s end. An entry has the scheduled
 time and the time it fired, the session it went to and the run it started or
 joined, its outcome (`delivered`, `skipped` with the reason, or `failed` with
 the error), and how that run ended. The clients show it newest first.

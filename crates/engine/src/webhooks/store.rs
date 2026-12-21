@@ -570,8 +570,8 @@ impl StoredWebhook {
         self.counts.last_accepted = Some(now);
     }
 
-    /// Appends `event`, keeping every open event and the last `limit`
-    /// others.
+    /// Appends `event`, keeping every open event, the last `limit`
+    /// others and any older deliveries still awaiting a run's end.
     pub(crate) fn push_event(&mut self, event: StoredEvent, limit: usize) {
         self.events.push(event);
         self.prune(limit);
@@ -588,7 +588,8 @@ impl StoredWebhook {
         self.events.retain(|event| {
             if excess > 0 && !event.outcome.is_open() {
                 excess -= 1;
-                false
+                // The concurrency check still needs an active delivery.
+                event.awaits_run()
             } else {
                 true
             }

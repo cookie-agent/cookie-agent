@@ -338,7 +338,8 @@ system prompt is never compacted.
 
 ### 7.6 History, failures, and limits
 
-- **History:** the last `[webhooks] history` events (50), each with when it
+- **History:** the last `[webhooks] history` deliveries and failures (50),
+  plus events still waiting for delivery or a run's end. Each records when it
   arrived, its delivery ID, thread key, size, outcome (`delivered`,
   `waiting`, `failed` with the error), the session and run it reached, and
   how that run ended. The body is kept with each history entry for the
@@ -804,7 +805,8 @@ Decisions taken where the spec left room, and deviations:
   duplicate.
 - **Events** have 8-character IDs, unique within their webhook. The history
   keeps every pending or waiting event and the last `[webhooks] history`
-  finished ones. Each keeps the request's method and headers but the hidden
+  deliveries and failures, retaining older deliveries too if their run has
+  not ended yet. Each keeps the request's method and headers but the hidden
   and check headers, beside its body file, so the backlog and a restart can
   render it again.
 - **The pump.** One task per webhook at a time delivers its open events in
