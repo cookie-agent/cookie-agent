@@ -2390,11 +2390,16 @@ impl Engine {
             } => root_session_id,
             _ => parent_session_id,
         };
+        let outcome = entry
+            .child_run_id
+            .map(|run| child.run_outcome(run))
+            .transpose()?
+            .flatten();
         let exact_status = if let Some(status) = entry.terminal_status {
             status
-        } else if let Some(child_run_id) = entry.child_run_id {
-            child
-                .run_outcome(child_run_id)?
+        } else if entry.child_run_id.is_some() {
+            outcome
+                .as_ref()
                 .map(|run| run.status)
                 .ok_or_else(|| EngineError::ToolFailed("delegate child run is missing".into()))?
         } else {
@@ -2431,11 +2436,19 @@ impl Engine {
         // The record holds no slot any more; delivering the report below may
         // wait on the parent for long, which no resume has to.
         self.settle_recovered_monitor(child_session_id, invocation_id);
-        let mut already_accepted = parent
-            .log
-            .state()
-            .delegation_completion_accepted(invocation_id);
         let background = entry.request.background;
+        // Like a silent follow-up, the first turn owes no report. Check
+        // the full reply, not the teaser, which may have been shortened.
+        let silent = background
+            && exact_status == SessionStatus::Completed
+            && outcome
+                .and_then(|run| run.final_text)
+                .is_some_and(|text| cookie_agent_protocol::no_reply::parse(&text).is_some());
+        let mut settled = silent
+            || parent
+                .log
+                .state()
+                .delegation_completion_accepted(invocation_id);
         let teaser = if entry.terminal_status.is_some() && entry.child_run_id.is_none() {
             DelegateTeaser {
                 session_id: child_session_id,
@@ -2461,7 +2474,7 @@ impl Engine {
         // A background completion reaches the parent's model as one accepted
         // producer message.
         let mut transient_guard = None;
-        if background && !already_accepted && producer_id.is_none() {
+        if background && !settled && producer_id.is_none() {
             let mut guard = self
                 .register_background_delegation_producer(parent_session_id, invocation_id)
                 .await?;
@@ -2487,7 +2500,7 @@ impl Engine {
             }
             transient_guard = Some(guard);
         }
-        if background && !already_accepted {
+        if background && !settled {
             let send = self
                 .commit_background_delegation_completion(
                     entry.reservation.clone(),
@@ -2533,10 +2546,10 @@ impl Engine {
             if !committed {
                 return Ok(());
             }
-            already_accepted = true;
+            settled = true;
         }
         if owns_registry
-            && already_accepted
+            && settled
             && let Some(record) = self
                 .inner
                 .delegation
