@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: the web app rejects [attachments](clients/web.md#attaching-files) over 25 MiB before reading them into memory.
 - Fixed: when several [attachments](clients/web.md#attaching-files) need a decision, the web app now asks about each file in turn.
 - Fixed: switching sessions while the [web app](clients/web.md#attaching-files) reads a file or decodes an image now cancels that attachment instead of putting it in the wrong draft.
 - Fixed: in [Settings → Configuration](clients/web.md#managing-the-daemon), edits made while Apply is saving stay in the form for the next Apply.

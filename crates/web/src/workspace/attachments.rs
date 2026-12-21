@@ -11,9 +11,13 @@
 //! canvas; video never is.
 
 use cookie_agent_client_state::uploads::{
-    AcceptedMedia, UploadFailure, UploadWatch, attached_as_file, attached_by_name, upload,
+    AcceptedMedia, UploadFailure, UploadWatch, attached_as_file, attached_by_name, too_large,
+    upload,
 };
-use cookie_agent_protocol::{ArtifactRef, SessionId, UploadKind, media_sniff::validate_upload};
+use cookie_agent_protocol::{
+    ArtifactRef, SessionId, UploadKind,
+    media_sniff::{MAX_VIDEO_ATTACHMENT_BYTES, validate_upload},
+};
 use cookie_agent_protocol_transport::Client;
 use leptos::{prelude::*, task::spawn_local};
 
@@ -212,6 +216,12 @@ impl Workspace {
     pub fn attach_files(self, files: Vec<web_sys::File>) {
         for file in files {
             let name = upload_name(&file.name());
+            let size = file.size() as u64;
+            if size > MAX_VIDEO_ATTACHMENT_BYTES {
+                self.status
+                    .set(too_large(&name, "file", size, MAX_VIDEO_ATTACHMENT_BYTES));
+                continue;
+            }
             let reading = self.start_read(&name);
             spawn_local(async move {
                 let read = crate::files::read_file(&file).await;
