@@ -63,6 +63,12 @@ pub(super) fn daemon_tokens(
     })
 }
 
+/// A supervisor may close its pipe as soon as it sees the ready line.
+fn print_line(line: impl std::fmt::Display) {
+    use std::io::Write as _;
+    let _ = writeln!(std::io::stdout(), "{line}");
+}
+
 /// What the daemon prints after its ready line about its web page: where
 /// it is.
 pub(super) fn web_page_line(client_url: &str) -> Option<String> {
@@ -224,21 +230,24 @@ pub(super) async fn run_daemon(
     let url = format!("{scheme}://{}/ws", running.address());
     // Launchers wait for this line: the daemon takes connections from here
     // on, and tells them it is starting until it is ready.
-    println!("{}", ready_line(&url));
-    println!(
+    print_line(ready_line(&url));
+    print_line(format_args!(
         "cookie daemon listening on {url} (client protocol {}, process {})",
         cookie_agent_protocol::CLIENT_PROTOCOL_VERSION,
         std::process::id()
-    );
+    ));
     if let Some(line) = web_page_line(&url) {
-        println!("{line}");
+        print_line(line);
     }
     // The public listener (`[public] listen`): links answer as gone until
     // the daemon is ready.
     let shares = match public_listen {
         Some(address) => match listener.serve_public_on(address).await {
             Ok(shares) => {
-                println!("public paths served alone at http://{}/", shares.address());
+                print_line(format_args!(
+                    "public paths served alone at http://{}/",
+                    shares.address()
+                ));
                 Some(shares)
             }
             Err(error) => {
@@ -259,7 +268,7 @@ pub(super) async fn run_daemon(
     let composed = tokio::select! {
         composed = compose => composed,
         () = signals.recv() => {
-            println!("cookie daemon stopped while starting");
+            print_line("cookie daemon stopped while starting");
             listener.shutdown();
             running.wait().await;
             if let Some(shares) = shares {
@@ -299,7 +308,7 @@ pub(super) async fn run_daemon(
         since_bind_ms = ready.duration_since(bound).as_millis(),
         listener_setup_ms = compose_started.duration_since(bound).as_millis(),
         compose_and_handover_ms = ready.duration_since(compose_started).as_millis());
-    println!("cookie daemon ready");
+    print_line("cookie daemon ready");
     // Phones with push notifications hear the daemon is up again.
     runtime.server.announce_started();
     // Sessions the last restart cut off are held (or resumed) now, not when
@@ -328,7 +337,7 @@ pub(super) async fn run_daemon(
             (0, catalog_ms, started.elapsed().as_millis(), listeners_ms)
         }
         DaemonExit::Restart => {
-            println!("cookie daemon restarting");
+            print_line("cookie daemon restarting");
             // Before anything stops: phones with push notifications hear it,
             // but the one whose page asked.
             let started = Instant::now();

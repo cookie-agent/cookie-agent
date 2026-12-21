@@ -14,7 +14,7 @@ cookie daemon
 
 Its first stdout line is the machine-readable ready frame; everything the
 daemon prints afterward is human logging. A supervisor writes the daemon's
-stdout to a pipe, reads exactly that one line, and ignores the rest:
+stdout to a pipe and can close the pipe after reading that one line:
 
 ```text
 daemon-ready {"url":"ws://127.0.0.1:7419/ws"}
