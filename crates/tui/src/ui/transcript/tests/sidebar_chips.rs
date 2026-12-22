@@ -101,6 +101,30 @@ fn chip(app: &App, root: SessionId, kind: SidebarChip) -> Option<ratatui::layout
 }
 
 #[tokio::test]
+async fn offscreen_roots_still_take_part_in_navigation_and_tree_reads() {
+    let busy = busy_root("busy");
+    let id = busy.session_id;
+    let (mut app, recorded) = chips_app(vec![leaf(busy.clone())]).await;
+    app.sessions.push(busy);
+    app.sessions.extend((0..50).map(|_| SessionMeta {
+        pinned: true,
+        ..session_meta(SessionId::new_v7())
+    }));
+
+    draw(&mut app);
+    assert_eq!(app.ux.sidebar_order.last(), Some(&id));
+    assert!(
+        !app.hit_map
+            .ux
+            .sidebar_rows
+            .iter()
+            .any(|(_, row)| *row == id)
+    );
+    next_update(&mut app).await;
+    assert_eq!(tree_reads(&recorded), [json!(id)]);
+}
+
+#[tokio::test]
 async fn only_roots_with_active_subagents_read_their_tree() {
     let busy = busy_root("busy");
     let asking = waiting(busy.session_id, "reviewer");

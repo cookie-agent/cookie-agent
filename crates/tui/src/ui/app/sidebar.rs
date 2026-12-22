@@ -8,11 +8,12 @@
 
 use std::collections::{HashMap, HashSet};
 
+use cookie_agent_client_state::rows::{SessionSortGroup, session_sort_key};
 use cookie_agent_client_state::subagents::{ActiveSubagents, active_subagents};
 use cookie_agent_protocol::{SessionOrigin, SessionTree, WaitingOn};
 
 use super::*;
-use crate::ui::pickers::{SessionSearchRow, group_heading, session_search_rows};
+use crate::ui::pickers::group_heading;
 
 /// The narrowest screen that shows the sidebar.
 pub(in crate::ui) const SIDEBAR_MIN_WIDTH: u16 = 140;
@@ -174,19 +175,17 @@ impl App {
         );
         let width = usize::from(inner.width);
         let now = jiff::Timestamp::now();
-        let time_zone = jiff::tz::TimeZone::system();
-        let roots = self.sessions.iter().filter(|session| {
-            matches!(session.origin, SessionOrigin::Root) && session.archived_at.is_none()
-        });
-        let rows = session_search_rows(
-            roots,
-            self.held_unread(),
-            "",
-            now,
-            &time_zone,
-            None,
-            &self.projects,
-        );
+        // The picker's order, without its day headings or detailed labels.
+        let held = self.held_unread();
+        let mut roots = self
+            .sessions
+            .iter()
+            .filter(|session| {
+                matches!(session.origin, SessionOrigin::Root) && session.archived_at.is_none()
+            })
+            .map(|session| (session_sort_key(session, held), session))
+            .collect::<Vec<_>>();
+        roots.sort_by_key(|(key, _)| *key);
         let viewed = self
             .selected
             .map(|session_id| self.permission_mode_root(session_id));
@@ -195,40 +194,41 @@ impl App {
             theme.heading().add_modifier(Modifier::BOLD),
         ))];
         let mut group = None;
-        let mut order = Vec::new();
-        for row in &rows {
-            match row {
-                SessionSearchRow::Header { group: next, .. } => {
-                    if group.replace(*next) != Some(*next) {
-                        lines.push(SidebarLine::Plain(Line::default()));
-                        let heading = match next {
-                            cookie_agent_client_state::rows::SessionSortGroup::History => "Recent",
-                            other => group_heading(*other),
-                        };
-                        lines.push(SidebarLine::Plain(Line::styled(heading, theme.muted())));
-                    }
-                }
-                SessionSearchRow::Session { session_id, .. } => {
-                    let Some(session) = self
-                        .sessions
-                        .iter()
-                        .find(|session| session.session_id == *session_id)
-                    else {
-                        continue;
-                    };
-                    order.push(*session_id);
-                    lines.push(SidebarLine::Session(
-                        *session_id,
-                        self.sidebar_row(session, Some(*session_id) == viewed, width, now),
-                    ));
-                    lines.extend(self.sidebar_subagent_lines(session, width));
-                }
+        // The last row keeps the key hint. Even roots below the fold take
+        // part in keyboard navigation and subagent tree refreshes.
+        let room = usize::from(inner.height.saturating_sub(1));
+        let mut order = Vec::with_capacity(roots.len());
+        let mut wanted = Vec::new();
+        for ((next, _), session) in roots {
+            let id = session.session_id;
+            order.push(id);
+            let hint = TreeHint::of(session);
+            if hint.active() || self.ux.sidebar_trees.expanded.contains(&id) {
+                wanted.push((id, hint));
+            }
+            if lines.len() >= room {
+                continue;
+            }
+            if group.replace(next) != Some(next) {
+                lines.push(SidebarLine::Plain(Line::default()));
+                let heading = match next {
+                    SessionSortGroup::History => "Recent",
+                    other => group_heading(other),
+                };
+                lines.push(SidebarLine::Plain(Line::styled(heading, theme.muted())));
+            }
+            if lines.len() < room {
+                lines.push(SidebarLine::Session(
+                    id,
+                    self.sidebar_row(session, Some(id) == viewed, width, now),
+                ));
+            }
+            if lines.len() < room {
+                lines.extend(self.sidebar_subagent_lines(session, width, room - lines.len()));
             }
         }
-        self.want_sidebar_trees(&order);
+        self.want_sidebar_trees(wanted);
         self.ux.sidebar_order = order;
-        // The last row keeps the key hint.
-        let room = usize::from(inner.height.saturating_sub(1));
         for (index, line) in lines.into_iter().take(room).enumerate() {
             let row = Rect::new(
                 inner.x,
@@ -279,7 +279,12 @@ impl App {
     /// The chips line under `root`'s row while its subagents are active,
     /// and, expanded, one line for each active subagent (waiting ones
     /// first).
-    fn sidebar_subagent_lines(&self, root: &SessionMeta, width: usize) -> Vec<SidebarLine> {
+    fn sidebar_subagent_lines(
+        &self,
+        root: &SessionMeta,
+        width: usize,
+        room: usize,
+    ) -> Vec<SidebarLine> {
         let Some(tree) = self
             .ux
             .sidebar_trees
@@ -303,6 +308,9 @@ impl App {
                 .map(|id| (*id, true))
                 .chain(counts.running.iter().map(|id| (*id, false)))
             {
+                if lines.len() >= room {
+                    break;
+                }
                 let Some(node) = super::sessions::find_node(tree, session_id) else {
                     continue;
                 };
@@ -439,19 +447,7 @@ impl App {
     /// Reads the trees of the listed roots whose metadata says subagents
     /// are active, or that are expanded, when the metadata changed since
     /// the last read; forgets the trees of the others.
-    fn want_sidebar_trees(&mut self, roots: &[SessionId]) {
-        let wanted = roots
-            .iter()
-            .filter_map(|root| {
-                let session = self
-                    .sessions
-                    .iter()
-                    .find(|session| session.session_id == *root)?;
-                let hint = TreeHint::of(session);
-                (hint.active() || self.ux.sidebar_trees.expanded.contains(root))
-                    .then_some((*root, hint))
-            })
-            .collect::<Vec<_>>();
+    fn want_sidebar_trees(&mut self, wanted: Vec<(SessionId, TreeHint)>) {
         let trees = &mut self.ux.sidebar_trees;
         trees
             .trees
