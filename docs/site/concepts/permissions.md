@@ -142,9 +142,9 @@ shown in the TUI's bottom bar and shared by every client:
 
 | Mode | An ask is |
 |---|---|
-| `auto-approve` (the default) | decided by the `approval` reviewer agent, which passes to you what it will not approve |
+| `auto-approve` | decided by the `approval` reviewer agent, which passes to you what it will not approve |
 | `auto-approve-n` | decided by the reviewer; what it would pass to you is rejected |
-| `auto-approve-y` | decided by the reviewer; what it would pass to you is approved once, unless its review failed |
+| `auto-approve-y` (the default) | decided by the reviewer; what it would pass to you is approved once, unless its review failed |
 | `ask` | always yours |
 | `yolo` | approved at once |
 

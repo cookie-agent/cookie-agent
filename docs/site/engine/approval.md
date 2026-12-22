@@ -2,12 +2,12 @@
 
 Set the permission mode new sessions start in, the expiry for pending user
 approvals, and how long the approval reviewer's conversation stays in its
-provider's prompt cache and how long it may grow. By default a new session starts in `auto_approve`
+provider's prompt cache and how long it may grow. By default a new session starts in `auto_approve_y`
 and a pending approval waits until you answer it. Complete `config.toml`:
 
 ```toml
 [approval]
-default_mode = "auto_approve"
+default_mode = "auto_approve_y"
 timeout_ms = 600000
 cache_ttl = "1h"
 max_context_tokens = 32000

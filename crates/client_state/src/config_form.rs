@@ -676,7 +676,7 @@ pub const SECTIONS: &[ConfigSection] = &[
                     "ask",
                     "yolo",
                 ]),
-                FieldDefault::Value("auto_approve"),
+                FieldDefault::Value("auto_approve_y"),
             ),
         ],
     },

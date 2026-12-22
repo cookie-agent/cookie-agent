@@ -218,6 +218,10 @@ media = {{ image = {{ mime_types = ["image/png"], max_bytes = 1048576, max_count
         let mut config =
             cookie_agent_config::load_from_user_root(Some(&project)).expect("configuration");
         config.runtime.session_title.generate_on_first_turn = false;
+        // The recordings were made in this mode: the reviewer's escalation
+        // reaches the client.
+        config.runtime.approval.default_mode =
+            cookie_agent_config::DefaultPermissionMode::AutoApprove;
         let provider_store = directory.path().join("provider-store");
         crate::tests::create_private_test_dir(&provider_store);
         let now = Timestamp::now();

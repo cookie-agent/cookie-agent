@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Changed: a new session tree starts in [`auto-approve-y`](concepts/permissions.md#modes-and-approvals) unless `[approval] default_mode` says otherwise; existing sessions keep their mode.
 - Changed: between runs, a session's permissions, tools, and `/compact` follow its [agent's](concepts/agents.md#context-an-agent-gets) current definition instead of the one its last run started with.
 - Fixed: scrolling further back through [long sessions](clients/tui.md) can keep reading one stretch of history at a time.
 - Fixed: scrolling up just after opening a [long session](clients/tui.md) can show older messages without first loading the whole log.

@@ -150,7 +150,8 @@ async fn invalid_initial_rules_fail_before_a_session_exists() {
         .engine
         .get_session_permissions(session.session_id)
         .expect("permissions");
-    assert_eq!(live.current_mode, Some(PermissionMode::AutoApprove));
+    let mode = fixture.engine.default_permission_mode();
+    assert_eq!(live.current_mode, Some(mode));
     assert_eq!(
         fixture
             .engine
@@ -161,8 +162,8 @@ async fn invalid_initial_rules_fail_before_a_session_exists() {
             .log
             .event_snapshot()
             .len(),
-        3,
-        "the creation event and the `global` and `local` attachments"
+        3 + usize::from(mode != PermissionMode::default()),
+        "the creation event, the `global` and `local` attachments, and the mode unless it is the unrecorded one"
     );
     fixture.engine.shutdown().await;
 }

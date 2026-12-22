@@ -1350,9 +1350,9 @@ impl ApprovalConfig {
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DefaultPermissionMode {
-    #[default]
     AutoApprove,
     AutoApproveN,
+    #[default]
     AutoApproveY,
     Ask,
     Yolo,
