@@ -43,7 +43,10 @@ const ownPath = (url) => {
 // used.
 async function precache() {
   const cache = await caches.open(CACHE);
-  const fetched = (url) => fetch(url, { cache: "reload" }).then((response) => (response.ok ? response : Promise.reject()));
+  // The first page already downloaded the immutable files. Let the HTTP
+  // cache supply them on install, but still refresh names that may change.
+  const fetched = (url) => fetch(url, { cache: hashed(new URL(url)) ? "default" : "reload" })
+    .then((response) => (response.ok ? response : Promise.reject()));
   await Promise.all([
     fetched(pageKey()).then((response) => cache.put(pageKey(), response)),
     ...PRECACHE.map((path) => {
