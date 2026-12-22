@@ -494,6 +494,43 @@ fn freeze_planned_policy(
 #[derive(Clone, Copy)]
 struct Delegated(bool);
 
+/// `agent` as the registry resolves it now, on the models `fallback_chain`,
+/// delegating within `depth_ceiling`.
+pub(crate) fn agent_snapshot(
+    agent: &ResolvedAgent,
+    registry: &AgentRegistry,
+    fallback_chain: Vec<protocol::PersistedModelBinding>,
+    depth_ceiling: Option<u32>,
+    delegated: bool,
+    memory: &MemoryVariables,
+) -> Result<protocol::AgentSnapshot, EngineError> {
+    let document = &agent.document;
+    let targets = delegation_targets(
+        &document.id,
+        &document.frontmatter.permissions,
+        registry.agents(),
+    );
+    let delegation = (!targets.is_empty()).then(|| protocol::FrozenDelegationPolicy {
+        targets,
+        effective_depth_ceiling: depth_ceiling.unwrap_or_default(),
+    });
+    Ok(protocol::AgentSnapshot {
+        agent: document.id.clone(),
+        mode: document.frontmatter.mode,
+        description: document.frontmatter.description.clone(),
+        document_source: document.source,
+        document_fingerprint: wire_digest(&document.document_fingerprint)?,
+        composed_prompt: document.body.clone(),
+        prompt_fingerprint: wire_digest(&document.prompt_fingerprint)?,
+        max_output_tokens: document.frontmatter.limits.max_output_tokens,
+        permissions: crate::permissions::agent_permission_rules(document, delegated, memory),
+        delegation,
+        fallback_chain,
+        selected_suffix_start: 0,
+        exposure: document.frontmatter.exposure.clone(),
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn freeze_with_bindings(
     agent: &ResolvedAgent,
@@ -510,33 +547,17 @@ fn freeze_with_bindings(
         return Err(EngineError::NoRunnableModel);
     }
     let document = &agent.document;
-    let targets = delegation_targets(
-        &document.id,
-        &document.frontmatter.permissions,
-        registry.agents(),
-    );
-    let delegation = (!targets.is_empty()).then(|| protocol::FrozenDelegationPolicy {
-        targets,
-        effective_depth_ceiling: inherited_depth_ceiling.unwrap_or_default(),
-    });
-    let snapshot = protocol::AgentSnapshot {
-        agent: document.id.clone(),
-        mode: document.frontmatter.mode,
-        description: document.frontmatter.description.clone(),
-        document_source: document.source,
-        document_fingerprint: wire_digest(&document.document_fingerprint)?,
-        composed_prompt: document.body.clone(),
-        prompt_fingerprint: wire_digest(&document.prompt_fingerprint)?,
-        max_output_tokens: document.frontmatter.limits.max_output_tokens,
-        permissions: crate::permissions::agent_permission_rules(document, delegated, memory),
-        delegation,
-        fallback_chain: bindings
+    let snapshot = agent_snapshot(
+        agent,
+        &registry,
+        bindings
             .iter()
             .map(persisted_binding)
             .collect::<Result<_, _>>()?,
-        selected_suffix_start: 0,
-        exposure: document.frontmatter.exposure.clone(),
-    };
+        inherited_depth_ceiling,
+        delegated,
+        memory,
+    )?;
     let run_selection = protocol::RunSelection {
         agent: document.id.clone(),
         model: selection.clone(),

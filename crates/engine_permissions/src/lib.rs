@@ -1650,15 +1650,16 @@ pub fn check_reviewer_rule_key(key: &PermissionRuleKey) -> Result<(), String> {
 }
 
 /// The agent snapshot of the latest visible run, else the session's creation
-/// agent: the engine's `governing_agent` lays the agent's current rules over
-/// it.
+/// agent, as a log of history format 8 and older froze them: the engine's
+/// `governing_agent` lays the agent's current rules over it. `None` when the
+/// log froze neither.
 pub fn governing_agent(
     session: &cookie_agent_engine_store::session::SessionProjection,
-) -> Arc<AgentSnapshot> {
+) -> Option<Arc<AgentSnapshot>> {
     // The log index names the latest visible run; the projection already
     // holds its snapshot unless the run started after this projection was
     // taken, in which case the log itself is read.
-    let latest_run = session.log.last_run_started().map(|(_, run, _)| {
+    let latest_run = session.log.last_run_started().and_then(|(_, run, _)| {
         session.runs.get(&run).map_or_else(
             || {
                 session
@@ -1671,22 +1672,18 @@ pub fn governing_agent(
                         }
                         _ => None,
                     })
-                    .unwrap_or_else(|| session.creation_agent.clone())
             },
-            // A run of history format 9 freezes no agent.
-            |projected| {
-                projected
-                    .agent
-                    .clone()
-                    .unwrap_or_else(|| session.creation_agent.clone())
-            },
+            |projected| projected.agent.clone(),
         )
     });
-    select_governing_agent(&session.creation_agent, latest_run.as_ref()).clone()
+    select_governing_agent(session.creation_agent.as_ref(), latest_run.as_ref()).cloned()
 }
 
-fn select_governing_agent<'a, A>(creation_agent: &'a A, latest_run_agent: Option<&'a A>) -> &'a A {
-    latest_run_agent.unwrap_or(creation_agent)
+fn select_governing_agent<'a, A>(
+    creation_agent: Option<&'a A>,
+    latest_run_agent: Option<&'a A>,
+) -> Option<&'a A> {
+    latest_run_agent.or(creation_agent)
 }
 
 fn effect_rank(effect: PermissionEffect) -> u8 {

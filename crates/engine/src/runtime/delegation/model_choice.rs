@@ -273,12 +273,8 @@ impl crate::runtime::Engine {
         } else {
             ("is queued to start", "starts")
         };
-        let first = child
-            .creation_agent
-            .selected_suffix()
-            .first()?
-            .selection
-            .clone();
+        // The model it was created on, which its frozen agent's first was.
+        let first = child.meta.creation_selection.model.clone();
         if first.model.provider_id().as_str() == cookie_agent_protocol::ACP_MODEL_PROVIDER {
             // An ACP agent's session answers for itself once it started.
             let outcome = self

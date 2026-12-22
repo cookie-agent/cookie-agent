@@ -221,6 +221,21 @@ pub(crate) fn run_prompt(
     (prompt.to_owned(), fingerprint.clone())
 }
 
+/// The agent a session's creation selection freezes to now: what a log of
+/// history format 8 froze in `session_created`, for tests that write such
+/// records themselves. A session of format 9 records none (setup spec, 5.3).
+pub(crate) fn creation_snapshot(
+    engine: &Engine,
+    session: SessionId,
+) -> cookie_agent_protocol::AgentSnapshot {
+    let projection = engine.inner.store.get(session).expect("session projection");
+    engine
+        .freeze_selection_policy(&projection.meta.creation_selection)
+        .expect("the creation selection freezes")
+        .1
+        .agent
+}
+
 pub(crate) fn private_tempdir() -> PanicResistantTempDir {
     let directory = TempDir::new().expect("temp directory");
     #[cfg(unix)]

@@ -82,14 +82,18 @@ fn available_models_synthesize_default_agent_and_admit_sessions() {
         .engine
         .create_session(selection)
         .expect("synthetic-agent session");
+    // A session of history format 9 froze no agent: its agent resolves now.
     let frozen = fixture
         .engine
-        .inner
-        .store
-        .get(session.session_id)
-        .expect("stored session")
-        .creation_agent
-        .clone();
+        .governing_agent(
+            &fixture
+                .engine
+                .inner
+                .store
+                .get(session.session_id)
+                .expect("stored session"),
+        )
+        .expect("the session's agent");
     assert_eq!(
         frozen.document_source,
         cookie_agent_protocol::AgentDocumentSource::BuiltIn
@@ -644,11 +648,15 @@ async fn agent_presets_materialize_effective_registries_and_persist_selection() 
     assert_eq!(
         fixture
             .engine
-            .inner
-            .store
-            .get(created.session_id)
-            .expect("preset projection")
-            .creation_agent
+            .governing_agent(
+                &fixture
+                    .engine
+                    .inner
+                    .store
+                    .get(created.session_id)
+                    .expect("preset projection")
+            )
+            .expect("the session's agent")
             .description,
         "Python-only reviewer"
     );
@@ -825,7 +833,11 @@ async fn root_run_preset_switch_freezes_replay_and_delegation_inheritance() {
         Some("python")
     );
     assert_eq!(
-        child_projection.creation_agent.description,
+        fixture
+            .engine
+            .governing_agent(&child_projection)
+            .expect("the child's agent")
+            .description,
         "Python preset worker"
     );
     // A later run of the delegated child stays on its creation preset, whatever
@@ -835,8 +847,7 @@ async fn root_run_preset_switch_freezes_replay_and_delegation_inheritance() {
     let (child_policy, child_selection) = fixture
         .engine
         .freeze_delegated_selection(
-            &child_projection.creation_agent,
-            child_projection.meta.creation_selection.preset.as_deref(),
+            &child_projection,
             &switched_child,
             None,
             crate::policy::ResultLimits {

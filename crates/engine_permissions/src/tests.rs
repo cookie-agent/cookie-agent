@@ -243,13 +243,14 @@ fn later_run_agent_governs_permission_mutation_classification() {
     )]);
 
     assert_eq!(
-        select_governing_agent(&creation, Some(&later)).permissions,
-        later.permissions
+        select_governing_agent(Some(&creation), Some(&later)).map(|agent| &agent.permissions),
+        Some(&later.permissions)
     );
     assert_eq!(
-        select_governing_agent(&creation, None).permissions,
-        creation.permissions
+        select_governing_agent(Some(&creation), None).map(|agent| &agent.permissions),
+        Some(&creation.permissions)
     );
+    assert!(select_governing_agent::<()>(None, None).is_none());
 }
 
 #[test]

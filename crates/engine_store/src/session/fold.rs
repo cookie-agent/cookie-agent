@@ -182,7 +182,7 @@ fn projection_fold_with(
     }
     let mut folds = ProjectionFolds::of_creation(
         &creation,
-        previous.map(|previous| previous.creation_agent.clone()),
+        previous.and_then(|previous| previous.creation_agent.clone()),
     )
     .expect("creation checked by EventLog");
     folds.meta.last_activity = last_activity;
@@ -376,10 +376,8 @@ impl ProjectionFolds {
                 pinned: false,
             },
             // History format 8 and older records the creation agent.
-            creation_agent: match creation_agent {
-                Some(creation_agent) => creation_agent,
-                None => Arc::new(created_with.as_deref()?.clone()),
-            },
+            creation_agent: creation_agent
+                .or_else(|| created_with.as_deref().cloned().map(Arc::new)),
             status: SessionStatus::Idle,
             usage: None,
             usage_rollup: UsageRollup::default(),

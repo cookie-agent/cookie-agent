@@ -17,11 +17,11 @@ impl Engine {
     pub(crate) fn governing_agent(
         &self,
         session: &crate::session::SessionProjection,
-    ) -> std::sync::Arc<AgentSnapshot> {
+    ) -> Result<std::sync::Arc<AgentSnapshot>, EngineError> {
         if let Some((_, run, _)) = session.log.last_run_started()
             && let Some(policy) = self.active_run_policy(run)
         {
-            return std::sync::Arc::new(policy.agent.clone());
+            return Ok(std::sync::Arc::new(policy.agent.clone()));
         }
         let selection = session
             .log
@@ -34,14 +34,43 @@ impl Engine {
         let agents = runtime
             .agents_for_preset(selection.preset.as_deref())
             .or_else(|_| runtime.agents_for_preset(None));
-        let mut agent = (*governing_agent(session)).clone();
+        let delegated = matches!(session.meta.origin, SessionOrigin::Delegated { .. });
+        let memory = self.memory_variables(session.meta.session_id);
+        let mut agent = match governing_agent(session) {
+            Some(stored) => (*stored).clone(),
+            // A log of history format 9 froze no agent: the base is the
+            // session's agent as the registry resolves it now, or, for one
+            // that is gone, the default agent admission would repair it to,
+            // whose rules are then dropped.
+            None => {
+                let agents = agents
+                    .as_deref()
+                    .map_err(|_| EngineError::NoRunnableModel)?;
+                let resolved = agents
+                    .get(&selection.agent)
+                    .or_else(|| crate::policy::default_root_agent(agents))
+                    .ok_or(EngineError::NoRunnableModel)?;
+                crate::policy::agent_snapshot(
+                    resolved,
+                    agents,
+                    Vec::new(),
+                    Some(
+                        session
+                            .delegation_ceiling()
+                            .unwrap_or(self.inner.config.load().runtime.delegation.max_depth),
+                    ),
+                    delegated,
+                    &memory,
+                )?
+            }
+        };
         agent.agent = selection.agent;
-        std::sync::Arc::new(with_current_rules(
+        Ok(std::sync::Arc::new(with_current_rules(
             agent,
             agents.as_deref().ok(),
-            matches!(session.meta.origin, SessionOrigin::Delegated { .. }),
-            &self.memory_variables(session.meta.session_id),
-        ))
+            delegated,
+            &memory,
+        )))
     }
 
     /// The memory rule variables of a session created with the default
@@ -93,7 +122,7 @@ impl Engine {
         session_id: SessionId,
     ) -> Result<SessionPermissionGetResult, EngineError> {
         let session = self.inner.store.get(session_id)?;
-        let policy = self.governing_agent(&session);
+        let policy = self.governing_agent(&session)?;
         let declared = self.declared_permission_actions(session_id)?;
         let delegated = matches!(session.meta.origin, SessionOrigin::Delegated { .. });
         Ok(SessionPermissionGetResult {
@@ -192,7 +221,7 @@ impl Engine {
                 return Ok(());
             }
             validate_overlay(&overlay)?;
-            let policy = engine.governing_agent(&session);
+            let policy = engine.governing_agent(&session)?;
             let scopes = engine.overlay_effect_scopes(&session, key.runtime.as_ref());
             let effects = |overlay| {
                 rule_effects(
@@ -273,7 +302,7 @@ impl Engine {
                     key.action
                 )));
             }
-            let policy = self.governing_agent(&session);
+            let policy = self.governing_agent(&session)?;
             let scopes = self.overlay_effect_scopes(&session, key.runtime.as_ref());
             if scopes
                 .iter()

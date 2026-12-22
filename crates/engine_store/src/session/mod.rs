@@ -295,7 +295,11 @@ pub struct RunProjection {
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct ProjectionFolds {
     pub meta: SessionMeta,
-    pub creation_agent: Arc<AgentSnapshot>,
+    /// The agent `session_created` froze, written by history format 8 and
+    /// older; a session of format 9 resolves its agent from its selection
+    /// (`docs/site/specs/session-setup.md` section 5.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub creation_agent: Option<Arc<AgentSnapshot>>,
     pub status: SessionStatus,
     pub usage: Option<Usage>,
     #[serde(with = "fold::rollup_whole")]
@@ -396,6 +400,58 @@ impl SessionProjection {
     #[must_use]
     pub fn metadata(&self) -> SessionMeta {
         self.meta.clone()
+    }
+
+    /// The depth ceiling a delegated session was created under: its
+    /// `session_created.delegation_ceiling`, or in a log of format 8 and
+    /// older its creation agent's. `None` for a root, and for a child whose
+    /// agent delegates to none.
+    #[must_use]
+    pub fn delegation_ceiling(&self) -> Option<u32> {
+        match self
+            .log
+            .creation()
+            .as_deref()
+            .map(|creation| &creation.payload)
+        {
+            Some(EventPayload::SessionCreated {
+                creation_agent: Some(agent),
+                ..
+            }) => agent
+                .delegation
+                .as_ref()
+                .map(|delegation| delegation.effective_depth_ceiling),
+            Some(EventPayload::SessionCreated {
+                delegation_ceiling, ..
+            }) => *delegation_ceiling,
+            _ => None,
+        }
+    }
+
+    /// The parent's models a delegated session inherited at its creation, in
+    /// order: its `session_created.inherited_models`, or in a log of format 8
+    /// and older its creation agent's models.
+    #[must_use]
+    pub fn inherited_models(&self) -> Vec<cookie_agent_protocol::ModelSelection> {
+        match self
+            .log
+            .creation()
+            .as_deref()
+            .map(|creation| &creation.payload)
+        {
+            Some(EventPayload::SessionCreated {
+                creation_agent: Some(agent),
+                ..
+            }) => agent
+                .fallback_chain
+                .iter()
+                .map(|binding| binding.selection.clone())
+                .collect(),
+            Some(EventPayload::SessionCreated {
+                inherited_models, ..
+            }) => inherited_models.clone(),
+            _ => Vec::new(),
+        }
     }
 
     /// The session's settings.

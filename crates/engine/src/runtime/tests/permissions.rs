@@ -222,8 +222,11 @@ async fn session_permission_overlay_is_durable_and_evaluated_after_restart() {
         Sha256Digest::of_bytes(b"context"),
     )
     .expect("prepared operation");
+    let agent = reopened
+        .governing_agent(&projection)
+        .expect("the session's agent");
     let decision = crate::permissions::PermissionPipeline::default().decide_operation_with_overlay(
-        &projection.creation_agent,
+        &agent,
         Some(&projection.permission_overlay),
         &operation,
         &[Some("git status".into())],
@@ -501,7 +504,10 @@ async fn child_log_tree_grants_arrive_with_the_lazy_tree_load() {
                 EventPayload::RunStarted {
                     client_run_id: ClientRunId::new("grant-setup-run").expect("client run ID"),
                     selection: selection.clone(),
-                    agent: Some(Box::new(projection.creation_agent.as_ref().clone())),
+                    agent: Some(Box::new(super::support::creation_snapshot(
+                        engine,
+                        projection.meta.session_id,
+                    ))),
                     revisions: Some(cookie_agent_protocol::RuntimeRevisions {
                         runtime_revision: projection.meta.runtime_revision.clone(),
                         catalog_revision: projection.meta.catalog_revision.clone(),

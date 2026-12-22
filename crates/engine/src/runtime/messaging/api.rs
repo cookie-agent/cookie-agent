@@ -299,7 +299,7 @@ impl Engine {
         session: SessionId,
     ) -> Result<bool, EngineError> {
         let projection = self.messaging_projection(session)?;
-        let agent = self.governing_agent(&projection);
+        let agent = self.governing_agent(&projection)?;
         let visible = crate::permissions::PermissionPipeline::tool_visible_with_overlay(
             &agent,
             Some(&projection.permission_overlay),

@@ -399,7 +399,7 @@ impl Engine {
             short_id,
             cwd_identity: cwd_identity.clone(),
             creation_selection: selection.clone(),
-            creation_agent: Some(Box::new(policy.agent.clone())),
+            creation_agent: None,
             revisions: crate::policy::runtime_revisions(
                 &runtime,
                 runtime.current_manifest.revision.clone(),

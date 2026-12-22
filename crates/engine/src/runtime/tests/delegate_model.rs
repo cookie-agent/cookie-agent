@@ -319,8 +319,7 @@ async fn delegate(
         let choice = crate::runtime::model_loop::session_choice(&projection, &requested);
         let (later, _) = engine
             .freeze_delegated_selection(
-                &projection.creation_agent,
-                projection.meta.creation_selection.preset.as_deref(),
+                &projection,
                 &requested,
                 choice.as_ref(),
                 crate::policy::ResultLimits::from_config(&engine.inner.config.load().runtime),
@@ -346,11 +345,31 @@ async fn delegate(
     (chain, read_back, listing)
 }
 
+/// The chain admission resolves now for a session's creation selection and
+/// model choice: what its first run started on, as a log of history format 9
+/// records no chain (setup spec, 5.3).
 pub(super) fn frozen_chain(fixture: &Fixture, child: SessionId) -> Vec<String> {
-    let projection = fixture.engine.inner.store.get(child).expect("child");
-    projection
-        .creation_agent
-        .selected_suffix()
+    let engine = &fixture.engine;
+    let projection = engine.inner.store.get(child).expect("child");
+    let creation = &projection.meta.creation_selection;
+    let choice = crate::runtime::model_loop::session_choice(&projection, creation);
+    let memory = engine.memory_variables(child);
+    let (policy, _) = match &projection.meta.origin {
+        cookie_agent_protocol::SessionOrigin::Root => {
+            engine.freeze_root_selection(creation, false, choice.as_ref(), &memory)
+        }
+        cookie_agent_protocol::SessionOrigin::Delegated { .. } => engine
+            .freeze_delegated_selection(
+                &projection,
+                creation,
+                choice.as_ref(),
+                crate::policy::ResultLimits::from_config(&engine.inner.config.load().runtime),
+                &memory,
+            ),
+    }
+    .expect("the creation's policy");
+    policy
+        .selected_suffix
         .iter()
         .map(|binding| match &binding.selection.variant {
             Some(variant) => format!("{}@{variant}", binding.selection.model),

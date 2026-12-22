@@ -641,7 +641,7 @@ impl Engine {
         if projection.log.state().latest_run_started().is_none() {
             return Ok(None);
         }
-        let agent = (*self.governing_agent(&projection)).clone();
+        let agent = (*self.governing_agent(&projection)?).clone();
         let access = memory_access(
             self.memory_reachable(session),
             &agent,

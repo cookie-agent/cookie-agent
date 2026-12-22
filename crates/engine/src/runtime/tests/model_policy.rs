@@ -546,6 +546,156 @@ async fn model_less_delegated_child_first_request_inherits_parent_cache_strategy
     fixture.engine.shutdown().await;
 }
 
+/// A delegated child records the depth ceiling it was created under and the
+/// models it inherited, not a frozen agent, and keeps both after its parent's
+/// agent and the configured depth change (`docs/site/specs/session-setup.md`
+/// sections 5.3 and 13.5).
+#[tokio::test]
+async fn a_delegated_child_keeps_its_ceiling_and_inherited_models_after_its_parent_is_edited() {
+    let primary = "---\ndescription: Owner\nmode: primary\nenabled: true\nmodels: [{ model: \"custom.test/group/model\", variant: base }]\npermissions:\n  subagent:\n    worker: allow\n    \"*\": deny\n---\nOwner prompt.\n";
+    let worker = "---\ndescription: Inheriting worker\nmode: subagent\nenabled: true\nmodels: []\npermissions:\n  subagent:\n    worker: allow\n---\nWorker prompt.\n";
+    let (endpoint, captured) = scripted_delegation_server().await;
+    let (fixture, selection) =
+        custom_fixture_with_endpoint_primary_internal_concurrency_context_and_adaptor(
+            &endpoint,
+            primary,
+            None,
+            None,
+            false,
+            None,
+            None,
+            4_096,
+            Some(worker),
+            "openai-chat",
+        );
+    fixture.engine.register_tool_provider(
+        crate::ToolLayer::Base,
+        Arc::new(TestDelegateProvider {
+            engine: fixture.engine.clone(),
+        }),
+    );
+    let parent = fixture.engine.create_session(selection.clone()).unwrap();
+    let inherited = vec![selection.model.clone()];
+    fixture
+        .engine
+        .start_run(
+            RunStartParams {
+                reset_fallback: false,
+                session: parent.session_id,
+                client_run_id: cookie_agent_protocol::ClientRunId::new("lean-child").unwrap(),
+                selection,
+                content: "delegate this task".into(),
+            },
+            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
+        )
+        .await
+        .unwrap();
+    await_projection(
+        &fixture.engine,
+        parent.session_id,
+        "delegation completion",
+        |projection| projection.status == SessionStatus::Completed,
+    )
+    .await;
+    with_watchdog("captured fixture completion", captured)
+        .await
+        .unwrap();
+    let child = fixture
+        .engine
+        .children(parent.session_id)
+        .expect("children")[0]
+        .session_id;
+    let projection = fixture.engine.inner.store.get(child).unwrap();
+    let Some(EventPayload::SessionCreated {
+        creation_agent,
+        delegation_ceiling,
+        inherited_models,
+        ..
+    }) = projection
+        .log
+        .creation()
+        .map(|creation| creation.payload.clone())
+    else {
+        panic!("a creation");
+    };
+    assert!(creation_agent.is_none());
+    assert_eq!(delegation_ceiling, Some(1));
+    assert_eq!(inherited_models, inherited);
+    let reservations = fixture
+        .engine
+        .inner
+        .store
+        .get(parent.session_id)
+        .unwrap()
+        .log
+        .events()
+        .into_iter()
+        .filter_map(|event| match &event.payload {
+            EventPayload::DelegationReserved {
+                child_agent,
+                selection,
+                inherited_models,
+                revisions,
+                cache_strategies,
+                ..
+            } => Some((
+                child_agent.is_none() && revisions.is_none(),
+                selection
+                    .as_ref()
+                    .map(|selection| selection.agent.to_string()),
+                inherited_models.clone(),
+                cache_strategies.len(),
+            )),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        reservations,
+        [(true, Some("worker".to_owned()), inherited.clone(), 1)]
+    );
+
+    // The parent's agent moves to another model, and the configured depth
+    // rises.
+    let project = fixture._directory.path().join(".cookie-agent");
+    write_private_test_file(
+        &project.join("agents/primary.md"),
+        primary.replace("group/model\", variant: base", "group/fallback\""),
+    );
+    let config = std::fs::read_to_string(project.join("config.toml")).unwrap();
+    write_private_test_file(
+        &project.join("config.toml"),
+        config.replace("max_depth = 1", "max_depth = 3"),
+    );
+    fixture.engine.reload_configuration().await.unwrap();
+    let (policy, _) = fixture
+        .engine
+        .freeze_delegated_selection(
+            &projection,
+            &projection.meta.creation_selection,
+            None,
+            crate::policy::ResultLimits::from_config(&fixture.engine.inner.config.load().runtime),
+            &crate::permissions::MemoryVariables::default(),
+        )
+        .expect("the child's next run");
+    assert_eq!(
+        policy
+            .selected_suffix
+            .iter()
+            .map(|binding| binding.selection.clone())
+            .collect::<Vec<_>>(),
+        inherited
+    );
+    assert_eq!(
+        policy
+            .agent
+            .delegation
+            .as_ref()
+            .map(|delegation| delegation.effective_depth_ceiling),
+        Some(1)
+    );
+    fixture.engine.shutdown().await;
+}
+
 #[test]
 fn authored_cache_strategy_for_unsupported_family_fails_policy_freeze() {
     let primary = "---\ndescription: Cached owner\nmode: primary\nenabled: true\nmodels:\n  - model: custom.test/group/model\n    variant: base\n    cache:\n      openai:\n        mode: explicit\n        ttl: 30m\npermissions: {}\n---\nStable owner prompt.\n";

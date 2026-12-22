@@ -64,7 +64,10 @@ async fn adopting_a_session_reconciles_its_dead_run_before_resume() {
             EventPayload::RunStarted {
                 client_run_id: ClientRunId::new("dead-owner-run").expect("client run ID"),
                 selection,
-                agent: Some(Box::new(projection.creation_agent.as_ref().clone())),
+                agent: Some(Box::new(super::support::creation_snapshot(
+                    &fixture.engine,
+                    projection.meta.session_id,
+                ))),
                 revisions: Some(cookie_agent_protocol::RuntimeRevisions {
                     runtime_revision: projection.meta.runtime_revision.clone(),
                     catalog_revision: projection.meta.catalog_revision.clone(),
@@ -278,17 +281,14 @@ async fn delegation_reservation_reopens_from_parent_events_and_trusts_its_finger
         .store
         .get(session.session_id)
         .expect("parent projection");
-    let agent = parent.creation_agent.as_ref().clone();
-    let runtime = fixture.engine.current_runtime();
-    let revisions = cookie_agent_protocol::RuntimeRevisions {
-        runtime_revision: runtime.revisions.runtime_revision.clone(),
-        catalog_revision: runtime.revisions.catalog_revision.clone(),
-        provider_state_revision: runtime.revisions.provider_state_revision.clone(),
-        model_revision: runtime.revisions.model_revision.clone(),
-        agent_revision: runtime.revisions.agent_revision.clone(),
-        recipe_registry_revision: runtime.revisions.recipe_registry_revision.clone(),
-        manifest_revision: crate::test_support::manifest_of(&agent.fallback_chain[0]),
-    };
+    let agent = super::support::creation_snapshot(&fixture.engine, parent.meta.session_id);
+    // The child inherits the parent's models (setup spec, 5.3).
+    let inherited = crate::policy::decode_bindings(&agent.fallback_chain).expect("bindings");
+    let inherited_models = inherited
+        .iter()
+        .map(|binding| binding.selection.clone())
+        .collect::<Vec<_>>();
+    let child_selection = parent.meta.creation_selection.clone();
     let request = cookie_agent_protocol::DelegateRequestPayload {
         description: "Scripted delegation".into(),
         prompt: "scripted delegated task".into(),
@@ -313,7 +313,8 @@ async fn delegation_reservation_reopens_from_parent_events_and_trusts_its_finger
         agent.fallback_chain.len()
     ];
     let fingerprint = crate::delegation_events::delegation_request_fingerprint(
-        &agent,
+        &child_selection,
+        &inherited_models,
         &cache_strategies,
         &request,
     )
@@ -328,9 +329,8 @@ async fn delegation_reservation_reopens_from_parent_events_and_trusts_its_finger
             session.session_id,
             run.run_id,
             ToolCallId::new_v7(),
-            agent.clone(),
-            revisions.clone(),
-            crate::policy::decode_bindings(&agent.fallback_chain).expect("bindings"),
+            child_selection.clone(),
+            &inherited,
             cache_strategies.clone(),
             fingerprint.clone(),
             request,
@@ -375,25 +375,24 @@ async fn delegation_reservation_reopens_from_parent_events_and_trusts_its_finger
             .cache_strategies,
         cache_strategies
     );
-    // The reservation was frozen against the session's own revisions, so it
-    // recorded none and reads them from the log.
+    // A reservation of history format 9 records the child's selection and
+    // inherited models, not its frozen agent or revisions.
     assert!(
         fs::read_to_string(&event_path)
             .expect("parent events")
             .lines()
             .map(|line| serde_json::from_str::<serde_json::Value>(line).expect("event JSON"))
             .any(|value| value["payload"]["type"] == "delegation_reserved"
-                && value["payload"].get("revisions").is_none())
+                && value["payload"].get("revisions").is_none()
+                && value["payload"].get("child_agent").is_none())
     );
-    assert_eq!(
-        reopened
-            .inner
-            .delegation_events
-            .get(invocation_id)
-            .expect("reopened reservation")
-            .revisions,
-        revisions
-    );
+    let reopened_entry = reopened
+        .inner
+        .delegation_events
+        .get(invocation_id)
+        .expect("reopened reservation");
+    assert_eq!(reopened_entry.selection, Some(child_selection));
+    assert_eq!(reopened_entry.inherited_models, inherited_models);
     reopened.shutdown().await;
 
     // The stored request fingerprint is trusted, never computed again: a
@@ -460,17 +459,14 @@ async fn corrupt_delegation_event_is_skipped_without_blocking_other_recovery() {
         .store
         .get(session.session_id)
         .expect("parent projection");
-    let agent = parent.creation_agent.as_ref().clone();
-    let runtime = fixture.engine.current_runtime();
-    let revisions = cookie_agent_protocol::RuntimeRevisions {
-        runtime_revision: runtime.revisions.runtime_revision.clone(),
-        catalog_revision: runtime.revisions.catalog_revision.clone(),
-        provider_state_revision: runtime.revisions.provider_state_revision.clone(),
-        model_revision: runtime.revisions.model_revision.clone(),
-        agent_revision: runtime.revisions.agent_revision.clone(),
-        recipe_registry_revision: runtime.revisions.recipe_registry_revision.clone(),
-        manifest_revision: crate::test_support::manifest_of(&agent.fallback_chain[0]),
-    };
+    let agent = super::support::creation_snapshot(&fixture.engine, parent.meta.session_id);
+    // The child inherits the parent's models (setup spec, 5.3).
+    let inherited = crate::policy::decode_bindings(&agent.fallback_chain).expect("bindings");
+    let inherited_models = inherited
+        .iter()
+        .map(|binding| binding.selection.clone())
+        .collect::<Vec<_>>();
+    let child_selection = parent.meta.creation_selection.clone();
     let first_id = InvocationId::new_v7();
     let second_id = InvocationId::new_v7();
     let intact_id = InvocationId::new_v7();
@@ -493,7 +489,8 @@ async fn corrupt_delegation_event_is_skipped_without_blocking_other_recovery() {
         };
         let cache_strategies = vec![None; agent.fallback_chain.len()];
         let fingerprint = crate::delegation_events::delegation_request_fingerprint(
-            &agent,
+            &child_selection,
+            &inherited_models,
             &cache_strategies,
             &request,
         )
@@ -507,9 +504,8 @@ async fn corrupt_delegation_event_is_skipped_without_blocking_other_recovery() {
                 session.session_id,
                 run.run_id,
                 ToolCallId::new_v7(),
-                agent.clone(),
-                revisions.clone(),
-                crate::policy::decode_bindings(&agent.fallback_chain).expect("bindings"),
+                child_selection.clone(),
+                &inherited,
                 cache_strategies,
                 fingerprint,
                 request,
@@ -678,17 +674,14 @@ async fn a_delegation_whose_records_do_not_verify_is_unrecoverable_alone() {
         .store
         .get(session.session_id)
         .expect("parent projection");
-    let agent = parent.creation_agent.as_ref().clone();
-    let runtime = fixture.engine.current_runtime();
-    let revisions = cookie_agent_protocol::RuntimeRevisions {
-        runtime_revision: runtime.revisions.runtime_revision.clone(),
-        catalog_revision: runtime.revisions.catalog_revision.clone(),
-        provider_state_revision: runtime.revisions.provider_state_revision.clone(),
-        model_revision: runtime.revisions.model_revision.clone(),
-        agent_revision: runtime.revisions.agent_revision.clone(),
-        recipe_registry_revision: runtime.revisions.recipe_registry_revision.clone(),
-        manifest_revision: crate::test_support::manifest_of(&agent.fallback_chain[0]),
-    };
+    let agent = super::support::creation_snapshot(&fixture.engine, parent.meta.session_id);
+    // The child inherits the parent's models (setup spec, 5.3).
+    let inherited = crate::policy::decode_bindings(&agent.fallback_chain).expect("bindings");
+    let inherited_models = inherited
+        .iter()
+        .map(|binding| binding.selection.clone())
+        .collect::<Vec<_>>();
+    let child_selection = parent.meta.creation_selection.clone();
     let broken_id = InvocationId::new_v7();
     let intact_id = InvocationId::new_v7();
     for (invocation_id, description) in [(broken_id, "broken"), (intact_id, "intact")] {
@@ -706,7 +699,8 @@ async fn a_delegation_whose_records_do_not_verify_is_unrecoverable_alone() {
         };
         let cache_strategies = vec![None; agent.fallback_chain.len()];
         let fingerprint = crate::delegation_events::delegation_request_fingerprint(
-            &agent,
+            &child_selection,
+            &inherited_models,
             &cache_strategies,
             &request,
         )
@@ -720,9 +714,8 @@ async fn a_delegation_whose_records_do_not_verify_is_unrecoverable_alone() {
                 session.session_id,
                 run.run_id,
                 ToolCallId::new_v7(),
-                agent.clone(),
-                revisions.clone(),
-                crate::policy::decode_bindings(&agent.fallback_chain).expect("bindings"),
+                child_selection.clone(),
+                &inherited,
                 cache_strategies,
                 fingerprint,
                 request,
@@ -936,7 +929,7 @@ async fn an_unreadable_frozen_binding_fails_only_what_runs_it_again() {
         .get(session.session_id)
         .expect("created projection");
     // A binding written by a build whose frozen shape this one cannot read.
-    let mut agent = projection.creation_agent.as_ref().clone();
+    let mut agent = super::support::creation_snapshot(&fixture.engine, projection.meta.session_id);
     agent.fallback_chain[0].frozen = serde_json::json!({"descriptor": "from a newer build"});
     let run_id = cookie_agent_protocol::RunId::new_v7();
     fixture

@@ -169,7 +169,10 @@ fn crash_mid_run(engine: &Engine, session: SessionId, selection: &RunSelection, 
         EventPayload::RunStarted {
             client_run_id: ClientRunId::new(format!("cut-off-{run}")).unwrap(),
             selection: selection.clone(),
-            agent: Some(Box::new(projection.creation_agent.as_ref().clone())),
+            agent: Some(Box::new(super::support::creation_snapshot(
+                engine,
+                projection.meta.session_id,
+            ))),
             revisions: None,
             internal_agents: crate::test_support::internal_agent_definitions(),
             input_through_seq: 1,
@@ -1176,7 +1179,10 @@ async fn adopting_a_session_ends_a_summary_its_run_outlived() {
         EventPayload::RunStarted {
             client_run_id: ClientRunId::new("outlived").unwrap(),
             selection: selection.clone(),
-            agent: Some(Box::new(projection.creation_agent.as_ref().clone())),
+            agent: Some(Box::new(super::support::creation_snapshot(
+                &fixture.engine,
+                projection.meta.session_id,
+            ))),
             revisions: None,
             internal_agents: crate::test_support::internal_agent_definitions(),
             input_through_seq: 1,

@@ -158,8 +158,7 @@ impl Engine {
             }
             cookie_agent_protocol::SessionOrigin::Delegated { .. } => {
                 let (_, frozen) = self.freeze_delegated_selection(
-                    &projection.creation_agent,
-                    projection.meta.creation_selection.preset.as_deref(),
+                    &projection,
                     &selection,
                     kept.as_ref(),
                     crate::policy::ResultLimits::from_config(&self.inner.config.load().runtime),

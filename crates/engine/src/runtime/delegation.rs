@@ -529,7 +529,7 @@ impl Engine {
                 == invocation.parent_session_id
                 && existing.reservation.parent_run_id == invocation.parent_run_id
                 && existing.reservation.parent_tool_call_id == invocation.parent_tool_call_id
-                && existing.child_agent.agent == invocation.agent
+                && existing.agent == invocation.agent
                 && existing.request.description == invocation.description
                 && existing.request.prompt == invocation.prompt
                 && existing.request.resume_session_id == resume_session_id
@@ -839,14 +839,6 @@ impl Engine {
             model: invocation.model.clone(),
             effort: invocation.effort,
         };
-        let cache_strategies = policy::wire_cache_strategies(&child_policy.cache_strategies)?;
-        let fingerprint = delegation_events::delegation_request_fingerprint(
-            &child_policy.agent,
-            &cache_strategies,
-            &request,
-        )
-        .ok_or(EngineError::RuntimeCompileFailed)?;
-
         let root_session_id = match parent.meta.origin {
             SessionOrigin::Delegated {
                 root_session_id, ..
@@ -921,8 +913,6 @@ impl Engine {
                 invocation.parent_tool_call_id,
                 &invocation.agent,
                 child_policy,
-                cache_strategies,
-                fingerprint,
                 request,
                 Some((invocation_id, generation)),
                 delegated_attachments,

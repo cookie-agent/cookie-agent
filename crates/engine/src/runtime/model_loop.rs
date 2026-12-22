@@ -181,19 +181,24 @@ impl Engine {
     /// the provider store first.
     pub(super) fn freeze_delegated_selection(
         &self,
-        creation_agent: &cookie_agent_protocol::AgentSnapshot,
-        creation_preset: Option<&str>,
+        session: &crate::session::SessionProjection,
         requested: &cookie_agent_protocol::RunSelection,
         choice: Option<&cookie_agent_protocol::JobModel>,
         result_limits: policy::ResultLimits,
         memory: &crate::permissions::MemoryVariables,
     ) -> Result<(FrozenRunPolicy, cookie_agent_protocol::RunSelection), EngineError> {
+        let creation = &session.meta.creation_selection;
+        let creation_preset = creation.preset.as_deref();
+        // The ceiling it was created under, else the configured one.
+        let ceiling = session
+            .delegation_ceiling()
+            .unwrap_or(self.inner.config.load().runtime.delegation.max_depth);
         let runtime = self.current_runtime();
         let agents = runtime
             .agents_for_preset(creation_preset)
             .or_else(|_| runtime.agents_for_preset(None))?;
         let agent = agents
-            .get(&creation_agent.agent)
+            .get(&creation.agent)
             .filter(|agent| {
                 agent.document.frontmatter.enabled
                     && agent.document.frontmatter.mode != cookie_agent_config::AgentMode::Internal
@@ -201,10 +206,6 @@ impl Engine {
             .or_else(|| policy::default_root_agent(&agents))
             .ok_or(EngineError::NoRunnableModel)?;
         if agent.acp.is_some() {
-            let ceiling = creation_agent.delegation.as_ref().map_or(
-                self.inner.config.load().runtime.delegation.max_depth,
-                |delegation| delegation.effective_depth_ceiling,
-            );
             return policy::freeze_acp_agent_policy(
                 agent,
                 Arc::clone(&agents),
@@ -216,10 +217,10 @@ impl Engine {
                 memory,
             );
         }
-        let inherited = creation_agent
-            .fallback_chain
+        let inherited = session
+            .inherited_models()
             .iter()
-            .filter_map(|binding| policy::live_model_selection(&runtime, &binding.selection))
+            .filter_map(|selection| policy::live_model_selection(&runtime, selection))
             .map(|selection| {
                 crate::model_snapshots::binding_for_selection(
                     &runtime.current_manifest,
@@ -229,13 +230,12 @@ impl Engine {
             })
             .collect::<Result<Vec<_>, _>>()?;
         // The session's choice belongs to the agent it was created with.
-        let choice = choice.filter(|_| {
-            agent.document.id == creation_agent.agent && requested.agent == creation_agent.agent
-        });
+        let choice = choice
+            .filter(|_| agent.document.id == creation.agent && requested.agent == creation.agent);
         let model = if agent.resolved_fallback.is_empty() {
             inherited.first().map(|binding| binding.selection.clone())
         } else {
-            (agent.document.id == creation_agent.agent)
+            (agent.document.id == creation.agent)
                 .then(|| policy::live_model_selection(&runtime, &requested.model))
                 .flatten()
                 // Any live model, not only one of the agent's chain
@@ -253,10 +253,6 @@ impl Engine {
         let chosen = choice
             .filter(|_| model.model == requested.model.model && !agent.resolved_fallback.is_empty())
             .map(|choice| self.choice_chain(&runtime, agent, choice));
-        let ceiling = creation_agent.delegation.as_ref().map_or(
-            self.inner.config.load().runtime.delegation.max_depth,
-            |delegation| delegation.effective_depth_ceiling,
-        );
         let policy = policy::freeze_delegated_agent_policy(
             agent,
             Arc::clone(&agents),
@@ -449,8 +445,7 @@ impl Engine {
             }
             SessionOrigin::Delegated { .. } => {
                 let (policy, selection) = self.freeze_delegated_selection(
-                    &session.creation_agent,
-                    session.meta.creation_selection.preset.as_deref(),
+                    &session,
                     &params.selection,
                     session_choice(&session, &params.selection).as_ref(),
                     result_limits,

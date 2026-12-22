@@ -6,24 +6,27 @@ use std::{
 };
 
 use cookie_agent_protocol::{
-    AgentSnapshot, DelegateRequestPayload, DelegationReservation, EventPayload,
-    FrozenCacheStrategy, FrozenModelBinding, InvocationId, Open, RevisionFold, RunId,
-    RuntimeRevisions, SessionId, SessionStatus, Sha256Digest, ToolCallId,
+    AgentId, DelegateRequestPayload, DelegationReservation, EventPayload, FrozenCacheStrategy,
+    FrozenModelBinding, InvocationId, ModelSelection, Open, RevisionFold, RunId, RunSelection,
+    SessionId, SessionStatus, Sha256Digest, ToolCallId,
 };
 use sha2::{Digest as _, Sha256};
 use thiserror::Error;
 
 use crate::session::{SessionError, SessionStore};
 
-/// The fingerprint of a delegation request; `None` when it does not
-/// serialize.
+/// The fingerprint of a delegation request: the request, the child's
+/// selection, the models it inherits, and their cache strategies
+/// (`docs/site/specs/session-setup.md` section 5.3); `None` when it does not
+/// serialize. A reservation of history format 8 and older keeps the
+/// fingerprint it stored, which covered the child's frozen agent instead.
 pub fn delegation_request_fingerprint(
-    child_agent: &AgentSnapshot,
+    selection: &RunSelection,
+    inherited_models: &[ModelSelection],
     cache_strategies: &[Option<FrozenCacheStrategy>],
     request: &DelegateRequestPayload,
 ) -> Option<Sha256Digest> {
     let payload = serde_json::to_vec(&(
-        &child_agent.agent,
         &request.description,
         &request.prompt,
         &request.title,
@@ -31,9 +34,10 @@ pub fn delegation_request_fingerprint(
         request.inherit_context,
         request.background,
         &request.seeded_context,
-        child_agent,
-        cache_strategies,
         &request.staged_skill,
+        selection,
+        inherited_models,
+        cache_strategies,
     ))
     .ok()?;
     Sha256Digest::new(format!("{:x}", Sha256::digest(payload))).ok()
@@ -42,9 +46,13 @@ pub fn delegation_request_fingerprint(
 #[derive(Clone, Debug, PartialEq)]
 pub struct DelegationEntry {
     pub reservation: DelegationReservation,
-    pub child_agent: AgentSnapshot,
-    /// The revisions the child was frozen against.
-    pub revisions: RuntimeRevisions,
+    /// The child's agent.
+    pub agent: AgentId,
+    /// The child's run selection; `None` for a reservation of history format
+    /// 8 and older, whose stored fingerprint covers the agent it froze.
+    pub selection: Option<RunSelection>,
+    /// The parent's models the child inherits, when its agent names none.
+    pub inherited_models: Vec<ModelSelection>,
     pub cache_strategies: Vec<Option<FrozenCacheStrategy>>,
     pub request_fingerprint: Sha256Digest,
     pub request: DelegateRequestPayload,
@@ -181,9 +189,12 @@ impl DelegationEventStore {
         Ok(touched)
     }
 
-    /// Records a delegation reservation. `selected_suffix` holds the
-    /// complete bindings of `child_agent`'s selected suffix; they are checked
-    /// against it and not stored.
+    /// Records a delegation reservation. `inherited` holds the complete
+    /// bindings of the parent's models the child inherits, empty when its
+    /// agent names models of its own; `cache_strategies` has one entry per
+    /// inherited model, checked against its binding. A retry that meets a
+    /// reservation of history format 8 and older is matched by invocation and
+    /// request only (section 5.3).
     #[allow(clippy::too_many_arguments)]
     pub fn reserve(
         &self,
@@ -191,13 +202,16 @@ impl DelegationEventStore {
         parent_session_id: SessionId,
         parent_run_id: RunId,
         parent_tool_call_id: ToolCallId,
-        child_agent: AgentSnapshot,
-        revisions: RuntimeRevisions,
-        selected_suffix: Vec<FrozenModelBinding>,
+        selection: RunSelection,
+        inherited: &[FrozenModelBinding],
         cache_strategies: Vec<Option<FrozenCacheStrategy>>,
         request_fingerprint: Sha256Digest,
         request: DelegateRequestPayload,
     ) -> Result<DelegationEntry, DelegationEventError> {
+        let inherited_models = inherited
+            .iter()
+            .map(|binding| binding.selection.clone())
+            .collect::<Vec<_>>();
         let mut state = self
             .state
             .lock()
@@ -206,11 +220,12 @@ impl DelegationEventStore {
             let same_request = entry.reservation.parent_session_id == parent_session_id
                 && entry.reservation.parent_run_id == parent_run_id
                 && entry.reservation.parent_tool_call_id == parent_tool_call_id
-                && entry.request_fingerprint == request_fingerprint
-                && entry.child_agent == child_agent
-                && entry.revisions == revisions
-                && entry.cache_strategies == cache_strategies
-                && entry.request == request;
+                && entry.request == request
+                && (entry.selection.is_none()
+                    || (entry.request_fingerprint == request_fingerprint
+                        && entry.selection.as_ref() == Some(&selection)
+                        && entry.inherited_models == inherited_models
+                        && entry.cache_strategies == cache_strategies));
             return if same_request {
                 Ok(entry.clone())
             } else {
@@ -219,13 +234,7 @@ impl DelegationEventStore {
         }
         if !valid_request(&request)
             || !request_within_caps(&request)
-            || child_agent.validate().is_err()
-            || !suffix_matches_snapshot(&child_agent, &selected_suffix)
-            || !(cache_strategies_match_bindings(&selected_suffix, &cache_strategies)
-                || (selected_suffix.is_empty() && cache_strategies.iter().all(Option::is_none)))
-            || selected_suffix
-                .iter()
-                .any(|binding| binding.manifest_revision != revisions.manifest_revision)
+            || !cache_strategies_match_bindings(inherited, &cache_strategies)
         {
             return Err(DelegationEventError::Corrupt(invocation_id));
         }
@@ -239,8 +248,9 @@ impl DelegationEventStore {
         };
         let entry = DelegationEntry {
             reservation: reservation.clone(),
-            child_agent: child_agent.clone(),
-            revisions: revisions.clone(),
+            agent: selection.agent.clone(),
+            selection: Some(selection.clone()),
+            inherited_models: inherited_models.clone(),
             cache_strategies: cache_strategies.clone(),
             request_fingerprint: request_fingerprint.clone(),
             request: request.clone(),
@@ -256,12 +266,11 @@ impl DelegationEventStore {
             cookie_agent_protocol::EventOrigin::new("engine:delegation")
                 .expect("static event origin is valid"),
             EventPayload::DelegationReserved {
-                inherited_models: Vec::new(),
-                selection: None,
+                inherited_models,
+                selection: Some(selection),
                 reservation,
-                child_agent: Some(Box::new(child_agent)),
-                // The log drops them again when they equal the latest it records.
-                revisions: Some(revisions),
+                child_agent: None,
+                revisions: None,
                 cache_strategies,
                 request_fingerprint,
                 request,
@@ -565,7 +574,9 @@ fn delegation_invocation_of(payload: &EventPayload) -> Option<cookie_agent_proto
 /// `revisions` having folded the log through it.
 pub fn harvested(payload: &EventPayload, revisions: &RevisionFold) -> EventPayload {
     let mut payload = payload.clone();
+    // Only a reservation of history format 8 and older froze revisions.
     if let EventPayload::DelegationReserved {
+        child_agent: Some(_),
         revisions: recorded @ None,
         ..
     } = &mut payload
@@ -599,22 +610,26 @@ fn apply_event(
         EventPayload::DelegationReserved {
             reservation,
             child_agent,
+            selection,
+            inherited_models,
             revisions,
             cache_strategies,
             request_fingerprint,
             request,
-            ..
         } => {
             let invocation_id = reservation.invocation_id;
-            // A reservation of history format 8 and older records its
-            // child's agent.
-            let Some(child_agent) = child_agent else {
-                return Err(DelegationEventError::Corrupt(invocation_id));
-            };
-            // Every reader hands reservations over with their effective
-            // revisions ([`harvested`]).
-            let Some(revisions) = revisions else {
-                return Err(DelegationEventError::Corrupt(invocation_id));
+            // A reservation of history format 8 and older records its child's
+            // agent, and every reader hands it over with its effective
+            // revisions ([`harvested`]); one of format 9 its selection.
+            let (agent, models) = match (&child_agent, &selection) {
+                (Some(child_agent), _) if revisions.is_some() && child_agent.validate().is_ok() => {
+                    (
+                        child_agent.agent.clone(),
+                        child_agent.selected_suffix().len(),
+                    )
+                }
+                (None, Some(selection)) => (selection.agent.clone(), inherited_models.len()),
+                _ => return Err(DelegationEventError::Corrupt(invocation_id)),
             };
             // The request fingerprint is trusted as written: computing it
             // again would tie reading to how this build serializes requests.
@@ -625,8 +640,7 @@ fn apply_event(
                     .resume_session_id
                     .is_some_and(|id| id != reservation.child_session_id)
                 || !valid_request(&request)
-                || child_agent.validate().is_err()
-                || cache_strategies.len() != child_agent.selected_suffix().len()
+                || cache_strategies.len() != models
             {
                 return Err(DelegationEventError::Corrupt(invocation_id));
             }
@@ -634,8 +648,9 @@ fn apply_event(
                 invocation_id,
                 DelegationEntry {
                     reservation,
-                    child_agent: *child_agent,
-                    revisions,
+                    agent,
+                    selection: child_agent.is_none().then_some(selection).flatten(),
+                    inherited_models,
                     cache_strategies,
                     request_fingerprint,
                     request,
@@ -773,23 +788,6 @@ fn request_within_caps(request: &DelegateRequestPayload) -> bool {
         .map(|turn| turn.text.len())
         .sum::<usize>()
         <= 65_536
-}
-
-/// Whether `bindings` are the complete bindings of the snapshot's selected
-/// suffix, in order.
-fn suffix_matches_snapshot(snapshot: &AgentSnapshot, bindings: &[FrozenModelBinding]) -> bool {
-    let suffix = snapshot.selected_suffix();
-    // An ACP agent runs no model: its snapshot holds only its synthetic
-    // binding (`docs/site/specs/acp-agents.md` section 6).
-    if bindings.is_empty() {
-        return matches!(suffix, [binding] if binding.adapter == crate::bindings::ACP_ADAPTER);
-    }
-    suffix.len() == bindings.len()
-        && suffix.iter().zip(bindings).all(|(stored, binding)| {
-            stored.selection == binding.selection
-                && stored.selection_fingerprint == binding.selection_fingerprint
-                && stored.blueprint_fingerprint == binding.blueprint_fingerprint
-        })
 }
 
 fn cache_strategies_match_bindings(

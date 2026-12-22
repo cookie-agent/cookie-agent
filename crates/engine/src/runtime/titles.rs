@@ -44,8 +44,7 @@ impl Engine {
         let (mut policy, _) = match &projection.meta.origin {
             SessionOrigin::Root => self.freeze_root_selection(&selection, true, None, &memory)?,
             SessionOrigin::Delegated { .. } => self.freeze_delegated_selection(
-                &projection.creation_agent,
-                projection.meta.creation_selection.preset.as_deref(),
+                projection,
                 &selection,
                 None,
                 policy::ResultLimits::from_config(&self.inner.config.load().runtime),

@@ -162,7 +162,10 @@ impl Engine {
         }
         let current = self.current_runtime();
         for projection in self.inner.store.all() {
-            let agent = self.governing_agent(&projection);
+            // A session whose agent no registry resolves wants no servers.
+            let Ok(agent) = self.governing_agent(&projection) else {
+                continue;
+            };
             let acp = current
                 .agents
                 .get(&agent.agent)

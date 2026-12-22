@@ -408,8 +408,9 @@ This is `Engine::resolved_run_policy`: it freezes the selection through
 admission's own `freeze_root_selection` and `freeze_delegated_selection`, and
 its first model is the one it resolved. `Engine::governing_agent` takes the
 live run's policy, else lays the session's agent's current rules and tool
-exposure over the latest stored snapshot, with no agent rules when the agent
-is gone. **Until phase 6,** a past run whose agent is gone is repaired as
+exposure over the latest stored snapshot, or, in a log of format 9, which
+stores none, over the agent as the registry resolves it now, with no agent
+rules when the agent is gone. **Until phase 6,** a past run whose agent is gone is repaired as
 admission repairs it, to the default agent. The history views
 (`sessions/history.rs`: `session.history`, and the context a delegated child
 inherits) assemble a run of format 8 and older with the binding it recorded
@@ -676,7 +677,15 @@ own.
    prompt is in force, so a run stopped before it wrote its own changes
    nothing. The log's state keeps the record of the prompt in force whole,
    and the selection of the run it belongs to, so a run reads both with no
-   pass and no lookup of a run the projection may have let go.
+   pass and no lookup of a run the projection may have let go. In 5b a
+   child's ceiling and inherited models are read from its `session_created`,
+   which the log keeps in memory, so the projection keeps `creation_agent`
+   only for older logs and `STATE_VERSION` stays; an ACP agent's subagent
+   session copies both from its parent's. `governing_agent`'s base, for a
+   session that froze no agent, is its agent built from the registry now
+   (the default agent when it is gone, whose rules are then dropped). A
+   format-9 reservation holds the child's selection and inherited models,
+   and a retry that meets an older one matches by invocation and request.
 6. **A deleted agent.** Section 7: `agent_missing`, the queued input, the
    banner and picker in both clients, the subagent refusals, the restart
    outcomes, the cron and webhook failures.

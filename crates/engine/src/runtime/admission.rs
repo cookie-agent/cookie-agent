@@ -6,7 +6,7 @@ use std::{
 use cookie_agent_protocol::{
     AgentId, DelegateRequestPayload, DelegatedContextTurn, InvocationId, RunId, RunSelection,
     SessionId, SessionMeta, SessionOrigin, SessionStatus, SessionTitle, SessionTitleChange,
-    Sha256Digest, ToolCallId,
+    ToolCallId,
 };
 use tokio::sync::oneshot;
 
@@ -90,8 +90,6 @@ impl Engine {
         parent_tool_call_id: ToolCallId,
         agent: &AgentId,
         child_policy: FrozenRunPolicy,
-        cache_strategies: Vec<Option<cookie_agent_protocol::FrozenCacheStrategy>>,
-        request_fingerprint: Sha256Digest,
         request: DelegateRequestPayload,
         admission: Option<(InvocationId, u64)>,
         attachments: Option<Vec<cookie_agent_protocol::RuntimeAttachment>>,
@@ -168,13 +166,44 @@ impl Engine {
         }
         let invocation_id = invocation_id(parent_session_id, parent_run_id, parent_tool_call_id);
         let delegation_events = self.inner.delegation_events.clone();
-        let reserved_agent = child_policy.agent.clone();
-        let reserved_suffix = child_policy.selected_suffix.clone();
-        if reserved_suffix.is_empty() && child_policy.acp_agent().is_none() {
+        if child_policy.selected_suffix.is_empty() && child_policy.acp_agent().is_none() {
             return Err(EngineError::NoRunnableModel);
         }
-        let reserved_revisions =
-            crate::policy::runtime_revisions(&child_runtime, child_policy.manifest_revision());
+        let selection = RunSelection {
+            agent: agent.clone(),
+            model: child_policy.run_model_selection(),
+            preset: child_policy.preset.clone(),
+            acp_runtime: None,
+        };
+        // A child whose agent names no models inherits its parent's, which
+        // it and its reservation record with their cache strategies
+        // (`docs/site/specs/session-setup.md` section 5.3).
+        let inherited = if child_policy
+            .registry
+            .get(agent)
+            .is_some_and(|resolved| resolved.resolved_fallback.is_empty())
+        {
+            child_policy.selected_suffix.clone()
+        } else {
+            Vec::new()
+        };
+        let cache_strategies = if inherited.is_empty() {
+            Vec::new()
+        } else {
+            crate::policy::wire_cache_strategies(&child_policy.cache_strategies)?
+        };
+        let request_fingerprint = crate::delegation_events::delegation_request_fingerprint(
+            &selection,
+            &inherited
+                .iter()
+                .map(|binding| binding.selection.clone())
+                .collect::<Vec<_>>(),
+            &cache_strategies,
+            &request,
+        )
+        .ok_or(EngineError::RuntimeCompileFailed)?;
+        let reserved_selection = selection.clone();
+        let reserved_inherited = inherited.clone();
         let entry = self
             .spawn_admission_blocking(move || {
                 delegation_events.reserve(
@@ -182,9 +211,8 @@ impl Engine {
                     parent_session_id,
                     parent_run_id,
                     parent_tool_call_id,
-                    reserved_agent,
-                    reserved_revisions,
-                    reserved_suffix,
+                    reserved_selection,
+                    &reserved_inherited,
                     cache_strategies,
                     request_fingerprint,
                     request,
@@ -277,12 +305,6 @@ impl Engine {
             invocation_id,
             depth,
         };
-        let selection = RunSelection {
-            agent: agent.clone(),
-            model: child_policy.run_model_selection(),
-            preset: child_policy.preset.clone(),
-            acp_runtime: None,
-        };
         let child_session_id = entry.reservation.child_session_id;
         let short_id = {
             let existing = self.existing_tree_handles(root)?;
@@ -293,8 +315,15 @@ impl Engine {
             )?
         };
         let creation = Event::SessionCreated {
-            delegation_ceiling: None,
-            inherited_models: Vec::new(),
+            delegation_ceiling: child_policy
+                .agent
+                .delegation
+                .as_ref()
+                .map(|delegation| delegation.effective_depth_ceiling),
+            inherited_models: inherited
+                .into_iter()
+                .map(|binding| binding.selection)
+                .collect(),
             cron: cron
                 .as_ref()
                 .map(|cron| cookie_agent_protocol::SessionCron {
@@ -308,7 +337,7 @@ impl Engine {
             short_id,
             cwd_identity: parent.meta.cwd_identity.clone(),
             creation_selection: selection.clone(),
-            creation_agent: Some(Box::new(child_policy.agent.clone())),
+            creation_agent: None,
             revisions: crate::policy::runtime_revisions(
                 &child_runtime,
                 child_policy.manifest_revision(),

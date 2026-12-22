@@ -201,7 +201,6 @@ fn stage_reviewer(
         short_id,
         cwd_identity,
         creation_selection,
-        creation_agent,
         revisions,
         ..
     }) = reviewed.creation().map(|creation| creation.payload.clone())
@@ -216,7 +215,7 @@ fn stage_reviewer(
         short_id,
         cwd_identity,
         creation_selection,
-        creation_agent,
+        creation_agent: None,
         revisions,
         cron: None,
         webhook: None,

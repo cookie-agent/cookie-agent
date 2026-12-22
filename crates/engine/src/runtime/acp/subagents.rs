@@ -134,7 +134,6 @@ impl Engine {
             .ok_or_else(|| EngineError::Acp("the parent session has no creation".to_owned()))?;
         let Event::SessionCreated {
             creation_selection: selection,
-            creation_agent: agent,
             revisions,
             ..
         } = created.payload.clone()
@@ -173,8 +172,8 @@ impl Engine {
         };
         let child = SessionId::new_v7();
         let creation = Event::SessionCreated {
-            delegation_ceiling: None,
-            inherited_models: Vec::new(),
+            delegation_ceiling: projection.delegation_ceiling(),
+            inherited_models: projection.inherited_models(),
             cron: None,
             webhook: None,
             history_format: cookie_agent_protocol::HISTORY_FORMAT,
@@ -193,7 +192,7 @@ impl Engine {
             short_id,
             cwd_identity: projection.meta.cwd_identity.clone(),
             creation_selection: selection,
-            creation_agent: agent,
+            creation_agent: None,
             revisions,
         };
         let process = Arc::clone(&parent.process);

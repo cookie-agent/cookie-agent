@@ -2196,21 +2196,22 @@ fn current_delegation_records() -> Vec<StoredEvent> {
     records.truncate(2);
     let session_id = records[0].session_id;
     let parent_run_id = records[1].run_id.expect("parent run");
-    let EventPayload::RunStarted { agent, .. } = &records[1].payload else {
+    // A reservation of history format 9: the child's selection, here on a
+    // model list of its own, so it inherits no models.
+    let EventPayload::RunStarted { selection, .. } = &records[1].payload else {
         unreachable!("second fixture event starts the run");
     };
-    let child_agent = agent.as_deref().expect("a format-8 snapshot").clone();
-    let suffix_len = child_agent.selected_suffix().len();
+    let selection = selection.clone();
     let append_lifecycle = |records: &mut Vec<StoredEvent>,
                             invocation_id: InvocationId,
                             child_session_id: SessionId,
                             child_run_id: RunId,
                             request: DelegateRequestPayload,
                             attached: bool| {
-        let cache_strategies = vec![None; suffix_len];
         let request_fingerprint = crate::delegation_events::delegation_request_fingerprint(
-            &child_agent,
-            &cache_strategies,
+            &selection,
+            &[],
+            &[],
             &request,
         )
         .expect("delegation fingerprint");
@@ -2227,11 +2228,11 @@ fn current_delegation_records() -> Vec<StoredEvent> {
             parent_run_id,
             EventPayload::DelegationReserved {
                 inherited_models: Vec::new(),
-                selection: None,
+                selection: Some(selection.clone()),
                 reservation,
-                child_agent: Some(Box::new(child_agent.clone())),
+                child_agent: None,
                 revisions: None,
-                cache_strategies,
+                cache_strategies: Vec::new(),
                 request_fingerprint,
                 request,
             },

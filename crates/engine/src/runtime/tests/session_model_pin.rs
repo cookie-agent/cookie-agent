@@ -135,8 +135,7 @@ fn admitted_chain(engine: &crate::Engine, session: SessionId, run: RunId) -> Vec
     let (policy, _) = match &projection.meta.origin {
         SessionOrigin::Root => engine.freeze_root_selection(selection, true, None, &memory),
         SessionOrigin::Delegated { .. } => engine.freeze_delegated_selection(
-            &projection.creation_agent,
-            projection.meta.creation_selection.preset.as_deref(),
+            &projection,
             selection,
             None,
             crate::policy::ResultLimits::from_config(&engine.inner.config.load().runtime),

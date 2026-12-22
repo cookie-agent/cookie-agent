@@ -251,7 +251,7 @@ impl Engine {
 
     pub fn skill_tool_available(&self, session: SessionId) -> Result<bool, EngineError> {
         let projection = self.inner.store.get(session)?;
-        let policy = self.governing_agent(&projection);
+        let policy = self.governing_agent(&projection)?;
         let layers = Layers::new(&policy.exposure, &projection.tool_exposure, false);
         let view = self.session_skills(session)?;
         Ok(view
@@ -347,7 +347,7 @@ impl Engine {
 
     pub fn list_skills(&self, session: SessionId) -> Result<SkillsListResult, EngineError> {
         let projection = self.inner.store.get(session)?;
-        let policy = self.governing_agent(&projection);
+        let policy = self.governing_agent(&projection)?;
         let layers = Layers::new(&policy.exposure, &projection.tool_exposure, false);
         let view = self.session_skills(session)?;
         let mut skills = view
@@ -414,7 +414,7 @@ impl Engine {
         args: &str,
     ) -> Result<SkillsGetResult, EngineError> {
         let projection = self.inner.store.get(session)?;
-        let policy = self.governing_agent(&projection);
+        let policy = self.governing_agent(&projection)?;
         let layers = Layers::new(&policy.exposure, &projection.tool_exposure, false);
         let view = self.session_skills(session)?;
         let visible =

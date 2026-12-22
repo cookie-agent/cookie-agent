@@ -38,7 +38,10 @@ fn start_run(engine: &Engine, session: SessionId, selection: &RunSelection) -> R
         EventPayload::RunStarted {
             client_run_id: ClientRunId::new(format!("run-{run}")).unwrap(),
             selection: selection.clone(),
-            agent: Some(Box::new(projection.creation_agent.as_ref().clone())),
+            agent: Some(Box::new(super::support::creation_snapshot(
+                engine,
+                projection.meta.session_id,
+            ))),
             revisions: None,
             internal_agents: crate::test_support::internal_agent_definitions(),
             input_through_seq: 1,
