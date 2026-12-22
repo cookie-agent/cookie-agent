@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant, SystemTime};
 
-use super::super::{ReadOnlyLogFingerprint, ReadOnlyLogs};
+use super::super::ReadOnlyLogs;
 use super::*;
 
 fn open_store(data: &Path) -> Arc<SessionStore> {
@@ -109,13 +109,6 @@ fn metadata_of_a_run_going_when_it_was_written_is_not_trusted() {
     assert!(cold.log_open_count(id) > 0);
 }
 
-fn fingerprint(len: u64) -> ReadOnlyLogFingerprint {
-    ReadOnlyLogFingerprint {
-        len,
-        modified: None,
-    }
-}
-
 /// `count` kept logs of `len` bytes each, newest last, and their IDs newest
 /// first.
 fn kept(store: &SessionStore, logs: &mut ReadOnlyLogs, lens: &[u64]) -> Vec<SessionId> {
@@ -126,9 +119,11 @@ fn kept(store: &SessionStore, logs: &mut ReadOnlyLogs, lens: &[u64]) -> Vec<Sess
         let log =
             crate::events::EventLog::open_read_only(session_dir(store, id).join(EVENTS_FILE), id)
                 .expect("the log");
+        let mut fingerprint = super::super::log_stamp(log.path()).unwrap().unwrap();
+        fingerprint.length = *len;
         logs.0.push_front(super::super::ReadOnlyLog {
             id,
-            fingerprint: fingerprint(*len),
+            fingerprint,
             child_stamp: None,
             log,
             used: now,

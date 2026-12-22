@@ -379,3 +379,292 @@ fn a_view_cache_of_another_history_format_is_not_used() {
         "the log is parsed instead"
     );
 }
+
+const PAGE: EventsView = EventsView::Display;
+
+fn tail_cursor(store: &SessionStore, id: SessionId) -> u64 {
+    store
+        .snapshot_tail(id, PAGE, BUDGETS[1])
+        .unwrap()
+        .window
+        .unwrap()
+        .older_cursor
+        .unwrap()
+}
+
+fn compare_page(store: &SessionStore, id: SessionId, before: u64, hit: bool) -> Option<u64> {
+    let path = store.session_dir(id).join(EVENTS_FILE);
+    let full = crate::events::EventLog::parsed_read_only(path, id).unwrap();
+    let expected = full.older_page(before, PAGE, BUDGETS[1], true).unwrap();
+    let page = store.page_from_tail(id, before, PAGE, BUDGETS[1], true);
+    assert_eq!(page.is_some(), hit);
+    let page = page.unwrap_or_else(|| {
+        let log = store.readable_log(id).unwrap();
+        assert_eq!(log.diagnostics(), full.diagnostics());
+        log.older_page(before, PAGE, BUDGETS[1], true).unwrap()
+    });
+    assert_eq!(page.window, expected.window);
+    assert_eq!(page.header_at_end, expected.header_at_end);
+    page.window.older_cursor
+}
+
+#[test]
+fn cold_pages_cover_an_unfinished_run_then_fall_back_before_the_tail() {
+    let temporary = private_tempdir();
+    let owner = store_in(&temporary);
+    let (id, run) = long_session(&owner, 40);
+    for i in 0..12 {
+        append(&owner, id, run, filler(i));
+    }
+    let store = store_in(&temporary);
+    let tip = owner.get(id).unwrap().meta.last_event_seq;
+    assert!(
+        store
+            .page_from_tail(id, tip, PAGE, BUDGETS[0], true)
+            .is_none()
+    );
+    let before = tail_cursor(&store, id);
+    compare_page(&store, id, tip, true);
+    let next = compare_page(&store, id, before, true).unwrap();
+    assert_eq!(store.log_open_count(id), 0);
+    assert!(
+        store
+            .page_from_tail(id, before, PAGE, usize::MAX, false)
+            .is_none()
+    );
+    assert!(store.page_from_tail(id, u64::MAX, PAGE, 1, false).is_none());
+    let mut cursor = Some(next);
+    let mut fell_back = false;
+    while let Some(before) = cursor {
+        let hit = store
+            .page_from_tail(id, before, PAGE, BUDGETS[1], true)
+            .is_some();
+        assert!(!fell_back || !hit);
+        fell_back |= !hit;
+        cursor = compare_page(&store, id, before, hit);
+    }
+    assert!(fell_back);
+    assert_eq!(store.log_open_count(id), 1);
+}
+
+#[test]
+fn cold_pages_reject_an_append_then_a_revert_and_reused_sequences() {
+    let temporary = private_tempdir();
+    let owner = store_in(&temporary);
+    let (id, run) = long_session(&owner, 40);
+    let store = store_in(&temporary);
+    let before = tail_cursor(&store, id);
+    let next = compare_page(&store, id, before, true).unwrap();
+    append(&owner, id, run, filler(9_999));
+    compare_page(&store, id, next, false);
+    let store = store_in(&temporary);
+    let before = tail_cursor(&store, id);
+    compare_page(&store, id, before, true);
+    owner.truncate(id, before - 10).unwrap();
+    let (_, run, _) = owner.get(id).unwrap().log.last_run_started().unwrap();
+    for i in 0..15 {
+        append(&owner, id, run, filler(8000 + i));
+    }
+    compare_page(&store, id, before, false);
+}
+
+#[test]
+fn cold_pages_reject_even_a_same_size_replacement_then_truncation() {
+    let temporary = private_tempdir();
+    let owner = store_in(&temporary);
+    let (id, _) = long_session(&owner, 40);
+    let path = owner.session_dir(id).join(EVENTS_FILE);
+    drop(owner);
+    let store = store_in(&temporary);
+    let before = tail_cursor(&store, id);
+    compare_page(&store, id, before, true);
+    for (from, to) in [("x", "y"), ("y", "z")] {
+        let old = fs::metadata(&path).unwrap();
+        let replacement = path.with_extension("new");
+        let text = fs::read_to_string(&path)
+            .unwrap()
+            .replace(&from.repeat(1000), &to.repeat(1000));
+        write_private_test_file(&replacement, text);
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .open(&replacement)
+            .unwrap();
+        assert_eq!(file.metadata().unwrap().len(), old.len());
+        file.set_modified(old.modified().unwrap()).unwrap();
+        drop(file);
+        fs::rename(&replacement, &path).unwrap();
+        compare_page(&store, id, before, false);
+    }
+    let store = store_in(&temporary);
+    let before = tail_cursor(&store, id);
+    compare_page(&store, id, before, true);
+    let bytes = fs::read(&path).unwrap();
+    fs::write(&path, &bytes[..bytes.len() / 2]).unwrap();
+    compare_page(&store, id, before, false);
+}
+
+#[test]
+fn cold_pages_leave_skipped_records_and_torn_tails_to_the_loader() {
+    let temporary = private_tempdir();
+    let owner = store_in(&temporary);
+    let (id, _) = long_session(&owner, 40);
+    let path = owner.session_dir(id).join(EVENTS_FILE);
+    drop(owner);
+    let store = store_in(&temporary);
+    let before = tail_cursor(&store, id);
+    compare_page(&store, id, before, true);
+    let cache = path.with_file_name(VIEW_FILE);
+    let good = fs::read(&cache).unwrap();
+    let mut missing_header: serde_json::Value = serde_json::from_slice(&good).unwrap();
+    missing_header["header"] = serde_json::json!([]);
+    fs::write(&cache, serde_json::to_vec(&missing_header).unwrap()).unwrap();
+    let reader = store_in(&temporary);
+    tail_cursor(&reader, id);
+    compare_page(&reader, id, before, false);
+    fs::write(cache, good).unwrap();
+
+    let mut bytes = fs::read(&path).unwrap();
+    bytes.extend_from_slice(b"{\"seq\":");
+    fs::write(&path, &bytes).unwrap();
+    let store = store_in(&temporary);
+    tail_cursor(&store, id);
+    compare_page(&store, id, before, false);
+    // Corrupt a complete record *inside* the requested older page.
+    let at = bytes
+        .split_inclusive(|&b| b == b'\n')
+        .take((before - 5) as usize)
+        .map(<[u8]>::len)
+        .sum::<usize>();
+    let at = bytes[..at]
+        .windows(1000)
+        .rposition(|part| part == [b'x'; 1000])
+        .unwrap();
+    bytes[at] = 0xff;
+    fs::write(&path, &bytes).unwrap();
+    let store = store_in(&temporary);
+    tail_cursor(&store, id);
+    compare_page(&store, id, before, false);
+    assert!(
+        store
+            .readable_log(id)
+            .unwrap()
+            .diagnostics()
+            .iter()
+            .any(|d| d.skipped)
+    );
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+}
+
+#[test]
+fn cold_pages_with_a_concurrent_writer_process() {
+    use std::process::Command;
+    const ROOT: &str = "COOKIE_TEST_PAGE_WRITER";
+    if let Some(root) = std::env::var_os(ROOT) {
+        let root = Path::new(&root);
+        let owner = SessionStore::open(&root.join("data"), &root.join("workspace")).unwrap();
+        let id = std::env::var("COOKIE_TEST_PAGE_ID")
+            .unwrap()
+            .parse()
+            .unwrap();
+        owner.open_for_write(id).unwrap();
+        let (_, run, _) = owner.get(id).unwrap().log.last_run_started().unwrap();
+        for i in 0..20 {
+            append(&owner, id, run, filler(8000 + i));
+            thread::sleep(std::time::Duration::from_millis(2));
+        }
+        return;
+    }
+    let temporary = private_tempdir();
+    let owner = store_in(&temporary);
+    let (id, _) = long_session(&owner, 40);
+    drop(owner);
+    let store = store_in(&temporary);
+    let before = tail_cursor(&store, id);
+    compare_page(&store, id, before, true);
+    let path = store.session_dir(id).join(EVENTS_FILE);
+    let expected = crate::events::EventLog::parsed_read_only(path, id)
+        .unwrap()
+        .older_page(before, PAGE, BUDGETS[1], true)
+        .unwrap();
+    let mut writer = Command::new(std::env::current_exe().unwrap())
+        .arg("cold_pages_with_a_concurrent_writer_process")
+        .env(ROOT, temporary.path())
+        .env("COOKIE_TEST_PAGE_ID", id.to_string())
+        .spawn()
+        .unwrap();
+    while writer.try_wait().unwrap().is_none() {
+        if let Some(page) = store.page_from_tail(id, before, PAGE, BUDGETS[1], true) {
+            assert_eq!(page.window, expected.window);
+            assert_eq!(page.header_at_end, expected.header_at_end);
+        } else {
+            break;
+        }
+    }
+    assert!(writer.wait().unwrap().success());
+    compare_page(&store, id, before, false);
+}
+
+/// Frozen logs are much shorter than a production view. Reproduce the
+/// bookmark at a smaller budget in memory, never writing into the fixtures.
+#[test]
+fn cold_pages_match_a_full_parse_on_every_golden_tree() {
+    use super::super::view::TailIndex;
+    use crate::events::EventLog;
+
+    fn visit(dir: &Path, hits: &mut usize) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                visit(&path, hits);
+            } else if path.file_name().unwrap() == EVENTS_FILE {
+                *hits += compare(&path);
+            }
+        }
+    }
+    fn compare(path: &Path) -> usize {
+        let lines = fs::read_to_string(path).unwrap();
+        let first: serde_json::Value = serde_json::from_str(lines.lines().next().unwrap()).unwrap();
+        let id = first["session_id"].as_str().unwrap().parse().unwrap();
+        let full = EventLog::parsed_read_only(path.to_owned(), id).unwrap();
+        let fallback = EventLog::open_read_only(path.to_owned(), id).unwrap();
+        let events = full.event_snapshot();
+        let index = TailIndex::for_test(path, &full);
+        if first["payload"]["history_format"] != cookie_agent_protocol::HISTORY_FORMAT {
+            assert!(index.is_none(), "legacy log {}", path.display());
+        }
+        let mut hits = 0;
+        for view in [EventsView::Display, EventsView::Full] {
+            let mut cursor = Some(events.last().unwrap().seq + 1);
+            while let Some(before) = cursor {
+                let budget = if index.is_some() {
+                    16 * 1024
+                } else {
+                    256 * 1024
+                };
+                let expected = display_view::older_page(&events, before, view, budget);
+                let end = events.partition_point(|event| event.seq < before);
+                let page = match index
+                    .as_ref()
+                    .and_then(|i| i.page(path, before, view, budget, true))
+                {
+                    Some(page) => {
+                        hits += 1;
+                        page
+                    }
+                    None => fallback.older_page(before, view, budget, true).unwrap(),
+                };
+                assert_eq!(page.window, expected, "{} {before}", path.display());
+                assert_eq!(
+                    page.header_at_end,
+                    Some(display_view::state_events(&events[..end]))
+                );
+                cursor = page.window.older_cursor;
+            }
+        }
+        hits
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut hits = compare(&root.join("tests/fixtures/events-current-delegation.jsonl"));
+    visit(&root.join("../engine/tests/fixtures/history"), &mut hits);
+    assert!(hits > 0);
+}

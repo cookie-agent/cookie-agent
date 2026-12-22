@@ -96,6 +96,7 @@ use uuid::Uuid;
 
 use crate::events::blobs::BLOBS_DIR;
 use crate::events::{EventLog, EventLogError, fsync_directory};
+use crate::file_stamp::FileStamp;
 use crate::ownership::{
     HeldLock, OWNER_LOCK_FILE, OWNER_LOCK_SUFFIX, SessionOwnership, WriteAuthority,
     WriteCapability, owner_lock_path, try_acquire,
@@ -574,6 +575,8 @@ pub struct SessionStore {
     pinned: marks::MarkedSessions,
     /// Logs parsed for readers that do not own them, see [`Self::snapshot_events`].
     read_only_logs: Mutex<ReadOnlyLogs>,
+    /// Small seek indexes from recent cold tails, never used for adoption.
+    page_indexes: Mutex<VecDeque<Arc<view::TailIndex>>>,
     /// The archives of each root's subagents this store has read
     /// (`archive.rs`), by root.
     archives: Mutex<HashMap<SessionId, Arc<archive::ChildArchives>>>,
@@ -622,9 +625,7 @@ const READ_ONLY_LOG_CACHE_BYTES: u64 = 16 * 1024 * 1024;
 /// it, before the janitor drops it.
 const READ_ONLY_LOG_IDLE: Duration = Duration::from_secs(5 * 60);
 
-/// Identity of an `events.jsonl` as last parsed. Logs only grow by appends
-/// and shrink by torn-tail repair, so an unchanged length and modification
-/// time mean the parsed copy is current.
+/// The length and modification time persisted with browse metadata.
 #[derive(Clone, Copy, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 struct ReadOnlyLogFingerprint {
     len: u64,
@@ -644,10 +645,24 @@ impl ReadOnlyLogFingerprint {
     }
 }
 
+/// Use the same generation check for a tail seek and the parsed fallback.
+/// A replacement can preserve both the length and the modification time.
+fn log_stamp(path: &Path) -> Result<Option<FileStamp>, SessionError> {
+    let metadata = fs::symlink_metadata(path).map_err(|source| SessionError::Io {
+        path: path.to_owned(),
+        source,
+    })?;
+    Ok(if metadata.is_file() {
+        crate::file_stamp::attributes(path, &metadata)
+    } else {
+        None
+    })
+}
+
 /// One kept parse.
 struct ReadOnlyLog {
     id: SessionId,
-    fingerprint: ReadOnlyLogFingerprint,
+    fingerprint: FileStamp,
     /// A child parse can supply an owned recovery summary only if its file
     /// identity and change times were stable across the parse and handoff.
     child_stamp: Option<child_recovery::Stamp>,
@@ -672,12 +687,12 @@ impl ReadOnlyLogs {
     fn get(
         &mut self,
         id: SessionId,
-        fingerprint: ReadOnlyLogFingerprint,
+        fingerprint: &FileStamp,
         now: Instant,
     ) -> Option<Arc<EventLog>> {
         let index = self.0.iter().position(|entry| entry.id == id)?;
         let mut entry = self.0.remove(index)?;
-        if entry.fingerprint != fingerprint {
+        if &entry.fingerprint != fingerprint {
             return None;
         }
         entry.used = now;
@@ -687,10 +702,10 @@ impl ReadOnlyLogs {
     }
 
     /// Removes `id`'s parsed log, returning it when the file still matches.
-    fn take(&mut self, id: SessionId, fingerprint: ReadOnlyLogFingerprint) -> Option<ReadOnlyLog> {
+    fn take(&mut self, id: SessionId, fingerprint: &FileStamp) -> Option<ReadOnlyLog> {
         let index = self.0.iter().position(|entry| entry.id == id)?;
         let entry = self.0.remove(index)?;
-        (entry.fingerprint == fingerprint).then_some(entry)
+        (&entry.fingerprint == fingerprint).then_some(entry)
     }
 
     fn insert(&mut self, parsed: ReadOnlyLog) {
@@ -704,10 +719,10 @@ impl ReadOnlyLogs {
     /// `budget` bytes of file. The newest stays whatever its size: a client
     /// is paging through it.
     fn fit(&mut self, budget: u64) {
-        let mut bytes = self.0.front().map_or(0, |entry| entry.fingerprint.len);
+        let mut bytes = self.0.front().map_or(0, |entry| entry.fingerprint.length);
         let mut kept = self.0.len().min(1);
         for entry in self.0.iter().skip(1) {
-            bytes += entry.fingerprint.len;
+            bytes += entry.fingerprint.length;
             if bytes > budget {
                 break;
             }
@@ -1174,6 +1189,7 @@ impl SessionStore {
             unread: marks::MarkedSessions::open(data_root, marks::UNREAD_FILE, "unread sessions"),
             pinned: marks::MarkedSessions::open(data_root, marks::PINNED_FILE, "pinned sessions"),
             read_only_logs: Mutex::new(ReadOnlyLogs::default()),
+            page_indexes: Mutex::default(),
             archives: Mutex::new(HashMap::new()),
             root_archive_members: Mutex::new(None),
             views: Mutex::new(HashMap::new()),
@@ -1894,13 +1910,14 @@ impl SessionStore {
         path: PathBuf,
         noted: bool,
     ) -> Result<Arc<EventLog>, SessionError> {
-        let fingerprint = ReadOnlyLogFingerprint::of(&path)?;
-        let cached = self
-            .read_only_logs
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(id, fingerprint, Instant::now());
-        if let Some(log) = cached {
+        let fingerprint = log_stamp(&path)?;
+        if let Some(stamp) = &fingerprint
+            && let Some(log) = self
+                .read_only_logs
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get(id, stamp, Instant::now())
+        {
             return Ok(log);
         }
         // Parse outside the cache lock: a large log takes seconds.
@@ -1915,21 +1932,29 @@ impl SessionStore {
         let log = EventLog::open_read_only(path, id)?;
         let child_stamp =
             child_stamp.filter(|stamp| child_recovery::stamp(log.path()).as_ref() == Some(stamp));
-        self.read_only_logs
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(ReadOnlyLog {
-                id,
-                fingerprint,
-                child_stamp,
-                log: log.clone(),
-                used: Instant::now(),
-            });
+        if let Some(fingerprint) = fingerprint
+            && log_stamp(log.path()).ok().flatten().as_ref() == Some(&fingerprint)
+        {
+            self.read_only_logs
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .insert(ReadOnlyLog {
+                    id,
+                    fingerprint,
+                    child_stamp,
+                    log: log.clone(),
+                    used: Instant::now(),
+                });
+        }
         Ok(log)
     }
 
     /// Drops the parsed read-only logs nothing has read for a while.
     pub fn prune_read_only_logs(&self) {
+        self.page_indexes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .retain(|index| index.created.elapsed() < READ_ONLY_LOG_IDLE);
         self.read_only_logs
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -1952,14 +1977,12 @@ impl SessionStore {
             let _mutation = self.lock_session(id);
             crate::events::artifact_owners::recover_if_pending(&path)?;
         }
-        let parsed = ReadOnlyLogFingerprint::of(&path)
-            .ok()
-            .and_then(|fingerprint| {
-                self.read_only_logs
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .take(id, fingerprint)
-            });
+        let parsed = log_stamp(&path).ok().flatten().and_then(|fingerprint| {
+            self.read_only_logs
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .take(id, &fingerprint)
+        });
         let parsed = parsed.and_then(|entry| {
             let child = self.is_filed_child(id);
             let proven = if let Some(before) = entry.child_stamp

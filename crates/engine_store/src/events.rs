@@ -40,6 +40,7 @@ mod history;
 mod lean;
 pub mod model_context;
 mod paging;
+pub(crate) use paging::bookmark_bytes;
 pub(crate) mod sorted;
 pub mod state;
 pub mod state_file;
@@ -7840,6 +7841,22 @@ pub fn read_records_from(
     path: &Path,
     offset: u64,
 ) -> Result<Option<Vec<StoredEvent>>, EventLogError> {
+    Ok(read_view_records(path, offset, u64::MAX)?.map(|read| read.records))
+}
+
+/// A strict view read and the byte just past each complete record. A cold
+/// tail keeps the offsets, not the records, for a later bounded read.
+pub(crate) struct ViewRecords {
+    pub(crate) creation: StoredEvent,
+    pub(crate) records: Vec<StoredEvent>,
+    pub(crate) ends: Vec<u64>,
+}
+
+pub(crate) fn read_view_records(
+    path: &Path,
+    offset: u64,
+    end: u64,
+) -> Result<Option<ViewRecords>, EventLogError> {
     use std::io::{Read as _, Seek as _};
     let io_error = |source| EventLogError::Io {
         path: path.to_owned(),
@@ -7850,8 +7867,9 @@ pub fn read_records_from(
     let from = offset.saturating_sub(1);
     file.seek(io::SeekFrom::Start(from)).map_err(io_error)?;
     let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes).map_err(io_error)?;
-    drop(file);
+    file.take(end.saturating_sub(from))
+        .read_to_end(&mut bytes)
+        .map_err(io_error)?;
     let bytes = if offset == 0 {
         &bytes[..]
     } else {
@@ -7867,12 +7885,13 @@ pub fn read_records_from(
     let blob_dir = blobs::tree_blob_dir(path);
     let mut fetch = |digest: &str| blobs::read(&blob_dir, digest);
     // A lean line leaves out its session, which the log's first line names.
-    let (session, lean) = match first_record(path)? {
-        Some(creation) => (creation.session_id, is_lean_creation(&creation.payload)),
-        None => return Ok(None),
+    let Some(creation) = first_record(path)? else {
+        return Ok(None);
     };
+    let lean = is_lean_creation(&creation.payload);
     cookie_agent_protocol::read_stored_history(|| {
-        let mut reader = LineReader::new(path).in_log(session, lean);
+        let mut reader = LineReader::new(path).in_log(creation.session_id, lean);
+        let mut ends = Vec::new();
         let mut records: Vec<StoredEvent> = Vec::new();
         let mut start = offset;
         for line in bytes[..complete].split_inclusive(|byte| *byte == b'\n') {
@@ -7898,9 +7917,14 @@ pub fn read_records_from(
             if records.last().is_some_and(|last| last.seq >= record.seq) {
                 return Ok(None);
             }
+            ends.push(start);
             records.push(record);
         }
-        Ok(Some(records))
+        Ok(Some(ViewRecords {
+            creation,
+            records,
+            ends,
+        }))
     })
 }
 

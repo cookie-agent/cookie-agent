@@ -369,18 +369,27 @@ impl Engine {
     ) -> Result<cookie_agent_protocol::EventsPageResult, EngineError> {
         let store = Arc::clone(&self.inner.store);
         off_worker(|| {
-            let log = store.readable_log(params.session)?;
             // The client holds the header of what starts at `before`.
             let delta = matches!(params.header, cookie_agent_protocol::PageHeader::Delta);
+            let budget = cookie_agent_protocol::history_window_bytes(params.max_bytes);
             let crate::events::OlderPage {
                 window: page,
                 header_at_end,
-            } = log.older_page(
+            } = match store.page_from_tail(
+                params.session,
                 params.before,
                 params.view,
-                cookie_agent_protocol::history_window_bytes(params.max_bytes),
+                budget,
                 delta,
-            )?;
+            ) {
+                Some(page) => page,
+                None => store.readable_log(params.session)?.older_page(
+                    params.before,
+                    params.view,
+                    budget,
+                    delta,
+                )?,
+            };
             let header = match params.header {
                 cookie_agent_protocol::PageHeader::Full => page.header,
                 cookie_agent_protocol::PageHeader::None => Vec::new(),

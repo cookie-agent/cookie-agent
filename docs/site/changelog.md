@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: scrolling up just after opening a [long session](clients/tui.md) can show older messages without first loading the whole log.
 - Changed: an edited model list or [default model](engine/configuration.md#default-models) reaches open sessions at their next run; a session keeps its model, falls back along the new list, and says so when its model is gone.
 - Fixed: on Linux, full swap alone no longer triggers or keeps the [low-memory warning](engine/machines.md#when-memory-runs-out) on screen.
 - Fixed: starting a slow [runtime](concepts/runtimes.md) no longer makes other runtimes wait to open.

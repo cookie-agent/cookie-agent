@@ -57,8 +57,7 @@ impl PageBookmarks {
         {
             self.last_attempt = offset;
             let header = self.prefix.checkpoint();
-            let mut count = HeaderBytes::default();
-            if serde_json::to_writer(&mut count, &header).is_ok() {
+            if let Some(bytes) = bookmark_bytes(&header) {
                 let marks = Arc::make_mut(&mut self.marks);
                 marks.push(Arc::new(Bookmark {
                     at: CacheBoundary {
@@ -67,7 +66,7 @@ impl PageBookmarks {
                     },
                     offset,
                     header,
-                    bytes: count.0,
+                    bytes,
                 }));
                 while marks.len() > MAX_MARKS
                     || marks.iter().map(|mark| mark.bytes).sum::<usize>() > MAX_HEADER_BYTES
@@ -115,6 +114,12 @@ impl PageBookmarks {
         self.last_attempt = self.marks.last().map_or(0, |mark| mark.offset);
         self.prefix = prefix;
     }
+}
+
+pub(crate) fn bookmark_bytes(header: &[Arc<StoredEvent>]) -> Option<usize> {
+    let mut count = HeaderBytes::default();
+    serde_json::to_writer(&mut count, header).ok()?;
+    Some(count.0)
 }
 
 /// Counts the durable size without building a JSON buffer. An exceptionally

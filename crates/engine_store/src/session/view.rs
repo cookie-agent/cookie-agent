@@ -19,8 +19,8 @@
 use cookie_agent_protocol::{EventsView, display_view};
 
 use super::*;
-use crate::events::VIEW_BUDGET;
 use crate::events::state_file::{STATE_FILE, StateFile};
+use crate::events::{OlderPage, VIEW_BUDGET};
 
 /// The cache's file in a session's directory.
 pub const VIEW_FILE: &str = "view.json";
@@ -50,12 +50,216 @@ pub(super) struct ViewStart {
 pub(super) struct CachedView {
     pub(super) header: Vec<Arc<StoredEvent>>,
     pub(super) events: Vec<Arc<StoredEvent>>,
+    index: Option<TailIndex>,
+}
+
+/// A cold tail validated the run boundary and read to the end of this
+/// particular file generation. Keep only its settled prefix header and
+/// positions. `view.json` alone cannot vouch for a later page: it doesn't
+/// record the file identity, or even how long the log was when written.
+#[derive(Debug)]
+pub(super) struct TailIndex {
+    pub(super) created: Instant,
+    id: SessionId,
+    stamp: FileStamp,
+    start: ViewStart,
+    header: Vec<Arc<StoredEvent>>,
+    // Contiguous from `start.seq`.
+    lines: Vec<TailLine>,
+    // Closer run boundaries in that same tail and their settled headers.
+    marks: Vec<(usize, Vec<Arc<StoredEvent>>)>,
+}
+
+#[derive(Debug)]
+struct TailLine {
+    end: u64,
+    timestamp: jiff::Timestamp,
+    display_before: usize,
+}
+
+impl TailIndex {
+    // A view can include an unbounded unfinished run. Don't keep an index
+    // proportional to that run, or a header larger than a page bookmark.
+    const MAX_LINES: usize = 8192;
+    const MAX_CACHE_BYTES: usize = 1024 * 1024;
+
+    fn new(cache: &ViewCache, read: &crate::events::ViewRecords, stamp: FileStamp) -> Option<Self> {
+        let id = read.creation.session_id;
+        let start = cache.start;
+        if cache.history_format != cookie_agent_protocol::HISTORY_FORMAT
+            || !matches!(
+                read.creation.payload,
+                EventPayload::SessionCreated {
+                    history_format: cookie_agent_protocol::HISTORY_FORMAT,
+                    ..
+                }
+            )
+            || cache.header.first()?.as_ref() != &read.creation
+            || cache
+                .header
+                .iter()
+                .any(|event| event.session_id != id || event.seq >= start.seq)
+            || display_view::state_events(&cache.header) != cache.header
+        {
+            return None;
+        }
+        let first = read.records.first()?;
+        if first.seq != start.seq
+            || first.timestamp != start.timestamp
+            || !matches!(
+                first.payload,
+                EventPayload::RunStarted { .. } | EventPayload::UserInputSubmitted { .. }
+            )
+            || read.ends.last()? != &stamp.length
+            || read.records.len() > Self::MAX_LINES
+            || read.records.iter().enumerate().any(|(i, record)| {
+                record.session_id != id || start.seq.checked_add(i as u64) != Some(record.seq)
+            })
+        {
+            return None;
+        }
+        Some(Self {
+            created: Instant::now(),
+            id,
+            stamp,
+            start,
+            header: cache.header.clone(),
+            marks: Vec::new(),
+            lines: read
+                .ends
+                .iter()
+                .zip(&read.records)
+                .map(|(&end, event)| TailLine {
+                    end,
+                    timestamp: event.timestamp,
+                    display_before: 0,
+                })
+                .collect(),
+        })
+    }
+
+    /// While the decoded tail is available, note closer starting points for
+    /// older pages. A display budget can skip many lines, so count what the
+    /// page reader counts, not the size of the file.
+    fn note_runs(&mut self, events: &[Arc<StoredEvent>]) {
+        let mut fold = display_view::StateEventsFold::default();
+        for event in &self.header {
+            fold.observe(event);
+        }
+        let mut left = Self::MAX_CACHE_BYTES;
+        let mut total = 0usize;
+        let mut last = 0;
+        for (i, event) in events.iter().enumerate() {
+            self.lines[i].display_before = total;
+            if i - last >= 64
+                && matches!(
+                    event.payload,
+                    EventPayload::RunStarted { .. } | EventPayload::UserInputSubmitted { .. }
+                )
+            {
+                let header = fold.checkpoint();
+                let Some(bytes) =
+                    crate::events::bookmark_bytes(&header).filter(|bytes| *bytes <= left)
+                else {
+                    break;
+                };
+                self.marks.push((i, header));
+                left -= bytes;
+                last = i;
+            }
+            total = total.saturating_add(display_view::budget_size(event, EventsView::Display));
+            fold.observe(event);
+        }
+    }
+
+    /// Reproduce a view bookmark in memory with a smaller budget for short
+    /// fixtures. No cache file is needed or written in their directories.
+    #[cfg(test)]
+    pub(super) fn for_test(path: &Path, full: &EventLog) -> Option<Self> {
+        let events = full.event_snapshot();
+        let start = display_view::cache_start(&events, 64 * 1024)?;
+        let first = &events[start];
+        let offset = full.line_start(first.seq)?;
+        let cache = ViewCache {
+            version: VIEW_VERSION,
+            history_format: cookie_agent_protocol::HISTORY_FORMAT,
+            start: ViewStart {
+                seq: first.seq,
+                timestamp: first.timestamp,
+                offset,
+            },
+            header: display_view::state_events(&events[..start]),
+        };
+        let read = crate::events::read_view_records(path, offset, u64::MAX).ok()??;
+        let mut index = TailIndex::new(&cache, &read, log_stamp(path).ok()??)?;
+        index.note_runs(&events[start..]);
+        Some(index)
+    }
+
+    pub(super) fn page(
+        &self,
+        path: &Path,
+        before: u64,
+        view: EventsView,
+        budget: usize,
+        delta: bool,
+    ) -> Option<OlderPage> {
+        let count = usize::try_from(before.checked_sub(self.start.seq)?).ok()?;
+        let line = self.lines.get(count)?;
+        if count < 2
+            || (!view.is_full() && line.display_before <= budget)
+            || log_stamp(path).ok()?? != self.stamp
+        {
+            return None;
+        }
+        let (start, offset, header) = self
+            .marks
+            .iter()
+            .rev()
+            .find(|(i, _)| {
+                *i <= count - 2
+                    && line
+                        .display_before
+                        .saturating_sub(self.lines[*i].display_before)
+                        > budget
+            })
+            .map_or((0, self.start.offset, &self.header), |(i, header)| {
+                (*i, self.lines[*i - 1].end, header)
+            });
+        // Include the client's boundary line in the read, not in the page.
+        let mut read = crate::events::read_view_records(path, offset, line.end).ok()??;
+        let boundary = read.records.pop()?;
+        let first = read.records.first()?;
+        if read.records.len() != count - start
+            || header.first()?.as_ref() != &read.creation
+            || first.seq != self.start.seq + start as u64
+            || first.timestamp != self.lines[start].timestamp
+            || boundary.seq != before
+            || boundary.timestamp != line.timestamp
+            || read.ends.last()? != &line.end
+        {
+            return None;
+        }
+        let mut reader = display_view::OlderPageReader::after_prefix(view, budget, header.clone());
+        for event in read.records {
+            reader.observe(Arc::new(event));
+        }
+        if !reader.suffix_is_sufficient() {
+            return None;
+        }
+        let page = OlderPage {
+            header_at_end: delta.then(|| reader.header_at_end()),
+            window: reader.finish(),
+        };
+        (log_stamp(path).ok()?? == self.stamp).then_some(page)
+    }
 }
 
 /// The cache of the session in `dir`, whose log is `events_path`, with the
 /// log read from its boundary on; `None` when there is none, or it does not
 /// match the log.
 pub(super) fn read_view(dir: &Path, events_path: &Path) -> Option<CachedView> {
+    let stamp = log_stamp(events_path).ok().flatten();
     let bytes = cookie_agent_models::secure_store::read_replaced(&dir.join(VIEW_FILE)).ok()?;
     let cache = cookie_agent_protocol::read_stored_history(|| {
         serde_json::from_slice::<ViewCache>(&bytes).ok()
@@ -65,14 +269,22 @@ pub(super) fn read_view(dir: &Path, events_path: &Path) -> Option<CachedView> {
     {
         return None;
     }
-    let events = crate::events::read_records_from(events_path, cache.start.offset).ok()??;
-    let first = events.first()?;
+    let read =
+        crate::events::read_view_records(events_path, cache.start.offset, u64::MAX).ok()??;
+    let first = read.records.first()?;
     if first.seq != cache.start.seq || first.timestamp != cache.start.timestamp {
         return None;
     }
+    let index = stamp
+        .filter(|stamp| {
+            bytes.len() <= TailIndex::MAX_CACHE_BYTES
+                && log_stamp(events_path).ok().flatten().as_ref() == Some(stamp)
+        })
+        .and_then(|stamp| TailIndex::new(&cache, &read, stamp));
     Some(CachedView {
+        index,
         header: cache.header,
-        events: events.into_iter().map(Arc::new).collect(),
+        events: read.records.into_iter().map(Arc::new).collect(),
     })
 }
 
@@ -384,6 +596,38 @@ impl SessionStore {
         Err(SessionError::TreeContended(id))
     }
 
+    /// Try an older page within a recent, verified cold tail. A miss, including
+    /// any read error, leaves the normal log open to validate and diagnose it.
+    pub fn page_from_tail(
+        &self,
+        id: SessionId,
+        before: u64,
+        view: EventsView,
+        budget: usize,
+        delta: bool,
+    ) -> Option<OlderPage> {
+        let index = self
+            .page_indexes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .iter()
+            .find(|index| index.id == id)
+            .cloned()?;
+        if self.get_resident(id).is_some()
+            || self
+                .read_only_logs
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .0
+                .iter()
+                .any(|entry| entry.id == id)
+        {
+            return None;
+        }
+        let path = self.resolve_dir(id).ok()?.join(EVENTS_FILE);
+        index.page(&path, before, view, budget, delta)
+    }
+
     /// The newest-first window of `id`, a session not resident whose log is
     /// `path`, from its view cache when that answers, else from the parsed
     /// log; with the sequence of the last event read.
@@ -399,6 +643,18 @@ impl SessionStore {
             && let Some(window) =
                 display_view::tail_window_after(&cached.header, &cached.events, view, budget)
         {
+            if let Some(mut index) = cached.index
+                && index.id == id
+            {
+                index.note_runs(&cached.events);
+                let mut indexes = self
+                    .page_indexes
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                indexes.retain(|index| index.id != id);
+                indexes.push_front(Arc::new(index));
+                indexes.truncate(READ_ONLY_LOG_CACHE_ENTRIES);
+            }
             let tip = cached.events.last().map_or(0, |event| event.seq);
             return Ok((window, tip));
         }
