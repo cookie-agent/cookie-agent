@@ -102,7 +102,7 @@ fn recorded_binding(
     run: RunId,
 ) -> Result<cookie_agent_protocol::FrozenModelBinding, EngineError> {
     let log = &projection.log;
-    let index = active_fallback_index(log, run)?;
+    let index = active_fallback_index(projection, run)?;
     let binding =
         |agent: &cookie_agent_protocol::AgentSnapshot| agent.selected_suffix().get(index).cloned();
     // The projection holds the run's snapshot, unless the run started after
@@ -127,13 +127,17 @@ fn recorded_binding(
     crate::policy::decode_binding(&binding)
 }
 
-/// The fallback `run` is on: its latest attempt or fallback. A pass from the
-/// run's start when it is the latest; from creation for an older run another
-/// has since tried a model after.
+/// The fallback `run` is on: its latest attempt or fallback, as the
+/// projection's runs hold it. A run missing from them takes a pass from its
+/// start when it is the latest, from creation otherwise.
 fn active_fallback_index(
-    log: &crate::events::EventLog,
+    projection: &crate::session::SessionProjection,
     run: RunId,
 ) -> Result<usize, crate::events::EventLogError> {
+    if let Some(projected) = projection.runs.get(&run) {
+        return Ok(projected.fallback_index as usize);
+    }
+    let log = &projection.log;
     match log.state().latest_fallback() {
         None => Ok(0),
         Some((latest, index)) if latest == run => Ok(index),

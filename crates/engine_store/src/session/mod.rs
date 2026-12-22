@@ -268,6 +268,20 @@ pub struct RunProjection {
     pub pending_calls: HashMap<ToolCallId, String>,
     /// The record that ended it, when one did.
     pub ended_seq: Option<u64>,
+    /// Its `run_started`.
+    pub started_seq: u64,
+    /// The model of its last attempt, when it made one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_attempt: Option<cookie_agent_protocol::ModelSelection>,
+    /// The fallback it is on: its latest attempt's, or a later
+    /// `model_fallback`'s.
+    #[serde(default)]
+    pub fallback_index: u32,
+    /// The record of the system prompt its requests carry: its latest
+    /// `system_prompt_composed`, else the prompt in force when it started
+    /// (`docs/site/specs/session-setup.md` section 5.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_seq: Option<u64>,
 }
 
 /// What a log's records fold to for a session: a [`SessionProjection`] without

@@ -382,12 +382,13 @@ attempt, so a log reads as recorded whatever the registry has now.
 **Finding a run's records without reading the whole log.** A run's
 selection and, in format 8, its snapshot come from the projection's runs
 (`RunProjection`). From phase 4 the projection also keeps each run's start
-sequence and its last attempt (resolved model and fallback index), so the
-last model and the binding of a run are read from the fold, or from one
-record at a known sequence. Until then, a run other than the latest that
-another run has since tried a model after, and a run older than the ended
-runs a windowed log keeps, take a pass over the log; the latest run's
-pass starts at its own `run_started` (`EventLog::history_for_run`).
+sequence, its last attempt (resolved model and fallback index), and the
+sequence of the prompt in force when it started or last composed, so the
+last model and the binding of a run are read from the fold, and its prompt
+from one record at a known sequence. Only a run the projection no longer
+holds (one older than the ended runs an ACP agent's window keeps) takes a
+pass over the log; the latest run's pass starts at its own `run_started`
+(`EventLog::history_for_run`), an older run's at creation.
 
 ## 7. A deleted agent
 

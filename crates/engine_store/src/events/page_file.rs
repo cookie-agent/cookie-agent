@@ -10,6 +10,9 @@ pub(crate) const FILE: &str = "page-bookmarks.jsonl";
 const SPACING: u64 = 96 * 1024;
 const MAX_RANGE: u64 = 4 * 1024 * 1024;
 const MAX_INDEX: u64 = 4 * 1024 * 1024;
+/// Raised when [`display_view::state_events`] picks a header differently,
+/// which makes older marks wrong.
+const VERSION: u32 = 1;
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 struct Line {
@@ -40,6 +43,8 @@ impl Line {
 
 #[derive(Serialize, Deserialize)]
 struct Mark {
+    #[serde(default)]
+    version: u32,
     history_format: u32,
     session: SessionId,
     previous: u64,
@@ -67,6 +72,7 @@ fn load(file: &Path, id: SessionId) -> Option<(Vec<Mark>, u64, u64)> {
             break;
         };
         if !line.ends_with(b"\n")
+            || mark.version != VERSION
             || mark.history_format != HISTORY_FORMAT
             || mark.session != id
             || mark.previous != seq
@@ -157,6 +163,7 @@ impl EventLog {
             }
         }
         let mark = Mark {
+            version: VERSION,
             history_format: HISTORY_FORMAT,
             session: id,
             previous: marks.last().map_or(0, |m| m.at.seq),

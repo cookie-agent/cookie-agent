@@ -274,9 +274,21 @@ pub struct ProjectionFoldState {
     /// asks of such a run how it ended.
     #[serde(with = "crate::events::sorted::map")]
     open_delegations: HashMap<cookie_agent_protocol::InvocationId, RunId>,
+    /// The record of the system prompt in force: the latest
+    /// `system_prompt_composed`, or a later `run_started` (or, before any
+    /// run, `session_created`) that carries its agent's
+    /// (`docs/site/specs/session-setup.md` section 5.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    prompt_seq: Option<u64>,
 }
 
 impl ProjectionFoldState {
+    /// The record of the system prompt in force, when one is.
+    #[must_use]
+    pub fn prompt_seq(&self) -> Option<u64> {
+        self.prompt_seq
+    }
+
     /// Whether the user or a delegation named the session: an automatic
     /// title no longer shows.
     pub fn titled_by_user(&self) -> bool {
@@ -369,7 +381,10 @@ impl ProjectionFolds {
             permission_mode: None,
             runtime_attachments: cookie_agent_protocol::RuntimeAttachmentFold::default(),
             automatic_title_eligible: AutomaticTitleEligibility::default().eligible(),
-            fold: ProjectionFoldState::default(),
+            fold: ProjectionFoldState {
+                prompt_seq: created_with.is_some().then_some(creation.seq),
+                ..ProjectionFoldState::default()
+            },
         })
     }
 
@@ -514,6 +529,10 @@ impl ProjectionFolds {
             }
             EventPayload::PermissionModeSet { mode } => {
                 self.permission_mode = Some(*mode);
+            }
+            // The prompt in force, whether or not a run wrote it.
+            EventPayload::SystemPromptComposed { .. } => {
+                self.fold.prompt_seq = Some(envelope.seq);
             }
             EventPayload::SessionProjectSet { project } => {
                 self.meta.project = project.clone();
@@ -708,6 +727,11 @@ impl ProjectionFolds {
                     FoldStep::Full { previous, .. } => previous,
                     FoldStep::Append => None,
                 };
+                // A run that records its agent records its prompt too; one
+                // that does not runs on the prompt in force.
+                if agent.is_some() {
+                    self.fold.prompt_seq = Some(envelope.seq);
+                }
                 self.status = SessionStatus::Running;
                 self.runs.insert(
                     run_id,
@@ -728,8 +752,34 @@ impl ProjectionFolds {
                         final_text: None,
                         pending_calls: HashMap::new(),
                         ended_seq: None,
+                        started_seq: envelope.seq,
+                        last_attempt: None,
+                        fallback_index: 0,
+                        prompt_seq: self.fold.prompt_seq,
                     },
                 );
+            }
+            EventPayload::ModelAttemptStarted {
+                fallback_index,
+                resolved_model,
+                ..
+            } => {
+                if let Some(run) = self.runs.get_mut(&run_id) {
+                    run.last_attempt = Some(resolved_model.selection.clone());
+                    run.fallback_index = *fallback_index;
+                }
+            }
+            EventPayload::ModelFallback {
+                to_fallback_index, ..
+            } => {
+                if let Some(run) = self.runs.get_mut(&run_id) {
+                    run.fallback_index = *to_fallback_index;
+                }
+            }
+            EventPayload::SystemPromptComposed { .. } => {
+                if let Some(run) = self.runs.get_mut(&run_id) {
+                    run.prompt_seq = Some(envelope.seq);
+                }
             }
             // User input is prompt history, not a lifecycle transition.
             EventPayload::UserInputSubmitted { content, .. } => {

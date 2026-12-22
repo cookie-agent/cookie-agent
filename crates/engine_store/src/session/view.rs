@@ -24,8 +24,10 @@ use crate::events::{OlderPage, VIEW_BUDGET};
 
 /// The cache's file in a session's directory.
 pub const VIEW_FILE: &str = "view.json";
-/// The version of [`VIEW_FILE`]'s shape this build reads and writes.
-const VIEW_VERSION: u32 = 1;
+/// The version of [`VIEW_FILE`]'s shape this build reads and writes, raised
+/// too when [`display_view::state_events`] picks a header differently (2:
+/// the latest `system_prompt_composed`, whatever run wrote it).
+const VIEW_VERSION: u32 = 2;
 #[derive(serde::Deserialize, serde::Serialize)]
 struct ViewCache {
     version: u32,

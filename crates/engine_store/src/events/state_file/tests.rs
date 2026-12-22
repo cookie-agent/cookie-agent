@@ -38,8 +38,8 @@ use crate::session::projection;
 /// Version 22: the index notes, of the checkpoints after the latest memory
 /// snapshot, whether one's summary carries memory (`memory_in_summary`).
 const RECORDED_DIGEST: (u32, &str) = (
-    22,
-    "9432bc9905f1fca3d00eb2b1c32169b6107c8b1d94e200e7e4e49f8e324bc097",
+    23,
+    "05c0ad21541548f33ae88a2330d6383b6aa0d9e0394e9435a0881f87200e6d38",
 );
 
 fn golden_root() -> PathBuf {

@@ -40,13 +40,15 @@ fn selection(model: &str) -> RunSelection {
 
 /// Runs `session` once and returns the run, after it ended.
 async fn run_once(fixture: &Fixture, session: SessionId) -> RunId {
+    static RUNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let id = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let engine = &fixture.engine;
     let started = start_run_when_idle(
         engine,
         RunStartParams {
             reset_fallback: false,
             session,
-            client_run_id: ClientRunId::new("setup-run").expect("run ID"),
+            client_run_id: ClientRunId::new(format!("setup-run-{id}")).expect("run ID"),
             selection: engine.session_model_selection(session).expect("selection"),
             content: "Go.".into(),
         },
@@ -176,4 +178,70 @@ async fn the_rules_between_runs_follow_an_edited_agent() {
         bash_effect(&fixture.engine, session),
         PermissionEffect::Deny
     );
+}
+
+/// A run's start, last attempt, fallback and prompt in force are folded into
+/// the projection's runs, so an older run's setup and prompt are read with
+/// no pass over the log, before and after a restart
+/// (`docs/site/specs/session-setup.md` section 6.2).
+#[tokio::test]
+async fn an_older_runs_setup_is_read_from_the_projection_with_no_pass() {
+    crate::session::skip_reference_fold();
+    let fixture = fixture();
+    let session = fixture
+        .engine
+        .create_session(selection(A))
+        .expect("session")
+        .session_id;
+    let older = run_once(&fixture, session).await;
+    run_once(&fixture, session).await;
+
+    let check = |engine: &crate::Engine| {
+        let projection = engine.inner.store.get(session).expect("projection");
+        let run = projection.runs.get(&older).expect("the older run");
+        let started = projection
+            .log
+            .events()
+            .into_iter()
+            .find(|event| {
+                event.run_id == Some(older)
+                    && matches!(event.payload, EventPayload::RunStarted { .. })
+            })
+            .expect("its start")
+            .seq;
+        assert_eq!(run.started_seq, started);
+        assert_eq!(
+            run.last_attempt
+                .as_ref()
+                .map(|model| model.model.to_string()),
+            Some(Z.to_owned())
+        );
+        assert_eq!(run.fallback_index, 1);
+        assert_eq!(run.prompt_seq, Some(started));
+
+        projection.log.take_history_calls_for_test();
+        let policy = engine
+            .resolved_run_policy(&projection, older)
+            .expect("resolved policy");
+        assert_eq!(policy.selected_suffix[0].selection.model.to_string(), Z);
+        let prompt = engine
+            .run_agent_prompt(session, older)
+            .expect("the prompt in force");
+        assert!(prompt.contains("Work."), "{prompt}");
+        // The one read is the prompt's record, by its sequence.
+        let calls = projection.log.take_history_calls_for_test();
+        assert!(
+            calls.len() == 1 && calls[0].contains("helpers.rs"),
+            "{calls:#?}"
+        );
+    };
+    check(&fixture.engine);
+
+    fixture.engine.shutdown().await;
+    let reopened = reopen_engine(&fixture);
+    reopened
+        .reload_configuration()
+        .await
+        .expect("reloaded configuration");
+    check(&reopened);
 }

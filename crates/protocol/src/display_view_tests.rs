@@ -307,7 +307,7 @@ fn composed_prompt(template: &StoredEvent, run: Option<crate::RunId>, text: &str
 }
 
 #[test]
-fn the_header_keeps_the_latest_runs_latest_composed_prompt() {
+fn the_header_keeps_the_latest_composed_prompt_whatever_run_wrote_it() {
     let events = coding();
     let starts = events
         .iter()
@@ -323,13 +323,15 @@ fn the_header_keeps_the_latest_runs_latest_composed_prompt() {
     log.push(composed_prompt(last, last.run_id, "newer"));
     let log = renumbered(log);
     assert_eq!(seqs(&state_events(&log)), [3, 5]);
-    // A run started since: its own prompt is its `run_started`'s.
+    // A run started since keeps it: a `run_started` need not carry a prompt,
+    // and the prompt in force is the latest composed
+    // (`docs/site/specs/session-setup.md` section 5.2).
     let mut next = log
         .iter()
         .map(|event| event.as_ref().clone())
         .collect::<Vec<_>>();
     next.push(first.clone());
-    assert_eq!(seqs(&state_events(&renumbered(next))), [6]);
+    assert_eq!(seqs(&state_events(&renumbered(next))), [5, 6]);
 }
 
 #[test]

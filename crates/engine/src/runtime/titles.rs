@@ -34,7 +34,7 @@ impl Engine {
             .as_ref()
             .filter(|current| current.agent == selection.agent)
             .map(|current| current.model.clone());
-        if let Some(model) = last_attempt_model(log, run)?
+        if let Some(model) = last_attempt_model(projection, run)?
             .into_iter()
             .chain(current)
             .find_map(|model| policy::live_model_selection(&runtime, &model))
@@ -258,13 +258,19 @@ fn run_selection(
     .ok_or(EngineError::MissingRun(run))
 }
 
-/// The model of `run`'s last attempt, if it made one. A pass from the run's
-/// start when it is the latest; from creation for an older run another has
-/// since tried a model after.
+/// The model of `run`'s last attempt, if it made one, as the projection's
+/// runs hold it. A run missing from them (one that started after the
+/// projection was taken, or one older than the ended runs an ACP agent's
+/// window keeps) takes a pass from its start when it is the latest, from
+/// creation otherwise.
 fn last_attempt_model(
-    log: &crate::events::EventLog,
+    projection: &crate::session::SessionProjection,
     run: RunId,
 ) -> Result<Option<cookie_agent_protocol::ModelSelection>, EngineError> {
+    if let Some(projected) = projection.runs.get(&run) {
+        return Ok(projected.last_attempt.clone());
+    }
+    let log = &projection.log;
     if let Some(model) = log.state().last_attempt_model(run) {
         return Ok(Some(model.selection.clone()));
     }

@@ -293,8 +293,9 @@ impl Superseded {
 /// folds before a window that starts after `prefix` so that its state ends
 /// where a full replay's would.
 ///
-/// They are the latest `run_started`, its latest `system_prompt_composed`,
-/// and its `run_finished`, the latest `memory_loaded`,
+/// They are the latest `run_started` and its `run_finished`, the latest
+/// `system_prompt_composed` (the prompt in force, whatever run wrote it;
+/// `docs/site/specs/session-setup.md` section 5.2), the latest `memory_loaded`,
 /// `model_tools_published`, `acp_session_started`, and
 /// `session_model_selected`; the session's `session_created`; the latest ACP
 /// commands, options, starting options, and context use, each event holding
@@ -322,10 +323,9 @@ pub fn state_events(prefix: &[Arc<StoredEvent>]) -> Vec<Arc<StoredEvent>> {
     for event in prefix.iter().rev() {
         match &event.payload {
             EventPayload::RunStarted { .. } if latest.insert("run_started") => take(event),
-            // The latest run's system prompt, when a checkpoint inside it
-            // composed it afresh.
+            // The prompt in force, whatever run composed it.
             EventPayload::SystemPromptComposed { .. }
-                if !latest.contains("run_started") && latest.insert("system_prompt_composed") =>
+                if latest.insert("system_prompt_composed") =>
             {
                 take(event);
             }

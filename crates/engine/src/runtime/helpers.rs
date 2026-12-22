@@ -84,10 +84,11 @@ impl Engine {
         Ok(self.inner.store.log(session_id)?.physical_model_turns() + 1)
     }
 
-    /// The system prompt `run_id`'s requests carry: the latest one a
-    /// checkpoint inside the run composed afresh, or the one its
-    /// `run_started` froze (`docs/site/specs/forever-sessions.md` section
-    /// 5.2).
+    /// The system prompt `run_id`'s requests carry: its latest
+    /// `system_prompt_composed`, else the prompt in force when it started
+    /// (`docs/site/specs/session-setup.md` section 5.2). The latest run's
+    /// records are in the log's state; an older run's are named by the
+    /// projection's run and read alone.
     pub(super) fn run_agent_prompt(
         &self,
         session_id: SessionId,
@@ -95,26 +96,40 @@ impl Engine {
     ) -> Result<String, EngineError> {
         let projection = self.inner.store.get(session_id)?;
         let log = &projection.log;
-        let prompt = |event: &cookie_agent_protocol::StoredEvent| match &event.payload {
-            Event::RunStarted { agent, .. } if event.run_id == Some(run_id) => {
+        let in_force = |event: &cookie_agent_protocol::StoredEvent| match &event.payload {
+            Event::RunStarted { agent, .. } => {
                 agent.as_ref().map(|agent| agent.composed_prompt.clone())
             }
             Event::SystemPromptComposed {
                 composed_prompt, ..
-            } if event.run_id == Some(run_id) => Some(composed_prompt.clone()),
+            } => Some(composed_prompt.clone()),
+            Event::SessionCreated { creation_agent, .. } => creation_agent
+                .as_ref()
+                .map(|agent| agent.composed_prompt.clone()),
             _ => None,
         };
-        // The run asked about is nearly always the latest.
         let state = log.state();
         let latest = state
             .run_prompt(run_id)
             .or_else(|| state.run_started(run_id))
-            .and_then(|event| prompt(event));
-        match latest {
-            Some(prompt) => Some(prompt),
-            None => log.history_for_run(Some(run_id)).last_map_ok(prompt)?,
+            .and_then(|event| in_force(event));
+        if let Some(prompt) = latest {
+            return Ok(prompt);
         }
-        .ok_or(EngineError::MissingRun(run_id))
+        if let Some(seq) = projection.runs.get(&run_id).and_then(|run| run.prompt_seq)
+            && let Some(prompt) = log.history_range(seq..=seq)?.find_map_ok(in_force)?
+        {
+            return Ok(prompt);
+        }
+        // A run the projection no longer holds.
+        let own = |event: &cookie_agent_protocol::StoredEvent| {
+            (event.run_id == Some(run_id))
+                .then(|| in_force(event))
+                .flatten()
+        };
+        log.history_for_run(Some(run_id))
+            .last_map_ok(own)?
+            .ok_or(EngineError::MissingRun(run_id))
     }
 }
 
