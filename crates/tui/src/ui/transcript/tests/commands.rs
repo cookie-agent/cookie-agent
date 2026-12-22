@@ -1141,6 +1141,27 @@ async fn a_wide_screen_lists_sessions_in_a_sidebar_that_switches_and_hides() {
 }
 
 #[tokio::test]
+async fn find_and_copy_agree_on_the_line_of_a_notice_after_the_transcript() {
+    let (mut app, _, _) = app_with_user_messages().await;
+    app.transient_notices.push("Äpfel".into());
+    rendered_frame(&mut app, 100, 30);
+    app.handle_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL))
+        .await;
+    for character in "äpfel".chars() {
+        app.handle_key(key(KeyCode::Char(character))).await;
+    }
+    let find = app.ux.find.as_ref().expect("find bar");
+    assert_eq!(find.hits.len(), 1);
+    let line = find.hits[0].line;
+    assert_eq!(line, app.layout_cache.layout.lines.len() + 1);
+    app.selection = Some(TextSelection::Conversation {
+        anchor: (line, 0),
+        head: (line, u16::MAX),
+    });
+    assert!(app.selected_text().unwrap().contains("Äpfel"));
+}
+
+#[tokio::test]
 async fn ctrl_f_finds_text_in_the_conversation_and_steps_through_it() {
     let mut app = test_app().await;
     let session = SessionId::new_v7();

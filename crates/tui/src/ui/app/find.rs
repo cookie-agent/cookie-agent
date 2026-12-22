@@ -46,7 +46,11 @@ fn char_hits(text: &[char], query: &[char]) -> Vec<usize> {
 }
 
 fn lowercase(character: char) -> char {
-    character.to_lowercase().next().unwrap_or(character)
+    if character.is_ascii() {
+        character.to_ascii_lowercase()
+    } else {
+        character.to_lowercase().next().unwrap_or(character)
+    }
 }
 
 impl App {
@@ -128,12 +132,10 @@ impl App {
         };
         let mut hits = Vec::new();
         if !query.is_empty() {
-            for (line_index, line) in self.conversation_chain(width).iter().enumerate() {
-                let text = line
-                    .spans
-                    .iter()
-                    .flat_map(|span| span.content.chars())
-                    .collect::<Vec<_>>();
+            let mut text = Vec::new();
+            self.visit_conversation_lines(width, |line_index, line| {
+                text.clear();
+                text.extend(line.spans.iter().flat_map(|span| span.content.chars()));
                 hits.extend(
                     char_hits(&text, &query)
                         .into_iter()
@@ -143,7 +145,7 @@ impl App {
                             nth,
                         }),
                 );
-            }
+            });
         }
         if let Some(find) = self.ux.find.as_mut() {
             find.current = find.current.min(hits.len().saturating_sub(1));

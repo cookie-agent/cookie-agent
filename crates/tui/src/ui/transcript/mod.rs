@@ -1792,6 +1792,7 @@ impl SplicedRows {
     }
 
     /// Every spliced line, copied out.
+    #[cfg(test)]
     pub(super) fn materialize<L: LineSource + ?Sized>(&self, base: &L) -> Vec<Line<'static>> {
         (0..self.len(base.line_count()))
             .filter_map(|index| self.line(base, index).cloned())
@@ -2296,11 +2297,13 @@ impl App {
         }
     }
 
-    /// The full rendered conversation chain — transcript lines plus the
-    /// notice block — for selection extraction. The cached layout is exactly
-    /// what the last frame rendered at this width, so logical-line
-    /// coordinates from the mouse map one-to-one.
-    pub(super) fn conversation_chain(&self, width: u16) -> Vec<Line<'static>> {
+    /// Walk the same logical lines for find and copy without duplicating
+    /// the cached transcript's strings and spans.
+    pub(super) fn visit_conversation_lines(
+        &self,
+        width: u16,
+        mut visit: impl FnMut(usize, &Line<'static>),
+    ) {
         // A new-session draft shows the fresh session it will create, not the
         // conversation still selected behind it.
         let viewed = self.viewed_session();
@@ -2310,26 +2313,29 @@ impl App {
             .and_then(|session_id| self.store.sessions.get(&session_id))
             .is_none_or(|state| state.transcript.is_empty() && state.run_snapshot.is_none());
         let descendant_events = self.viewed_descendant_events();
-        let mut notices = self.notice_lines(width);
-        let base = if session_present && !transcript_empty {
-            self.layout_cache.layout.lines.to_vec()
+        let empty;
+        let base: &dyn LineSource = if session_present && !transcript_empty {
+            &self.layout_cache.layout.lines
         } else {
-            empty_conversation_lines(self.empty_conversation(), width, &self.theme)
+            empty = empty_conversation_lines(self.empty_conversation(), width, &self.theme);
+            &empty
         };
-        let mut lines = match self.spliced_conversation_rows(
-            width,
-            &base,
-            &descendant_events,
-            &mut EventRowLayouts::new(),
-        ) {
-            Some(spliced) => spliced.materialize(&base),
-            None => base,
-        };
-        if !lines.is_empty() && !notices.is_empty() {
+        let spliced = self
+            .spliced_conversation_rows(width, base, &descendant_events, &mut EventRowLayouts::new())
+            .unwrap_or_default();
+        let len = spliced.len(base.line_count());
+        for index in 0..len {
+            if let Some(line) = spliced.line(base, index) {
+                visit(index, line);
+            }
+        }
+        let mut notices = self.notice_lines(width);
+        if len > 0 && !notices.is_empty() {
             notices.insert(0, Line::default());
         }
-        lines.extend(notices);
-        lines
+        for (index, line) in notices.iter().enumerate() {
+            visit(len + index, line);
+        }
     }
 
     /// The currently selected text, mapped from content coordinates back to
@@ -2344,8 +2350,13 @@ impl App {
                     .hit_map
                     .conversation
                     .map_or(0, |viewport| viewport.width);
-                let lines = self.conversation_chain(width);
-                extract_selection(&lines, start, end, &self.theme)
+                let mut lines = Vec::new();
+                self.visit_conversation_lines(width, |index, line| {
+                    if (start.0..=end.0).contains(&index) {
+                        lines.push(line.clone());
+                    }
+                });
+                extract_selection(&lines, (0, start.1), (end.0 - start.0, end.1), &self.theme)
             }
             TextSelection::Composer { .. } => {
                 let (start, end) = selection.byte_range();
