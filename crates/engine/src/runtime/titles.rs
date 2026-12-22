@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use cookie_agent_protocol::{
     InternalAgentKind, RunId, SessionId, SessionOrigin, SessionTitle, SessionTitleChange,
     StoredEvent,
@@ -12,40 +10,50 @@ use super::{
     helpers::truncate_utf8,
     internal_agents::{expand_internal_prompt, internal_text_history},
 };
-use crate::{
-    policy::{FrozenRunPolicy, policy_from_snapshot},
-    runtime_snapshot::PublishedRuntime,
-};
+use crate::policy::{self, FrozenRunPolicy};
 
 impl Engine {
-    pub(crate) fn historical_run_runtime(
+    /// `run`'s setup when the run is not live
+    /// (`docs/site/specs/session-setup.md` section 6.2): the agent of its
+    /// selection as the registry has it now, with that agent's current
+    /// permissions and internal agents, running first the model of the run's
+    /// last attempt, else the session's current model. What is gone is
+    /// repaired as a run of the session repairs it.
+    pub(crate) fn resolved_run_policy(
         &self,
-        _run: RunId,
-    ) -> Result<Arc<PublishedRuntime>, EngineError> {
-        Ok(self.current_runtime())
-    }
-
-    pub(crate) fn historical_title_policy(
-        &self,
-        log: &crate::events::EventLog,
+        projection: &crate::session::SessionProjection,
         run: RunId,
     ) -> Result<FrozenRunPolicy, EngineError> {
-        let (agent, suffix, internal_agents, preset) = latest_run_policy(log, run)?;
-        let runtime = self.historical_run_runtime(run)?;
-        let agents = Arc::clone(&runtime.agents);
-        let mut policy = policy_from_snapshot(
-            agent,
-            suffix,
-            agents,
-            runtime,
-            crate::policy::ResultLimits::from_config(&self.inner.config.load().runtime),
-            self.inner.config.load().runtime.model_retry,
-            // Titles are generated for root sessions only.
-            cookie_agent_config::CacheLayer::Root,
-        )?;
-        policy.preset = preset;
-        policy.internal_agents = internal_agents;
-        policy.historical_delegation = true;
+        let log = &projection.log;
+        let mut selection = run_selection(log, run)?;
+        let runtime = self.current_runtime();
+        let current = log
+            .state()
+            .model()
+            .selection
+            .as_ref()
+            .filter(|current| current.agent == selection.agent)
+            .map(|current| current.model.clone());
+        if let Some(model) = last_attempt_model(log, run)?
+            .into_iter()
+            .chain(current)
+            .find_map(|model| policy::live_model_selection(&runtime, &model))
+        {
+            selection.model = model;
+        }
+        let memory = self.memory_variables(projection.meta.session_id);
+        let (mut policy, _) = match &projection.meta.origin {
+            SessionOrigin::Root => self.freeze_root_selection(&selection, true, None, &memory)?,
+            SessionOrigin::Delegated { .. } => self.freeze_delegated_selection(
+                &projection.creation_agent,
+                projection.meta.creation_selection.preset.as_deref(),
+                &selection,
+                None,
+                policy::ResultLimits::from_config(&self.inner.config.load().runtime),
+                &memory,
+            )?,
+        };
+        policy.internal_agents = self.freeze_internal_agent_definitions(&policy)?;
         Ok(policy)
     }
 
@@ -189,12 +197,11 @@ impl Engine {
         let Some((run, input_through_seq)) = projection.log.state().latest_turn() else {
             return Ok(());
         };
-        let frozen = self.historical_title_policy(&projection.log, run)?;
-        let active_index = active_fallback_index(&projection.log, run)?;
+        let resolved = self.resolved_run_policy(&projection, run)?;
         let internal = self.internal_agent_policy(
             InternalAgentKind::SessionTitle,
-            &frozen,
-            frozen.active_suffix(active_index).first(),
+            &resolved,
+            resolved.selected_suffix.first(),
         )?;
         self.maybe_generate_session_title(
             session,
@@ -229,77 +236,48 @@ fn title_prompt<'a>(
     )
 }
 
-type PersistedRunPolicy = (
-    cookie_agent_protocol::AgentSnapshot,
-    Vec<cookie_agent_protocol::FrozenModelBinding>,
-    Vec<cookie_agent_protocol::FrozenInternalAgentDefinition>,
-    Option<String>,
-);
-
-pub(super) fn latest_run_policy(
+/// The selection `run` started with, by its `run_started`.
+fn run_selection(
     log: &crate::events::EventLog,
-    run_id: RunId,
-) -> Result<PersistedRunPolicy, EngineError> {
-    let policy_of = |event: &StoredEvent| match &event.payload {
-        Event::RunStarted {
-            agent,
-            internal_agents,
-            selection,
-            ..
-        } if event.run_id == Some(run_id) => Some((
-            agent.as_ref().clone(),
-            internal_agents.clone(),
-            selection.preset.clone(),
-        )),
+    run: RunId,
+) -> Result<cookie_agent_protocol::RunSelection, EngineError> {
+    let selection_of = |event: &StoredEvent| match &event.payload {
+        Event::RunStarted { selection, .. } if event.run_id == Some(run) => Some(selection.clone()),
         _ => None,
     };
     // The run asked about is nearly always the latest.
-    let found = match log.state().run_started(run_id) {
-        Some(started) => policy_of(started),
-        None => log.history()?.find_map_ok(policy_of)?,
-    };
-    let (agent, internal_agents, preset) = found.ok_or(EngineError::MissingRun(run_id))?;
-    let suffix = crate::policy::decode_bindings(agent.selected_suffix())?;
-    Ok((agent, suffix, internal_agents, preset))
+    match log.state().run_started(run) {
+        Some(started) => selection_of(started),
+        None => log.history()?.find_map_ok(selection_of)?,
+    }
+    .ok_or(EngineError::MissingRun(run))
 }
 
-/// The agent `run_id` ran, by its `run_started`.
+/// The model of `run`'s last attempt, if it made one. A pass over the log
+/// only for a run another has since tried a model after.
+fn last_attempt_model(
+    log: &crate::events::EventLog,
+    run: RunId,
+) -> Result<Option<cookie_agent_protocol::ModelSelection>, EngineError> {
+    if let Some(model) = log.state().last_attempt_model(run) {
+        return Ok(Some(model.selection.clone()));
+    }
+    Ok(log.history()?.last_map_ok(|event| match &event.payload {
+        Event::ModelAttemptStarted { resolved_model, .. } if event.run_id == Some(run) => {
+            Some(resolved_model.selection.clone())
+        }
+        _ => None,
+    })?)
+}
+
+/// The agent `run` ran, by its `run_started`.
 pub(crate) fn latest_run_agent(
     log: &crate::events::EventLog,
-    run_id: RunId,
+    run: RunId,
 ) -> Option<cookie_agent_protocol::AgentId> {
-    latest_run_policy(log, run_id)
+    run_selection(log, run)
         .ok()
-        .map(|(agent, ..)| agent.agent)
-}
-
-/// The fallback `run_id` is on: its latest attempt or fallback. A pass over the
-/// log only for a run another has since tried a model after.
-pub(crate) fn active_fallback_index(
-    log: &crate::events::EventLog,
-    run_id: RunId,
-) -> Result<usize, crate::events::EventLogError> {
-    match log.state().latest_fallback() {
-        None => Ok(0),
-        Some((run, index)) if run == run_id => Ok(index),
-        Some(_) => Ok(log
-            .history()?
-            .last_map_ok(|event| {
-                if event.run_id != Some(run_id) {
-                    return None;
-                }
-                match &event.payload {
-                    Event::ModelAttemptStarted { fallback_index, .. } => {
-                        Some(*fallback_index as usize)
-                    }
-                    Event::ModelFallback {
-                        to_fallback_index, ..
-                    } => Some(*to_fallback_index as usize),
-                    _ => None,
-                }
-            })?
-            .unwrap_or(0)),
-    }
+        .map(|selection| selection.agent)
 }
 
 pub(super) fn validate_generated_title(value: &str, max_chars: usize) -> Option<SessionTitle> {

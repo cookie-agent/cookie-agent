@@ -19,7 +19,6 @@ use oven_sdk::{
 use std::sync::atomic::Ordering;
 use tokio_util::sync::CancellationToken;
 
-use super::titles::active_fallback_index;
 use super::{
     Engine, EngineError, Event, FrozenInternalAgentPolicy, InternalAgentExecution,
     InternalAgentHistoryInput, SessionCommand, internal_agents::internal_agent_output_limit,
@@ -303,19 +302,17 @@ impl Engine {
             .last_run_started()
             .map(|(_, run, _)| run)
             .ok_or(EngineError::NoRunnableModel)?;
-        let mut policy = self.historical_title_policy(&projection.log, run)?;
+        let mut policy = self.resolved_run_policy(&projection, run)?;
         // The tools a run of the session would send now, as automatic
         // compaction sends its run's: the summary request stays a prefix of
         // the conversation's, for its cache and for the reasoning it
-        // replays. Delegation targets come from the registry and the goal
-        // tools are offered as at run admission.
-        policy.historical_delegation = false;
+        // replays. The goal tools are offered as at run admission.
         policy.goal_tools_enabled = matches!(
             projection.meta.origin,
             cookie_agent_protocol::SessionOrigin::Root
         ) && (policy.acp_agent().is_none()
             || projection.log.state().producers().goal_is_open());
-        let binding = active_compaction_binding(&policy, &projection.log, run)?;
+        let binding = active_compaction_binding(&policy)?;
         let internal_policy = self.internal_agent_policy(
             InternalAgentKind::ContextCompaction,
             &policy,
@@ -1593,14 +1590,14 @@ impl Drop for ManualCompaction<'_> {
     }
 }
 
-pub(crate) fn active_compaction_binding<'a>(
-    policy: &'a FrozenRunPolicy,
-    log: &crate::events::EventLog,
-    run: RunId,
-) -> Result<&'a cookie_agent_protocol::FrozenModelBinding, EngineError> {
+/// The model a past run's resolved policy ([`Engine::resolved_run_policy`])
+/// compacts with: its first, the model the run tried last.
+pub(crate) fn active_compaction_binding(
+    policy: &FrozenRunPolicy,
+) -> Result<&cookie_agent_protocol::FrozenModelBinding, EngineError> {
     policy
         .selected_suffix
-        .get(active_fallback_index(log, run)?)
+        .first()
         .ok_or(EngineError::NoRunnableModel)
 }
 

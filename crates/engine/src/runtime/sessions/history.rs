@@ -1,7 +1,7 @@
-use cookie_agent_protocol::{EventPayload, SessionId};
+use cookie_agent_protocol::{EventPayload, RunId, SessionId, StoredEvent};
 
 use crate::model_history;
-use crate::runtime::{Engine, EngineError, compaction::active_compaction_binding};
+use crate::runtime::{Engine, EngineError};
 
 /// Selects the history projection returned by [`Engine::get_history`].
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -55,8 +55,7 @@ impl Engine {
             .latest_run_started()
             .and_then(|started| started.run_id)
             .ok_or(EngineError::NoRunnableModel)?;
-        let policy = self.historical_title_policy(&log, run)?;
-        let binding = active_compaction_binding(&policy, &log, run)?;
+        let binding = &recorded_binding(&log, run)?;
         let composed_prompt = self.run_agent_prompt(session, run)?;
         match view {
             EngineHistoryView::Assembled => {
@@ -92,5 +91,57 @@ impl Engine {
                 &composed_prompt,
             )?),
         }
+    }
+}
+
+/// The binding the log recorded for the model `run` tried last. The history
+/// views show what the log holds, whatever the registry has now.
+fn recorded_binding(
+    log: &crate::events::EventLog,
+    run: RunId,
+) -> Result<cookie_agent_protocol::FrozenModelBinding, EngineError> {
+    let index = active_fallback_index(log, run)?;
+    let binding = |event: &StoredEvent| match &event.payload {
+        EventPayload::RunStarted { agent, .. } if event.run_id == Some(run) => {
+            Some(agent.selected_suffix().get(index).cloned())
+        }
+        _ => None,
+    };
+    // The run asked about is nearly always the latest.
+    let binding = match log.state().run_started(run) {
+        Some(started) => binding(started),
+        None => log.history()?.find_map_ok(binding)?,
+    }
+    .ok_or(EngineError::MissingRun(run))?
+    .ok_or(EngineError::NoRunnableModel)?;
+    crate::policy::decode_binding(&binding)
+}
+
+/// The fallback `run` is on: its latest attempt or fallback. A pass over the
+/// log only for a run another has since tried a model after.
+fn active_fallback_index(
+    log: &crate::events::EventLog,
+    run: RunId,
+) -> Result<usize, crate::events::EventLogError> {
+    match log.state().latest_fallback() {
+        None => Ok(0),
+        Some((latest, index)) if latest == run => Ok(index),
+        Some(_) => Ok(log
+            .history()?
+            .last_map_ok(|event| {
+                if event.run_id != Some(run) {
+                    return None;
+                }
+                match &event.payload {
+                    EventPayload::ModelAttemptStarted { fallback_index, .. } => {
+                        Some(*fallback_index as usize)
+                    }
+                    EventPayload::ModelFallback {
+                        to_fallback_index, ..
+                    } => Some(*to_fallback_index as usize),
+                    _ => None,
+                }
+            })?
+            .unwrap_or(0)),
     }
 }

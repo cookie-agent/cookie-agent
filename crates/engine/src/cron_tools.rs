@@ -516,7 +516,8 @@ impl Engine {
                 .store
                 .get(session)
                 .map_err(|error| refused(error.to_string()))?
-                .creation_agent
+                .meta
+                .creation_selection
                 .agent
                 .clone(),
         };

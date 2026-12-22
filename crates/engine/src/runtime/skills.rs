@@ -12,8 +12,8 @@ use cookie_agent_protocol::{
 
 use super::{ActiveRun, Engine, EngineError};
 use crate::exposure::Layers;
+use crate::policy::FrozenRunPolicy;
 use crate::{ToolCall, TurnAgentContext};
-use crate::{permissions, policy::FrozenRunPolicy};
 pub const RESERVED_STAGED_SKILL_PREFIX: &str = "\0cookie-staged-skill:";
 
 /// Skill runtime state owned by [`super::Inner`].
@@ -251,7 +251,7 @@ impl Engine {
 
     pub fn skill_tool_available(&self, session: SessionId) -> Result<bool, EngineError> {
         let projection = self.inner.store.get(session)?;
-        let policy = permissions::governing_agent_for_skills(&projection);
+        let policy = self.governing_agent(&projection);
         let layers = Layers::new(&policy.exposure, &projection.tool_exposure, false);
         let view = self.session_skills(session)?;
         Ok(view
@@ -347,7 +347,7 @@ impl Engine {
 
     pub fn list_skills(&self, session: SessionId) -> Result<SkillsListResult, EngineError> {
         let projection = self.inner.store.get(session)?;
-        let policy = permissions::governing_agent_for_skills(&projection);
+        let policy = self.governing_agent(&projection);
         let layers = Layers::new(&policy.exposure, &projection.tool_exposure, false);
         let view = self.session_skills(session)?;
         let mut skills = view
@@ -414,7 +414,7 @@ impl Engine {
         args: &str,
     ) -> Result<SkillsGetResult, EngineError> {
         let projection = self.inner.store.get(session)?;
-        let policy = permissions::governing_agent_for_skills(&projection);
+        let policy = self.governing_agent(&projection);
         let layers = Layers::new(&policy.exposure, &projection.tool_exposure, false);
         let view = self.session_skills(session)?;
         let visible =

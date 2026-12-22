@@ -48,7 +48,6 @@ pub(crate) struct FrozenRunPolicy {
     pub agent: protocol::AgentSnapshot,
     pub preset: Option<String>,
     pub internal_agents: Vec<protocol::FrozenInternalAgentDefinition>,
-    pub historical_delegation: bool,
     pub goal_tools_enabled: bool,
     /// Where the composed prompt carries its prompt blocks (stable prefix
     /// spec, section 6), recorded as admission composes them.
@@ -141,13 +140,6 @@ impl FrozenRunPolicy {
     }
 
     pub(crate) fn delegation_target_available(&self, target: &protocol::AgentId) -> bool {
-        if self.historical_delegation {
-            return self
-                .agent
-                .delegation
-                .as_ref()
-                .is_some_and(|delegation| delegation.targets.contains(target));
-        }
         self.registry.get(target).is_some_and(|agent| {
             agent.document.frontmatter.enabled
                 && matches!(
@@ -654,7 +646,6 @@ fn freeze_with_bindings(
         agent: snapshot,
         preset,
         internal_agents: Vec::new(),
-        historical_delegation: false,
         goal_tools_enabled: false,
         prompt_blocks: Vec::new(),
         prompt_blocks_live: None,
@@ -669,6 +660,7 @@ fn freeze_with_bindings(
     })
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn policy_from_snapshot(
     agent: protocol::AgentSnapshot,
@@ -698,7 +690,6 @@ pub(crate) fn policy_from_snapshot(
         agent,
         preset,
         internal_agents: Vec::new(),
-        historical_delegation: false,
         goal_tools_enabled: false,
         prompt_blocks: Vec::new(),
         prompt_blocks_live: None,
@@ -741,6 +732,7 @@ pub(crate) fn persisted_binding(
 
 /// Decodes the complete bindings of stored fallback entries, failing when
 /// any one is not a binding this build can run.
+#[cfg(test)]
 pub(crate) fn decode_bindings(
     bindings: &[protocol::PersistedModelBinding],
 ) -> Result<Vec<protocol::FrozenModelBinding>, EngineError> {
@@ -1649,7 +1641,6 @@ pub(crate) fn freeze_acp_agent_policy(
             agent: snapshot,
             preset: registry.preset().map(str::to_owned),
             internal_agents: Vec::new(),
-            historical_delegation: false,
             goal_tools_enabled: false,
             prompt_blocks: Vec::new(),
             prompt_blocks_live: None,

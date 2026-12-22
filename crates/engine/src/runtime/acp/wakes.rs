@@ -438,7 +438,7 @@ impl Engine {
         if !projection.log.is_acp_subagent() {
             return Ok(());
         }
-        let agent = projection.creation_agent.agent.clone();
+        let agent = projection.meta.creation_selection.agent.clone();
         let producers = self.goal_producer_projection(session)?;
         let mut dropped = false;
         for message in producers.messages.iter().filter(|message| {

@@ -909,11 +909,12 @@ async fn golden_logs_assemble_from_their_model_context_as_from_the_whole_log() {
             let mut bindings = vec![crate::test_support::model_binding()];
             for (index, event) in events.iter().enumerate() {
                 state.observe(event);
-                if let EventPayload::RunStarted { .. } = &event.payload
-                    && let Some(run) = event.run_id
-                    && let Ok(policy) = opened.engine.historical_title_policy(&log, run)
+                // The model the run bound, as its log recorded it.
+                if let EventPayload::RunStarted { agent, .. } = &event.payload
+                    && let Some(binding) = agent.selected_suffix().first()
+                    && let Ok(binding) = crate::policy::decode_binding(binding)
                 {
-                    bindings.extend(policy.selected_suffix.first().cloned());
+                    bindings.push(binding);
                 }
                 let boundary = index + 1 == events.len()
                     || matches!(

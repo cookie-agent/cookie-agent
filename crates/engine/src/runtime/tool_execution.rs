@@ -710,7 +710,7 @@ impl Engine {
                  your harness rather than by cookie, and cookie cannot deliver a background \
                  result to you. Run the call in the foreground (leave out `background`), or \
                  use your harness's own tools to run work in the background.",
-                session.creation_agent.agent
+                session.meta.creation_selection.agent
             )),
             Ok(_) if acp_subagent => Ok(None),
             result => result,

@@ -28,7 +28,7 @@ impl Engine {
         session_id: SessionId,
     ) -> Result<SessionToolsGetResult, EngineError> {
         let projection = self.inner.store.get(session_id)?;
-        let agent = crate::permissions::governing_agent(&projection);
+        let agent = self.governing_agent(&projection);
         let acp = self
             .current_runtime()
             .agents

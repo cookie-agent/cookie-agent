@@ -162,7 +162,7 @@ impl Engine {
         }
         let current = self.current_runtime();
         for projection in self.inner.store.all() {
-            let agent = crate::permissions::governing_agent(&projection);
+            let agent = self.governing_agent(&projection);
             let acp = current
                 .agents
                 .get(&agent.agent)

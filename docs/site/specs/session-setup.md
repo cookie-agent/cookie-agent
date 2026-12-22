@@ -364,6 +364,17 @@ the handoff's outgoing run). When the run is live, its in-memory policy is
 used, as today. When the model is gone, the session's current model is used;
 when the agent is gone, section 7 applies.
 
+This is `Engine::resolved_run_policy`: it freezes the selection through
+admission's own `freeze_root_selection` and `freeze_delegated_selection`, and
+its first model is the one it resolved. `Engine::governing_agent` takes the
+live run's policy, else lays the session's agent's current rules and tool
+exposure over the latest stored snapshot, with no agent rules when the agent
+is gone. **Until phase 6,** a past run whose agent is gone is repaired as
+admission repairs it, to the default agent. The history views
+(`sessions/history.rs`: `session.history`, and the context a delegated child
+inherits) keep assembling with the binding the run recorded for its last
+attempt, so a log reads as recorded whatever the registry has now.
+
 ## 7. A deleted agent
 
 An agent is **deleted** for a session when the session's agent is not in

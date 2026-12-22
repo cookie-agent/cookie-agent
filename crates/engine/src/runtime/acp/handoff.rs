@@ -291,7 +291,7 @@ impl Engine {
         });
         let mut native = None;
         for candidate in [latest_native, outgoing].into_iter().flatten() {
-            let Ok(policy) = self.historical_title_policy(log, candidate) else {
+            let Ok(policy) = self.resolved_run_policy(&projection, candidate) else {
                 continue;
             };
             if policy.acp_agent().is_none() {
@@ -307,12 +307,11 @@ impl Engine {
             Some((native_run, mut policy)) => {
                 // As `session.compact` sends a past run's: the tools a run of
                 // the session would send now.
-                policy.historical_delegation = false;
                 policy.goal_tools_enabled = matches!(
                     projection.meta.origin,
                     cookie_agent_protocol::SessionOrigin::Root
                 );
-                let binding = active_compaction_binding(&policy, log, native_run)?.clone();
+                let binding = active_compaction_binding(&policy)?.clone();
                 (policy, Some(binding), native_run)
             }
             None => ((*active.policy).clone(), None, run),

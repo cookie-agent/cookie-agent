@@ -914,13 +914,16 @@ async fn root_run_preset_switch_freezes_replay_and_delegation_inheritance() {
         .await
         .expect("preset switch server");
     assert_eq!(requests.len(), 5);
+    // A past run's setup is resolved now (`docs/site/specs/session-setup.md`
+    // section 6.2): with its preset gone, the shared compaction agent
+    // summarizes.
     assert!(
-        requests[4].contains("Python preset compaction prompt"),
+        !requests[4].contains("Python preset compaction prompt"),
         "{}",
         requests[4]
     );
     assert!(
-        !requests[4].contains(crate::runtime::compaction::COMPACTION_PROMPT_INTRO),
+        requests[4].contains(crate::runtime::compaction::COMPACTION_PROMPT_INTRO),
         "{}",
         requests[4]
     );

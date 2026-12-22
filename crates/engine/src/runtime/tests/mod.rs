@@ -61,6 +61,7 @@ mod providers;
 mod push_signals;
 mod recovery;
 mod replay;
+mod resolved_setup;
 mod responses_switch_replay;
 mod restart;
 mod restart_recovery;

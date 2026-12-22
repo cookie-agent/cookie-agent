@@ -1649,13 +1649,9 @@ pub fn check_reviewer_rule_key(key: &PermissionRuleKey) -> Result<(), String> {
     Ok(())
 }
 
-pub fn governing_agent_for_skills(
-    session: &cookie_agent_engine_store::session::SessionProjection,
-) -> Arc<AgentSnapshot> {
-    governing_agent(session)
-}
-
-/// The agent of the latest visible run, else the session's creation agent.
+/// The agent snapshot of the latest visible run, else the session's creation
+/// agent: the engine's `governing_agent` lays the agent's current rules over
+/// it.
 pub fn governing_agent(
     session: &cookie_agent_engine_store::session::SessionProjection,
 ) -> Arc<AgentSnapshot> {

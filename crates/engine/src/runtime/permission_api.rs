@@ -10,6 +10,57 @@ use super::{Engine, EngineError};
 use crate::permissions::*;
 
 impl Engine {
+    /// The agent whose rules govern `session`
+    /// (`docs/site/specs/session-setup.md` section 8): its live run's, else
+    /// the session's agent with the rules and tool exposure the registry
+    /// gives it now. An agent that is gone gives no agent rules.
+    pub(crate) fn governing_agent(
+        &self,
+        session: &crate::session::SessionProjection,
+    ) -> std::sync::Arc<AgentSnapshot> {
+        if let Some((_, run, _)) = session.log.last_run_started()
+            && let Some(policy) = self.active_run_policy(run)
+        {
+            return std::sync::Arc::new(policy.agent.clone());
+        }
+        let selection = session
+            .log
+            .state()
+            .model()
+            .selection
+            .clone()
+            .unwrap_or_else(|| session.meta.creation_selection.clone());
+        let runtime = self.current_runtime();
+        let agents = runtime
+            .agents_for_preset(selection.preset.as_deref())
+            .or_else(|_| runtime.agents_for_preset(None));
+        let mut agent = (*governing_agent(session)).clone();
+        agent.agent = selection.agent;
+        std::sync::Arc::new(with_current_rules(
+            agent,
+            agents.as_deref().ok(),
+            matches!(session.meta.origin, SessionOrigin::Delegated { .. }),
+            &self.memory_variables(session.meta.session_id),
+        ))
+    }
+
+    /// The memory rule variables of a session created with the default
+    /// attachments: their machines, and no project.
+    fn new_session_memory_variables(&self) -> MemoryVariables {
+        let mut machines = Vec::<String>::new();
+        for attachment in self.default_attachments() {
+            if let Some(machine) = self.runtime_machine(attachment.runtime_id.as_str())
+                && !machines.iter().any(|known| known == machine.as_str())
+            {
+                machines.push(machine.as_str().to_owned());
+            }
+        }
+        MemoryVariables {
+            machines,
+            project: None,
+        }
+    }
+
     /// The effective permissions a session created with `selection` and the
     /// overlay `rules` would have, computed exactly as for a live session.
     pub async fn preview_session_permissions(
@@ -27,12 +78,14 @@ impl Engine {
             .map_err(|error| EngineError::Permission(error.to_string()))?;
         self.reconcile_provider_store_off_worker().await?;
         let (_, policy) = self.freeze_selection_policy(selection)?;
-        Ok(effective_permission_view(
-            &policy.agent,
+        // As its runs will: with the memory rules of the machines it attaches.
+        let agent = with_current_rules(
+            policy.agent.clone(),
+            Some(&policy.registry),
             false,
-            &overlay,
-            &[],
-        ))
+            &self.new_session_memory_variables(),
+        );
+        Ok(effective_permission_view(&agent, false, &overlay, &[]))
     }
 
     pub fn get_session_permissions(
@@ -40,7 +93,7 @@ impl Engine {
         session_id: SessionId,
     ) -> Result<SessionPermissionGetResult, EngineError> {
         let session = self.inner.store.get(session_id)?;
-        let policy = governing_agent(&session);
+        let policy = self.governing_agent(&session);
         let declared = self.declared_permission_actions(session_id)?;
         let delegated = matches!(session.meta.origin, SessionOrigin::Delegated { .. });
         Ok(SessionPermissionGetResult {
@@ -143,7 +196,7 @@ impl Engine {
                 return Ok(());
             }
             validate_overlay(&overlay)?;
-            let policy = governing_agent(&session);
+            let policy = engine.governing_agent(&session);
             let scopes = engine.overlay_effect_scopes(&session, key.runtime.as_ref());
             let effects = |overlay| {
                 rule_effects(
@@ -225,7 +278,7 @@ impl Engine {
                     key.action
                 )));
             }
-            let policy = governing_agent(&session);
+            let policy = self.governing_agent(&session);
             let scopes = self.overlay_effect_scopes(&session, key.runtime.as_ref());
             if scopes
                 .iter()
@@ -465,4 +518,31 @@ fn validate_overlay(overlay: &SessionPermissionOverlay) -> Result<(), EngineErro
     overlay
         .validate()
         .map_err(|error| EngineError::Permission(error.to_string()))
+}
+
+/// `agent` with the rules and tool exposure its document in `agents` gives
+/// it now, its memory rules expanded for `memory`; no agent rules when it is
+/// gone or of a mode it cannot run in.
+fn with_current_rules(
+    mut agent: AgentSnapshot,
+    agents: Option<&crate::runtime_snapshot::AgentRegistry>,
+    delegated: bool,
+    memory: &MemoryVariables,
+) -> AgentSnapshot {
+    let current = agents
+        .and_then(|agents| agents.get(&agent.agent))
+        .filter(|resolved| {
+            let mode = resolved.document.frontmatter.mode;
+            resolved.document.frontmatter.enabled
+                && mode != cookie_agent_config::AgentMode::Internal
+                && (delegated || mode != cookie_agent_config::AgentMode::Subagent)
+        });
+    match current {
+        Some(resolved) => {
+            agent.permissions = agent_permission_rules(&resolved.document, delegated, memory);
+            agent.exposure = resolved.document.frontmatter.exposure.clone();
+        }
+        None => agent.permissions.clear(),
+    }
+    agent
 }

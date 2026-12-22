@@ -4293,7 +4293,7 @@ fn terminal_delegate_result(
             child.meta.short_id.as_deref(),
             format!(
                 "{} · {}",
-                child.creation_agent.agent,
+                child.meta.creation_selection.agent,
                 session_status_name(teaser.status)
             ),
         )),

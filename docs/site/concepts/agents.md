@@ -68,5 +68,6 @@ transcript. See [System prompt](../reference/system-prompt.md),
 [Skills](../extend/skills.md), and [Memory](memory.md).
 
 Agents are changed live: edit them with `/config` or `cookie config`, and the
-next run uses the new documents. See
+next run uses the new documents. Between runs, a session's permissions, its
+tools, and `/compact` follow them already. See
 [config.toml](../engine/configuration.md#changes-while-the-daemon-runs).

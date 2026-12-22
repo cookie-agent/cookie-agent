@@ -74,13 +74,11 @@ impl Engine {
             return Ok(ContextComposition::Live);
         }
         let events = log.model_context_events()?;
-        let Some((run, agent, previous_preset)) =
+        let Some((run, agent, started)) =
             events.iter().rev().find_map(|event| match &event.payload {
                 Event::RunStarted {
                     agent, selection, ..
-                } => event
-                    .run_id
-                    .map(|run| (run, agent, selection.preset.as_deref())),
+                } => event.run_id.map(|run| (run, agent, selection)),
                 _ => None,
             })
         else {
@@ -120,7 +118,7 @@ impl Engine {
             prompt_blocks,
             agent_md: previous_agent_md(&events, run),
         };
-        if agent.agent != policy.agent.agent || previous_preset != preset {
+        if started.agent != policy.agent.agent || started.preset.as_deref() != preset {
             return Ok(ContextComposition::Refresh {
                 reason: RefreshReason::AgentChanged,
                 drift: crate::deferred_tools::RoundDrift::default(),

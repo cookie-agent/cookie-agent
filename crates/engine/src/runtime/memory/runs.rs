@@ -636,16 +636,12 @@ impl Engine {
         {
             return Ok(None);
         }
-        let state = projection.log.state();
-        let Some(agent) = state
-            .latest_run_started()
-            .and_then(|event| match &event.payload {
-                Event::RunStarted { agent, .. } => Some((**agent).clone()),
-                _ => None,
-            })
-        else {
+        // The rules of the live run, else the session's agent's now
+        // (`docs/site/specs/session-setup.md` section 8).
+        if projection.log.state().latest_run_started().is_none() {
             return Ok(None);
-        };
+        }
+        let agent = (*self.governing_agent(&projection)).clone();
         let access = memory_access(
             self.memory_reachable(session),
             &agent,

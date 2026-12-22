@@ -653,7 +653,7 @@ impl Engine {
                         .title
                         .as_ref()
                         .map(|title| title.as_str().to_owned())
-                        .or_else(|| Some(projection.creation_agent.agent.to_string())),
+                        .or_else(|| Some(projection.meta.creation_selection.agent.to_string())),
                     started_at,
                     detached_at: started_at,
                     by: BackgroundActor::Model,

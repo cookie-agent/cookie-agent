@@ -299,7 +299,7 @@ impl Engine {
         session: SessionId,
     ) -> Result<bool, EngineError> {
         let projection = self.messaging_projection(session)?;
-        let agent = crate::permissions::governing_agent_for_skills(&projection);
+        let agent = self.governing_agent(&projection);
         let visible = crate::permissions::PermissionPipeline::tool_visible_with_overlay(
             &agent,
             Some(&projection.permission_overlay),
@@ -400,7 +400,7 @@ impl Engine {
         let projection = self.messaging_projection(recipient)?;
         if projection.log.is_acp_subagent() {
             let name = |session: SessionId| self.message_label(session);
-            let agent = &projection.creation_agent.agent;
+            let agent = &projection.meta.creation_selection.agent;
             let parent = self.parent_of(recipient);
             let instead = if parent == Some(sender) {
                 " Reach it with your harness's own tools instead.".to_owned()
@@ -523,7 +523,7 @@ impl Engine {
             invocation.recipient_session_id,
         )?;
         let sender = self.messaging_projection(invocation.sender_session_id)?;
-        let sender_agent_type = sender.creation_agent.agent.to_string();
+        let sender_agent_type = sender.meta.creation_selection.agent.to_string();
         let mut hop = self
             .goal_producer_projection(invocation.sender_session_id)?
             .inherited_agent_hop(invocation.sender_run_id);
