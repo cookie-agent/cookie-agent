@@ -213,8 +213,12 @@ impl ServerProtocol for Server {
 
     async fn session_usage(&self, params: SessionUsageParams) -> Result<SessionUsageResult> {
         if params.tree {
-            self.engine
-                .session_tree_usage(params.session)
+            // A concurrent load of this tree can make us wait for the full
+            // parse, even when another request is doing the work.
+            let engine = self.engine.clone();
+            tokio::task::spawn_blocking(move || engine.session_tree_usage(params.session))
+                .await
+                .map_err(|_| ServerFault::from(RpcFault::internal()))?
                 .map_err(|error| RpcFault::session_tree_usage(error).into())
         } else {
             self.engine
