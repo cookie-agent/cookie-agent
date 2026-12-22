@@ -292,6 +292,48 @@ async fn delegate(
         .first()
         .map(|child| frozen_chain(&fixture, child.session_id))
         .unwrap_or_default();
+    if let Some(child) = children.first()
+        && !chain.is_empty()
+    {
+        // A native child keeps its call's model and effort, and a later run
+        // resolves them to the chain its first run took
+        // (`docs/site/specs/session-setup.md` section 4.1).
+        let engine = &fixture.engine;
+        let projection = engine.inner.store.get(child.session_id).expect("child");
+        let asked = cookie_agent_protocol::JobModel {
+            model: arguments["model"].as_str().map(str::to_owned),
+            effort: arguments["effort"].as_i64().filter(|effort| *effort >= 0),
+        };
+        let asked = (asked.model.is_some() || asked.effort.is_some()).then_some(asked);
+        assert_eq!(
+            projection
+                .settings()
+                .model
+                .as_ref()
+                .and_then(|model| model.choice.clone()),
+            asked
+        );
+        let requested = engine
+            .session_model_selection(child.session_id)
+            .expect("selection");
+        let choice = crate::runtime::model_loop::session_choice(&projection, &requested);
+        let (later, _) = engine
+            .freeze_delegated_selection(
+                &projection.creation_agent,
+                projection.meta.creation_selection.preset.as_deref(),
+                &requested,
+                choice.as_ref(),
+                crate::policy::ResultLimits::from_config(&engine.inner.config.load().runtime),
+                &crate::permissions::MemoryVariables::default(),
+            )
+            .expect("a later run's policy");
+        let later = later
+            .selected_suffix
+            .iter()
+            .map(|binding| binding.selection.clone())
+            .collect::<Vec<_>>();
+        assert_eq!(show(&later), chain);
+    }
     let listing = fixture
         .engine
         .list_subagents_text(
@@ -540,42 +582,39 @@ async fn a_queued_delegation_starts_on_what_its_call_asked_for() {
     fixture.engine.shutdown().await;
 }
 
-/// A later run runs on its agent's current list and keeps the level each
-/// fallback model ran at before, until the session stores its effort
-/// (`docs/site/specs/session-setup.md` section 6.1).
+/// Every run resolves its session's model choice over the agent's current
+/// list: the choice's model in front, each model at the level its effort
+/// gives it (`docs/site/specs/session-setup.md` section 4.1).
 #[tokio::test]
-async fn a_later_run_keeps_its_fallbacks_levels_over_the_agents_current_list() {
+async fn a_run_resolves_its_sessions_model_choice_over_the_agents_current_list() {
     let fixture = fixture("http://127.0.0.1:9/v1").await;
     let runtime = fixture.engine.current_runtime();
-    // A level of `a-model` other than its default.
-    let default = runtime
-        .result
-        .snapshot
-        .models
-        .iter()
-        .find(|descriptor| descriptor.key.to_string() == A)
-        .and_then(|descriptor| descriptor.default_variant.as_ref())
-        .map(ToString::to_string);
-    let low = level_names(&runtime, &A.parse().expect("model"))
+    let least = level_names(&runtime, &A.parse().expect("model"))
         .into_iter()
-        .find(|level| Some(level) != default.as_ref())
-        .expect("a level besides the default");
+        .next()
+        .expect("a level");
     let registry = runtime.agents_for_preset(None).expect("agents");
     let agent = crate::policy::resolve_agent(&registry, &AgentId::new("primary").expect("agent"))
         .expect("primary");
-    let at = |model: &str, variant: Option<&str>| ModelSelection {
-        model: model.parse().expect("model"),
-        variant: variant.map(|variant| variant.parse().expect("variant")),
+    let choice = cookie_agent_protocol::JobModel {
+        model: Some(Z.to_owned()),
+        effort: Some(0),
     };
-    // `c-model` is not in `primary`'s list, so its level is not used.
-    let kept =
-        crate::policy::Kept::Levels(vec![at(Z, None), at(C, Some("low")), at(A, Some(&low))]);
+    let chosen = fixture.engine.choice_chain(&runtime, agent, &choice);
+    assert_eq!(chosen[0].model.to_string(), Z, "the choice's model first");
+    assert!(
+        chosen.contains(&ModelSelection {
+            model: A.parse().expect("model"),
+            variant: Some(least.parse().expect("variant")),
+        }),
+        "{chosen:?}"
+    );
     let policy = crate::policy::freeze_root_agent_policy(
         agent,
         Arc::clone(&registry),
         Arc::clone(&runtime),
-        &at(Z, None),
-        Some(&kept),
+        &chosen[0],
+        Some(&chosen),
         3,
         crate::policy::ResultLimits {
             tool_output: crate::preview::PreviewLimits::halves(2_000, 50 * 1024),
@@ -589,7 +628,7 @@ async fn a_later_run_keeps_its_fallbacks_levels_over_the_agents_current_list() {
         .iter()
         .map(|binding| binding.selection.clone())
         .collect::<Vec<_>>();
-    assert_eq!(show(&chain), [Z.to_owned(), format!("{A}@{low}")]);
+    assert_eq!(chain, chosen);
     drop(runtime);
     fixture.engine.shutdown().await;
 }

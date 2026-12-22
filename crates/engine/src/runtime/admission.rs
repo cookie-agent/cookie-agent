@@ -98,6 +98,7 @@ impl Engine {
     ) -> Result<SessionMeta, EngineError> {
         let child_runtime = Arc::clone(&child_policy.runtime);
         let child_title = request.title.clone();
+        let (asked_model, asked_effort) = (request.model.clone(), request.effort);
         let resume_session_id = request.resume_session_id;
         let seeded_context = request.seeded_context.clone();
         let parent = self.inner.store.get(parent_session_id)?;
@@ -306,7 +307,7 @@ impl Engine {
             origin,
             short_id,
             cwd_identity: parent.meta.cwd_identity.clone(),
-            creation_selection: selection,
+            creation_selection: selection.clone(),
             creation_agent: Some(Box::new(child_policy.agent.clone())),
             revisions: crate::policy::runtime_revisions(
                 &child_runtime,
@@ -330,6 +331,20 @@ impl Engine {
                 suggestions: Vec::new(),
                 rules: cron.rules.clone(),
             });
+        // Every later run resolves the call's `model` and `effort` again
+        // (`docs/site/specs/session-setup.md` section 4.1); an ACP child
+        // takes them as its own options instead.
+        let effort = asked_effort.filter(|effort| *effort >= 0);
+        let model = (child_policy.acp_agent().is_none()
+            && (asked_model.is_some() || effort.is_some()))
+        .then_some(cookie_agent_protocol::SessionModelSettings {
+            selection,
+            choice: Some(cookie_agent_protocol::JobModel {
+                model: asked_model,
+                effort,
+            }),
+            settled_fallback: false,
+        });
         let store = self.inner.store.clone();
         self.spawn_admission_blocking(move || {
             store.create_with_initial(
@@ -338,9 +353,12 @@ impl Engine {
                 creation,
                 attachments,
             )?;
-            if let Some(overlay) = overlay {
+            if overlay.is_some() || model.is_some() {
                 store.update_settings(child_session_id, |settings| {
-                    settings.permission_overlay = overlay;
+                    if let Some(overlay) = overlay {
+                        settings.permission_overlay = overlay;
+                    }
+                    settings.model = model;
                 })?;
             }
             Ok::<_, crate::session::SessionError>(())

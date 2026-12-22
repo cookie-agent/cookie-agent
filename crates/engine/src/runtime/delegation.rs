@@ -3993,9 +3993,7 @@ pub(crate) fn freeze_delegated_chain_policy(
         } else {
             inherited_suffix
         },
-        (!inheriting)
-            .then(|| policy::Kept::Chain(chain.to_vec()))
-            .as_ref(),
+        (!inheriting).then_some(chain),
         inherited_depth_ceiling,
         policy::FreezeOptions {
             result_limits,

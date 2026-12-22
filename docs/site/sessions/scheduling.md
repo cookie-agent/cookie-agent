@@ -129,8 +129,10 @@ Each run session:
   from a client and an agent sets it with `model` and `effort` in a `new`
   target of `cron_create` or `cron_update`, as `delegate_subagent` takes
   them. Whoever writes it last decides. It is checked when it is set, and
-  resolved at every fire, so `small_model` follows `config.toml` and the
-  effort lands on the model's levels as they are then. A model that is gone
+  resolved at every fire and at every later run of the session it made, so
+  `small_model` follows `config.toml` and the effort lands on the model's
+  levels as they are then. Picking another model in that session drops the
+  job's. A model that is gone
   by a fire runs the agent's own models, and the run session says so. A job
   that runs in an existing session uses that session's model and takes
   neither argument. In a client you pick the model from a list (the agent's

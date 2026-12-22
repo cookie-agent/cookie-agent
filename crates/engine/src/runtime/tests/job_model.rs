@@ -158,6 +158,99 @@ async fn a_model_and_an_effort_are_stored_as_written_and_resolved_at_every_fire(
     fixture.engine.shutdown().await;
 }
 
+/// The chain a later run of `session` freezes now, as its admission does.
+fn later_chain(fixture: &Fixture, session: SessionId) -> Vec<String> {
+    let engine = &fixture.engine;
+    let projection = engine.inner.store.get(session).expect("session");
+    let selection = engine.session_model_selection(session).expect("selection");
+    let choice = crate::runtime::model_loop::session_choice(&projection, &selection);
+    let (policy, _) = engine
+        .freeze_root_selection(
+            &selection,
+            true,
+            choice.as_ref(),
+            &crate::permissions::MemoryVariables::default(),
+        )
+        .expect("a later run's policy");
+    policy
+        .selected_suffix
+        .iter()
+        .map(|binding| match &binding.selection.variant {
+            Some(variant) => format!("{}@{variant}", binding.selection.model),
+            None => binding.selection.model.to_string(),
+        })
+        .collect()
+}
+
+/// A fire's session keeps the job's model and effort in its settings, and
+/// every later run resolves them again, so a name follows config.toml
+/// there too; a client's pick replaces them
+/// (`docs/site/specs/session-setup.md` section 4.1).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fires_session_resolves_the_jobs_choice_at_every_run() {
+    let (endpoint, _responses, _captured) = scripted_channel_server(0).await;
+    let fixture = fixture(&endpoint).await;
+    let (_, levels_c) = levels().await;
+    let engine = &fixture.engine;
+    let session = engine.create_session(selection(A)).unwrap().session_id;
+    let agent = CronRequester::Agent(CronAgentActor {
+        agent: "primary".parse().unwrap(),
+        session,
+    });
+    set_field(&fixture, "small_model", serde_json::json!(C)).await;
+    let written = choice(Some("small_model"), Some(0));
+    let job = engine
+        .create_cron_as(
+            agent,
+            params("Run.", daily(), CronTarget::New(template(written.clone()))),
+        )
+        .await
+        .expect("created");
+    let (fired, chain) = fire(&fixture, &job.id).await;
+    assert_eq!(chain[0], format!("{C}@{}", levels_c[0]), "{chain:?}");
+    let model = engine
+        .inner
+        .store
+        .get(fired)
+        .unwrap()
+        .settings()
+        .model
+        .clone()
+        .expect("the fire's model");
+    assert_eq!(model.choice, written);
+    assert_eq!(model.selection.model.model.to_string(), C);
+    assert_eq!(later_chain(&fixture, fired), chain, "resolved the same now");
+
+    // The session keeps its model; the name's models follow it.
+    set_field(&fixture, "small_model", serde_json::json!(Z)).await;
+    let later = later_chain(&fixture, fired);
+    assert_eq!(later[0], chain[0]);
+    assert_eq!(later[1], Z, "{later:?}");
+
+    engine
+        .select_model(
+            fired,
+            selection(A),
+            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
+        )
+        .await
+        .expect("a pick");
+    let model = engine
+        .inner
+        .store
+        .get(fired)
+        .unwrap()
+        .settings()
+        .model
+        .clone();
+    assert_eq!(
+        model.and_then(|model| model.choice),
+        None,
+        "a pick drops it"
+    );
+    fixture.engine.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bad_value_is_refused_at_the_call_and_a_client_edit_replaces_an_agents_choice() {
     let (endpoint, _responses, _captured) = scripted_channel_server(0).await;

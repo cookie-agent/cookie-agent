@@ -266,65 +266,20 @@ pub(crate) fn agent_default_model(
         })
 }
 
-/// What a run keeps of the chain its session ran on, until the session
-/// stores its model choice (`docs/site/specs/session-setup.md` section 4.1).
-#[derive(Clone, Debug)]
-pub(crate) enum Kept {
-    /// A session's first run takes the chain it was created with.
-    Chain(Vec<protocol::ModelSelection>),
-    /// A later run runs on the agent's current list and keeps only the levels
-    /// its fallback models ran at here (an effort's).
-    Levels(Vec<protocol::ModelSelection>),
-}
-
-/// The chain a session's first run keeps: `selection` first, then the live
-/// models of the chain the session was created with, in their order. `None`
-/// when that chain does not name `selection`'s model, so the run takes its
-/// agent's current list instead.
-fn kept_chain(
+/// Decision 4's rule (`docs/site/specs/session-setup.md` section 6.1):
+/// `selection` first, then `chosen`, the chain the session's model choice
+/// resolves to now (each model at the level its effort gives it), or else
+/// the agent's current list.
+fn model_first_over(
+    agent: &ResolvedAgent,
     runtime: &PublishedRuntime,
-    kept: Option<&Kept>,
     selection: &protocol::ModelSelection,
-) -> Option<Vec<protocol::ModelSelection>> {
-    let Some(Kept::Chain(chain)) = kept else {
-        return None;
-    };
-    chain
-        .iter()
-        .any(|candidate| candidate.model == selection.model)
-        .then(|| {
-            protocol::model_first(
-                selection,
-                chain
-                    .iter()
-                    .filter_map(|candidate| live_model_selection(runtime, candidate))
-                    .filter(|candidate| {
-                        crate::runtime_snapshot::selection_available(&runtime.models, candidate)
-                    }),
-            )
-        })
-}
-
-/// `selections` with each model after the first at the level [`Kept::Levels`]
-/// gives it, where it names the model.
-fn with_kept_levels(
-    runtime: &PublishedRuntime,
-    mut selections: Vec<protocol::ModelSelection>,
-    kept: Option<&Kept>,
+    chosen: Option<&[protocol::ModelSelection]>,
 ) -> Vec<protocol::ModelSelection> {
-    let Some(Kept::Levels(levels)) = kept else {
-        return selections;
-    };
-    for candidate in selections.iter_mut().skip(1) {
-        if let Some(level) = levels
-            .iter()
-            .find(|level| level.model == candidate.model)
-            .and_then(|level| live_model_selection(runtime, level))
-        {
-            *candidate = level;
-        }
+    match chosen {
+        Some(chosen) => protocol::model_first(selection, chosen.iter().cloned()),
+        None => protocol::model_first(selection, available_chain(agent, runtime)),
     }
-    selections
 }
 
 /// The available models of an agent's own chain, in order.
@@ -427,7 +382,7 @@ pub(crate) fn freeze_root_agent_policy(
     registry: Arc<AgentRegistry>,
     runtime: Arc<PublishedRuntime>,
     selection: &protocol::ModelSelection,
-    kept: Option<&Kept>,
+    chosen: Option<&[protocol::ModelSelection]>,
     max_depth: u32,
     result_limits: ResultLimits,
     model_retry: cookie_agent_config::ModelRetryConfig,
@@ -444,23 +399,7 @@ pub(crate) fn freeze_root_agent_policy(
         model_retry,
         inherited_authored_caches: None,
     };
-    if let Some(selections) = kept_chain(runtime.as_ref(), kept, selection) {
-        return freeze_planned_policy(
-            agent,
-            registry,
-            runtime,
-            selections,
-            selection,
-            Some(max_depth),
-            options,
-            memory,
-        );
-    }
-    let selections = with_kept_levels(
-        runtime.as_ref(),
-        protocol::model_first(selection, available_chain(agent, runtime.as_ref())),
-        kept,
-    );
+    let selections = model_first_over(agent, runtime.as_ref(), selection, chosen);
     freeze_planned_policy(
         agent,
         registry,
@@ -480,7 +419,7 @@ pub(crate) fn freeze_delegated_agent_policy(
     runtime: Arc<PublishedRuntime>,
     selection: &protocol::ModelSelection,
     inherited_suffix: &[protocol::FrozenModelBinding],
-    kept: Option<&Kept>,
+    chosen: Option<&[protocol::ModelSelection]>,
     inherited_depth_ceiling: u32,
     options: FreezeOptions,
     memory: &MemoryVariables,
@@ -493,27 +432,16 @@ pub(crate) fn freeze_delegated_agent_policy(
             return Err(EngineError::NoRunnableModel);
         }
         inherited_suffix.to_vec()
-    } else if let Some(selections) = kept_chain(runtime.as_ref(), kept, selection) {
-        selections
+    } else {
+        // Any live model may run a delegated session, not only those of the
+        // agent's chain (`docs/site/specs/delegate-model-effort.md` section
+        // 4.1): one outside it runs first, then the agent's chain.
+        model_first_over(agent, runtime.as_ref(), selection, chosen)
             .iter()
             .map(|candidate| {
                 binding_for_selection(&runtime.current_manifest, &runtime.models, candidate)
             })
             .collect::<Result<Vec<_>, _>>()?
-    } else {
-        // Any live model may run a delegated session, not only those of the
-        // agent's chain (`docs/site/specs/delegate-model-effort.md` section
-        // 4.1): one outside it runs first, then the agent's chain.
-        with_kept_levels(
-            runtime.as_ref(),
-            protocol::model_first(selection, available_chain(agent, runtime.as_ref())),
-            kept,
-        )
-        .iter()
-        .map(|candidate| {
-            binding_for_selection(&runtime.current_manifest, &runtime.models, candidate)
-        })
-        .collect::<Result<Vec<_>, _>>()?
     };
     freeze_with_bindings(
         agent,

@@ -84,48 +84,19 @@ impl ResponseTelemetry {
     }
 }
 
-/// What a run of `session` that asks for `requested` keeps of the chain the
-/// session ran on ([`policy::Kept`]): before its first run, the chain it was
-/// created with; later, the levels of the chain its latest run was frozen
-/// with, laid over the agent's current list, so an edited list reaches the
-/// next run (`docs/site/specs/session-setup.md` section 6.1). `None` when
-/// `requested` names another agent or preset than the session's own
-/// selection, or after an explicit pick that no run has frozen a chain for
-/// yet.
-pub(super) fn kept_chain(
+/// The model choice of `session` (`docs/site/specs/session-setup.md`
+/// section 4.1) that a run asking for `requested` resolves: a cron or
+/// webhook template's, or `delegate_subagent`'s, `model` and `effort`. `None`
+/// for a session without one, or when `requested` names another agent or
+/// preset than the session's own selection.
+pub(super) fn session_choice(
     session: &crate::session::SessionProjection,
     requested: &cookie_agent_protocol::RunSelection,
-) -> Option<policy::Kept> {
-    let state = session.log.state();
-    let model = state.model();
-    let own = session
-        .settings()
-        .model
-        .as_ref()
-        .map_or(&session.meta.creation_selection, |model| &model.selection);
-    if own.agent != requested.agent || own.preset != requested.preset {
-        return None;
-    }
-    // A pick since the latest run, which the settings hold and the log's fold
-    // does not, replaced the chain that run was frozen with.
-    if !model.chain().is_empty() && model.selection.as_ref() == Some(own) {
-        return Some(policy::Kept::Levels(model.chain().to_vec()));
-    }
-    // Before the first run, unless an explicit pick replaced the selection
-    // the session was created with.
-    (session.log.last_run_started().is_none()
-        && *own == session.meta.creation_selection
-        && session.creation_agent.agent == requested.agent)
-        .then(|| {
-            policy::Kept::Chain(
-                session
-                    .creation_agent
-                    .selected_suffix()
-                    .iter()
-                    .map(|binding| binding.selection.clone())
-                    .collect(),
-            )
-        })
+) -> Option<cookie_agent_protocol::JobModel> {
+    let model = session.settings().model.as_ref()?;
+    (model.selection.agent == requested.agent && model.selection.preset == requested.preset)
+        .then(|| model.choice.clone())
+        .flatten()
 }
 
 impl Engine {
@@ -133,15 +104,15 @@ impl Engine {
     /// selection carried over from the session's history) it is first repaired
     /// against the live runtime (see [`policy::best_effort_root_selection`]);
     /// an explicit request must name things that exist. It falls back along
-    /// its agent's current list, with what `kept` keeps of the session's
-    /// chain ([`kept_chain`]). Returns the selection the
+    /// its agent's current list, or the chain the session's model `choice`
+    /// resolves to now ([`session_choice`]). Returns the selection the
     /// policy was actually frozen for. The caller reconciles the provider
     /// store first ([`Self::reconcile_provider_store_off_worker`]).
     pub(super) fn freeze_root_selection(
         &self,
         selection: &cookie_agent_protocol::RunSelection,
         best_effort: bool,
-        kept: Option<&policy::Kept>,
+        choice: Option<&cookie_agent_protocol::JobModel>,
         memory: &crate::permissions::MemoryVariables,
     ) -> Result<(FrozenRunPolicy, cookie_agent_protocol::RunSelection), EngineError> {
         let runtime = self.current_runtime();
@@ -151,9 +122,9 @@ impl Engine {
         } else {
             selection.clone()
         };
-        // The chain is kept only for the agent and model asked for: one
+        // The choice holds only for the agent and model asked for: one
         // repaired to the agent's current default takes its current chain.
-        let kept = kept.filter(|_| {
+        let choice = choice.filter(|_| {
             selection.agent == requested.agent && selection.model.model == requested.model.model
         });
         let agents = runtime.agents_for_preset(selection.preset.as_deref())?;
@@ -182,12 +153,13 @@ impl Engine {
                 (policy, frozen)
             });
         }
+        let chosen = choice.map(|choice| self.choice_chain(&runtime, agent, choice));
         let policy = freeze_root_agent_policy(
             agent,
             Arc::clone(&agents),
             runtime,
             &selection.model,
-            kept,
+            chosen.as_deref(),
             self.inner.config.load().runtime.delegation.max_depth,
             policy::ResultLimits::from_config(&self.inner.config.load().runtime),
             self.inner.config.load().runtime.model_retry,
@@ -202,8 +174,8 @@ impl Engine {
     /// request, the agent's own chain, or, for an agent that inherits its
     /// parent's model, the first model it inherited at creation that is still
     /// live. A requested model may be any live model: it runs first, then
-    /// the agent's current list, with what `kept` keeps of the session's
-    /// chain ([`kept_chain`]); one no longer live gives way to the agent's
+    /// the agent's current list, or the chain the session's model `choice`
+    /// resolves to now ([`session_choice`]); one no longer live gives way to the agent's
     /// current default. Returns the
     /// selection the policy was actually frozen for. The caller reconciles
     /// the provider store first.
@@ -212,7 +184,7 @@ impl Engine {
         creation_agent: &cookie_agent_protocol::AgentSnapshot,
         creation_preset: Option<&str>,
         requested: &cookie_agent_protocol::RunSelection,
-        kept: Option<&policy::Kept>,
+        choice: Option<&cookie_agent_protocol::JobModel>,
         result_limits: policy::ResultLimits,
         memory: &crate::permissions::MemoryVariables,
     ) -> Result<(FrozenRunPolicy, cookie_agent_protocol::RunSelection), EngineError> {
@@ -256,8 +228,8 @@ impl Engine {
                 )
             })
             .collect::<Result<Vec<_>, _>>()?;
-        // The session's own chain belongs to the agent it was created with.
-        let kept = kept.filter(|_| {
+        // The session's choice belongs to the agent it was created with.
+        let choice = choice.filter(|_| {
             agent.document.id == creation_agent.agent && requested.agent == creation_agent.agent
         });
         let model = if agent.resolved_fallback.is_empty() {
@@ -276,7 +248,11 @@ impl Engine {
         .ok_or(EngineError::NoRunnableModel)?;
         // The agent's current default, taken for a model that is gone, falls
         // back along the agent's current chain.
-        let kept = kept.filter(|_| model.model == requested.model.model);
+        // An agent that inherits its parent's models took the choice's chain
+        // as those at creation.
+        let chosen = choice
+            .filter(|_| model.model == requested.model.model && !agent.resolved_fallback.is_empty())
+            .map(|choice| self.choice_chain(&runtime, agent, choice));
         let ceiling = creation_agent.delegation.as_ref().map_or(
             self.inner.config.load().runtime.delegation.max_depth,
             |delegation| delegation.effective_depth_ceiling,
@@ -287,7 +263,7 @@ impl Engine {
             Arc::clone(&runtime),
             &model,
             &inherited,
-            kept,
+            chosen.as_deref(),
             ceiling,
             policy::FreezeOptions {
                 result_limits,
@@ -465,7 +441,7 @@ impl Engine {
                 let (policy, selection) = self.freeze_root_selection(
                     &params.selection,
                     params.selection == history,
-                    kept_chain(&session, &params.selection).as_ref(),
+                    session_choice(&session, &params.selection).as_ref(),
                     &memory_variables,
                 )?;
                 params.selection = selection;
@@ -476,7 +452,7 @@ impl Engine {
                     &session.creation_agent,
                     session.meta.creation_selection.preset.as_deref(),
                     &params.selection,
-                    kept_chain(&session, &params.selection).as_ref(),
+                    session_choice(&session, &params.selection).as_ref(),
                     result_limits,
                     &memory_variables,
                 )?;

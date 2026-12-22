@@ -507,7 +507,7 @@ impl Engine {
                     title,
                 }),
                 None,
-                choice.chain.clone(),
+                choice.model.clone(),
             )
             .await?;
         self.finish_job_session(meta.session_id, &choice).await;

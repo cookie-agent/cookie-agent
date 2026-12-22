@@ -309,6 +309,10 @@ a delegation that waits in the queue starts on what its call asked for.
   number on its own levels, so a fallback runs at about the same place on its
   own scale.
 
+A child messaged later resolves its call's `model` and `effort` again at each
+run, over its agent's current models, so an edited `small_model` or model list
+reaches it; picking another model in the child drops them.
+
 The first line of the call's result, or of the acknowledgement of a background
 call, says what the child started on:
 `Subagent explore_1a2b3c4d started on openai/gpt-6.2-sol at high (effort 75 of low, medium, high, xhigh).`

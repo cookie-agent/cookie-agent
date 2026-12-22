@@ -140,7 +140,7 @@ impl Engine {
             selection.acp_runtime = current.acp_runtime;
         }
         let memory = self.memory_variables(session);
-        let kept = crate::runtime::model_loop::kept_chain(&projection, &selection);
+        let kept = crate::runtime::model_loop::session_choice(&projection, &selection);
         let policy = match &projection.meta.origin {
             SessionOrigin::Root => {
                 self.freeze_root_selection(&selection, false, kept.as_ref(), &memory)?

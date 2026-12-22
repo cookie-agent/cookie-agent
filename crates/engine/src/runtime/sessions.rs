@@ -102,12 +102,12 @@ impl Engine {
         self.freeze_selection_policy_on(selection, None)
     }
 
-    /// [`Self::freeze_selection_policy`] on `chain`, when given: the models
-    /// the first run tries, each at its level, first `selection`'s model.
+    /// [`Self::freeze_selection_policy`] on the chain `choice`, a job's
+    /// model and effort, resolves to now, when given.
     pub(crate) fn freeze_selection_policy_on(
         &self,
         selection: &RunSelection,
-        chain: Option<&[cookie_agent_protocol::ModelSelection]>,
+        choice: Option<&cookie_agent_protocol::JobModel>,
     ) -> Result<
         (
             Arc<crate::runtime_snapshot::PublishedRuntime>,
@@ -147,13 +147,13 @@ impl Engine {
             )?;
             return Ok((runtime, policy));
         }
-        let kept = chain.map(|chain| policy::Kept::Chain(chain.to_vec()));
+        let chosen = choice.map(|choice| self.choice_chain(&runtime, &agent, choice));
         let policy = freeze_root_agent_policy(
             &agent,
             agents,
             Arc::clone(&runtime),
             &selection.model,
-            kept.as_ref(),
+            chosen.as_deref(),
             self.inner.config.load().runtime.delegation.max_depth,
             policy::ResultLimits::from_config(&self.inner.config.load().runtime),
             self.inner.config.load().runtime.model_retry,
@@ -214,7 +214,7 @@ impl Engine {
         project: Option<cookie_agent_protocol::ProjectId>,
         creator: Option<SessionCreator>,
         exposure: Option<cookie_agent_protocol::ToolExposure>,
-        chain: Option<Vec<cookie_agent_protocol::ModelSelection>>,
+        choice: Option<cookie_agent_protocol::JobModel>,
     ) -> Result<SessionMeta, EngineError> {
         crate::permissions::check_rule_selectors(&rules).map_err(EngineError::Permission)?;
         let overlay = SessionPermissionOverlay {
@@ -271,34 +271,41 @@ impl Engine {
         self.reconcile_provider_store_off_worker().await?;
         let meta = self.create_session_in(
             id,
-            selection,
+            selection.clone(),
             &attachments,
             cwd,
             project,
             creator,
-            chain.as_deref(),
+            choice.as_ref(),
         )?;
         let session_id = meta.session_id;
         self.connect_session(session_id).await;
-        if !overlay.rules.is_empty() {
-            self.update_settings(session_id, move |settings| {
-                settings.permission_overlay = overlay
-            })
-            .await?;
-        }
-        if let Some(exposure) = exposure.filter(|exposure| !exposure.is_empty()) {
-            self.update_settings(session_id, move |settings| {
-                settings.tool_exposure = exposure
-            })
-            .await?;
-        }
-        // A new tree records the mode it starts in, `[approval] default_mode`
-        // when its creator names none, and keeps it when the configuration
-        // changes (`docs/site/specs/session-setup.md` section 12, phase 4).
+        // What the creator set, in one write of the new tree's settings. Every
+        // run resolves the job's model and effort again; the tree records the
+        // mode it starts in, `[approval] default_mode` when its creator names
+        // none, and keeps it when the configuration changes
+        // (`docs/site/specs/session-setup.md` sections 4.1 and 12, phase 4).
         // A new tree has no other client to tell: its mode arrives with the
         // session through `session.permission.get`.
         let mode = mode.unwrap_or_else(|| self.default_permission_mode());
-        self.store_permission_mode(session_id, mode).await?;
+        let exposure = exposure.filter(|exposure| !exposure.is_empty());
+        self.update_settings(session_id, move |settings| {
+            if let Some(choice) = choice {
+                settings.model = Some(cookie_agent_protocol::SessionModelSettings {
+                    selection,
+                    choice: Some(choice),
+                    settled_fallback: false,
+                });
+            }
+            if !overlay.rules.is_empty() {
+                settings.permission_overlay = overlay;
+            }
+            if let Some(exposure) = exposure {
+                settings.tool_exposure = exposure;
+            }
+            settings.permission_mode = Some(mode);
+        })
+        .await?;
         Ok(meta)
     }
 
@@ -338,9 +345,9 @@ impl Engine {
         cwd: &std::path::Path,
         project: Option<cookie_agent_protocol::ProjectId>,
         creator: Option<SessionCreator>,
-        chain: Option<&[cookie_agent_protocol::ModelSelection]>,
+        choice: Option<&cookie_agent_protocol::JobModel>,
     ) -> Result<SessionMeta, EngineError> {
-        let (runtime, policy) = self.freeze_selection_policy_on(&selection, chain)?;
+        let (runtime, policy) = self.freeze_selection_policy_on(&selection, choice)?;
         // An ACP agent runs on the runtime chosen for it, else the first
         // attached that offers it.
         if let Some(offers) = policy.acp_agent() {

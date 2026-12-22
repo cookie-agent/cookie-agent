@@ -11,9 +11,10 @@ use crate::runtime::{Engine, EngineError, delegation::model_choice};
 /// What a fire or request starts its session with.
 pub(crate) struct JobChoice {
     pub(crate) selection: RunSelection,
-    /// The chain the session's first run tries, each model at the level
-    /// the effort picked, when the job chose anything.
-    pub(crate) chain: Option<Vec<ModelSelection>>,
+    /// The job's model and effort, which the session's settings keep and
+    /// every run resolves again ([`Engine::choice_chain`]), for a native
+    /// agent when the job chose anything.
+    pub(crate) model: Option<JobModel>,
     /// For an ACP agent: the model and effort it is asked for when it
     /// starts.
     pub(crate) acp: Option<(Option<String>, Option<i64>)>,
@@ -121,47 +122,66 @@ impl Engine {
                     preset: template.preset.clone(),
                     acp_runtime: template.acp_runtime.clone(),
                 },
-                chain: None,
+                model: None,
                 acp: (model.is_some() || effort.is_some()).then_some((model, effort)),
                 notice,
             });
         }
-        let base = crate::policy::available_chain(agent, &runtime).collect::<Vec<_>>();
-        if base.is_empty() {
+        if crate::policy::available_chain(agent, &runtime)
+            .next()
+            .is_none()
+        {
             return Err(EngineError::NoRunnableModel);
         }
-        let mut chain = base.clone();
-        if let Some(model) = &wanted.model {
-            match model_choice::native_chain(
+        if let Some(model) = &wanted.model
+            && let Err(why) = model_choice::native_chain(
                 &runtime,
                 crate::runtime_snapshot::ModelVariables::of(&self.inner.config.load().runtime),
-                base,
+                Vec::new(),
                 Some(model),
-            ) {
-                Ok(named) => chain = named,
-                Err(why) => {
-                    notice = Some(format!(
-                        "The job's model `{model}` is not available now ({why}); this session runs on the agent's own models."
-                    ));
-                }
-            }
+            )
+        {
+            notice = Some(format!(
+                "The job's model `{model}` is not available now ({why}); this session runs on the agent's own models."
+            ));
         }
-        if let Some(effort) = effort {
-            model_choice::apply_effort(&runtime, &mut chain, effort);
-        }
-        let first = chain[0].clone();
-        let chosen = template.model.is_some();
+        let chain = self.choice_chain(&runtime, agent, &wanted);
         Ok(JobChoice {
             selection: RunSelection {
                 agent: template.agent.clone(),
-                model: first,
+                model: chain[0].clone(),
                 preset: template.preset.clone(),
                 acp_runtime: None,
             },
-            chain: chosen.then_some(chain),
+            model: template.model.clone(),
             acp: None,
             notice,
         })
+    }
+
+    /// The chain `choice` resolves to now for a native `agent`
+    /// (`docs/site/specs/session-setup.md` section 4.1): its `model` moved to
+    /// the front of the agent's current list, or the list as it is when that
+    /// model is not taken now, each model at the level its `effort` gives it.
+    /// Empty only for an agent with no available model.
+    pub(crate) fn choice_chain(
+        &self,
+        runtime: &crate::runtime_snapshot::PublishedRuntime,
+        agent: &crate::runtime_snapshot::ResolvedAgent,
+        choice: &JobModel,
+    ) -> Vec<ModelSelection> {
+        let base = crate::policy::available_chain(agent, runtime).collect::<Vec<_>>();
+        let mut chain = model_choice::native_chain(
+            runtime,
+            crate::runtime_snapshot::ModelVariables::of(&self.inner.config.load().runtime),
+            base.clone(),
+            choice.model.as_deref(),
+        )
+        .unwrap_or(base);
+        if let Some(effort) = choice.effort.filter(|effort| *effort >= 0) {
+            model_choice::apply_effort(runtime, &mut chain, effort);
+        }
+        chain
     }
 
     /// Hands what a fire's session needs beyond its creation: the ACP choice

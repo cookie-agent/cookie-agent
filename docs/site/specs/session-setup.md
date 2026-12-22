@@ -374,9 +374,16 @@ two changes:
   which kept a session on the list its latest run froze, goes: an edited
   list applies at the next run. `SessionModelState::continuation` keeps its
   rule, fed by that list.
-- **Until phase 4 stores `model.choice`,** a session's first run takes the
-  chain it was created with, and a later run keeps the levels of the chain
-  its latest run was frozen with (`policy::Kept`).
+- **`model.choice`** is written when a cron or webhook fire creates its
+  session (`JobChoice.model`, the template's) and when `delegate_subagent`
+  creates a native child (its call's `model` and `effort`), and resolved at
+  every admission with `Engine::choice_chain`, the one function the fire
+  uses too. A delegated agent that inherits its parent's models took the
+  choice's chain as those at creation, so only an agent with models of its
+  own resolves it again. Phases 1 to 3 kept the creation chain for a first
+  run and the latest run's levels for a later one (`policy::Kept`); a
+  session of format 8 or older has no choice to derive, so its later runs
+  take each model's default level. (Added 2026-12-22.)
 - **A delegated session** takes its ceiling and inherited models from its
   `session_created` (section 5.3), its agent from its settings, and no
   longer falls back to the default root agent when its agent is gone

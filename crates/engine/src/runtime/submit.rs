@@ -143,9 +143,9 @@ impl Engine {
         self.reconcile_provider_store_off_worker().await?;
         // An explicit pick resolves against the agent's current chain, so a
         // delegated session can be switched only to a model its agent lists;
-        // picking the selection it already has keeps the chain it runs on.
+        // picking the selection it already has keeps its model choice.
         let kept = (self.session_model_selection(session)? == selection)
-            .then(|| super::model_loop::kept_chain(&projection, &selection))
+            .then(|| super::model_loop::session_choice(&projection, &selection))
             .flatten();
         match &projection.meta.origin {
             cookie_agent_protocol::SessionOrigin::Root => {
