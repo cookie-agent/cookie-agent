@@ -209,6 +209,51 @@ impl EventLog {
     }
 }
 
+/// A single record needs no reconstructed page header. Start at the
+/// nearest marked run, or at creation before the first mark. Never answer
+/// absence from this cache: skipped or missing lines belong to the loader.
+pub(crate) fn event(path: &Path, id: SessionId, seq: u64) -> Option<Arc<StoredEvent>> {
+    let (marks, _, _) = load(&path.with_file_name(FILE), id)?;
+    marks.first()?;
+    let at = marks.iter().rev().find(|m| m.at.seq <= seq).map(|m| m.at);
+    let (start, first) = at.map_or((0, 1), |line| (line.start, line.seq));
+    let count = seq.checked_sub(first)?.checked_add(1)?;
+    let mut read =
+        read_view_lines(path, start, start.checked_add(MAX_RANGE)?, Some(count)).ok()??;
+    if read.creation.session_id != id
+        || !matches!(
+            read.creation.payload,
+            EventPayload::SessionCreated {
+                history_format: HISTORY_FORMAT,
+                ..
+            }
+        )
+        || read.records.len() as u64 != count
+        || read
+            .records
+            .iter()
+            .enumerate()
+            .any(|(i, e)| e.session_id != id || e.seq != first + i as u64)
+    {
+        return None;
+    }
+    let boundary = read.records.first()?;
+    if let Some(line) = at {
+        if !line.matches(boundary)
+            || read.ends.first()? != &line.end
+            || !matches!(
+                boundary.payload,
+                EventPayload::RunStarted { .. } | EventPayload::UserInputSubmitted { .. }
+            )
+        {
+            return None;
+        }
+    } else if boundary != &read.creation {
+        return None;
+    }
+    read.records.pop().map(Arc::new)
+}
+
 /// `cursor` is the exact end line when the stamped tail knows it. Farther
 /// back, stop at the next persisted boundary and verify both ends. Physical
 /// bytes are just a hint: double the interval if the display still fits.

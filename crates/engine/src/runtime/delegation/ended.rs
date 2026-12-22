@@ -78,14 +78,8 @@ pub(in crate::runtime) fn run_end(
     log: &crate::events::EventLog,
     run: Option<RunId>,
 ) -> Result<RunEnd, EngineError> {
-    // The run is nearly always the log's latest: read from its start.
-    let from = run.map_or(0, |run| {
-        log.state()
-            .run_started(run)
-            .map_or(0, |started| started.seq)
-    });
     let mut scan = RunScan::new(run);
-    for event in log.history_range(from..)? {
+    for event in log.history_for_run(run) {
         let event = event?;
         scan.observe(&event);
     }
@@ -248,6 +242,40 @@ mod tests {
     };
 
     use super::{RunEnding, ending, kind_words};
+
+    #[test]
+    fn latest_run_end_matches_a_scan_from_creation() {
+        let fixtures =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/history/8");
+        for scenario in ["delegation", "acp"] {
+            for entry in std::fs::read_dir(fixtures.join(scenario)).unwrap() {
+                let root = entry.unwrap();
+                let Ok(id) = root.file_name().to_string_lossy().parse() else {
+                    continue;
+                };
+                let log =
+                    crate::events::EventLog::open_read_only(root.path().join("events.jsonl"), id)
+                        .unwrap();
+                let events = log.event_snapshot();
+                let started = log.state().latest_run_started().unwrap().seq;
+                assert_eq!(
+                    log.history_for_run(None).next().unwrap().unwrap().seq,
+                    started
+                );
+                let runs = events
+                    .iter()
+                    .filter(|e| matches!(e.payload, super::Event::RunStarted { .. }))
+                    .map(|e| e.run_id);
+                for run in runs.chain([None]) {
+                    let mut whole = super::RunScan::new(run);
+                    for event in events.iter() {
+                        whole.observe(event);
+                    }
+                    assert_eq!(super::run_end(&log, run).unwrap(), whole.finish());
+                }
+            }
+        }
+    }
 
     fn message(text: &str) -> SafeErrorMessage {
         SafeErrorMessage::new(text).unwrap()

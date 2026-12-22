@@ -409,6 +409,118 @@ fn compare_page(store: &SessionStore, id: SessionId, before: u64, hit: bool) -> 
 }
 
 #[test]
+fn single_events_match_the_loader_before_and_after_a_cold_tail() {
+    let temporary = private_tempdir();
+    let owner = store_in(&temporary);
+    let (id, run) = long_session(&owner, 40);
+    append(&owner, id, run, filler(9_999));
+    let dir = owner.session_dir(id);
+    let marks = dir.join(crate::events::page_file::FILE);
+    let full = crate::events::EventLog::parsed_read_only(dir.join(EVENTS_FILE), id).unwrap();
+    let events = full.event_snapshot();
+    let tip = events.last().unwrap().seq;
+    let store = store_in(&temporary);
+    for tail in [false, true] {
+        if tail {
+            tail_cursor(&store, id);
+        }
+        let marked = fs::read_to_string(&marks).unwrap();
+        let boundaries = marked.lines().map(|line| {
+            serde_json::from_str::<serde_json::Value>(line).unwrap()["at"]["seq"]
+                .as_u64()
+                .unwrap()
+        });
+        for seq in (1..tip)
+            .step_by(41)
+            .chain(boundaries.flat_map(|s| [s - 1, s, s + 1]))
+            .chain([tip])
+        {
+            assert_eq!(
+                store.event_from_bookmark(id, seq).as_ref(),
+                Some(&events[(seq - 1) as usize]),
+                "seq {seq}, tail {tail}"
+            );
+        }
+        for seq in [0, tip + 1, u64::MAX] {
+            assert!(store.event_from_bookmark(id, seq).is_none());
+        }
+        assert_eq!(store.log_open_count(id), 0);
+    }
+    assert!(owner.event_from_bookmark(id, tip).is_none());
+    fs::remove_file(marks).unwrap();
+    assert_eq!(store.event_from_bookmark(id, tip).as_ref(), events.last());
+    assert!(store.event_from_bookmark(id, 10).is_none());
+    append(&owner, id, run, filler(10_000));
+    assert!(store.event_from_bookmark(id, tip).is_none());
+    tail_cursor(&store, id);
+    assert!(store.event_from_bookmark(id, tip).is_some());
+    owner.truncate(id, tip - 1).unwrap();
+    append(&owner, id, run, filler(11_111));
+    assert!(store.event_from_bookmark(id, tip).is_none());
+    let replacement = store
+        .readable_log(id)
+        .unwrap()
+        .history_range(tip..=tip)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
+    assert_ne!(&replacement, events.last().unwrap());
+    tail_cursor(&store, id);
+    assert!(
+        store.event_from_bookmark(id, tip).is_none(),
+        "reuse an open log"
+    );
+}
+
+#[test]
+fn single_events_leave_bad_marks_and_broken_lines_to_the_loader() {
+    let temporary = private_tempdir();
+    let owner = store_in(&temporary);
+    let (id, _) = long_session(&owner, 40);
+    let dir = owner.session_dir(id);
+    let file = dir.join(crate::events::page_file::FILE);
+    let path = dir.join(EVENTS_FILE);
+    drop(owner);
+    let store = store_in(&temporary);
+    let marks = fs::read_to_string(&file).unwrap();
+    let first: serde_json::Value = serde_json::from_str(marks.lines().next().unwrap()).unwrap();
+    let seq = first["at"]["seq"].as_u64().unwrap();
+    let end = first["at"]["end"].as_u64().unwrap() as usize;
+    for key in ["seq", "start", "end"] {
+        let mut mark = first.clone();
+        mark["at"][key] = serde_json::json!(mark["at"][key].as_u64().unwrap() + 1);
+        fs::write(&file, format!("{mark}\n")).unwrap();
+        assert!(store.event_from_bookmark(id, seq + 3).is_none());
+    }
+    let mut mark = first.clone();
+    mark["at"]["timestamp"] = serde_json::json!("1970-01-01T00:00:00Z");
+    fs::write(&file, format!("{mark}\n")).unwrap();
+    assert!(store.event_from_bookmark(id, seq).is_none());
+    fs::write(file, marks).unwrap();
+    let mut bytes = fs::read(&path).unwrap();
+    // A request across a long gap must not read beyond the page budget.
+    let mut wide = bytes[..end].to_vec();
+    wide.resize(end + 4 * 1024 * 1024, b' ');
+    wide.extend_from_slice(&bytes[end..]);
+    fs::write(&path, wide).unwrap();
+    assert!(store.event_from_bookmark(id, seq + 1).is_none());
+    assert!(store.event_from_bookmark(id, seq).is_some());
+    bytes[end] = 0xff;
+    fs::write(&path, &bytes).unwrap();
+    assert!(
+        store.event_from_bookmark(id, seq).is_some(),
+        "stop at target"
+    );
+    assert!(store.event_from_bookmark(id, seq + 2).is_none());
+    fs::write(&path, &bytes[..end - 1]).unwrap();
+    assert!(store.event_from_bookmark(id, seq).is_none());
+    let fallback = store.readable_log(id).unwrap();
+    assert!(fallback.history_range(seq..=seq).unwrap().next().is_none());
+    assert_eq!(fs::metadata(path).unwrap().len(), end as u64 - 1);
+}
+
+#[test]
 fn cold_pages_cover_an_unfinished_run_then_fall_back_before_the_tail() {
     let temporary = private_tempdir();
     let owner = store_in(&temporary);

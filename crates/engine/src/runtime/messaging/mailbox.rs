@@ -442,6 +442,9 @@ impl Engine {
     ) -> Result<Option<Arc<StoredEvent>>, EngineError> {
         let store = Arc::clone(&self.inner.store);
         off_worker(|| {
+            if let Some(event) = store.event_from_bookmark(session, seq) {
+                return Ok(Some(event));
+            }
             let log = store.readable_log(session)?;
             Ok(log.history_range(seq..=seq)?.next().transpose()?)
         })

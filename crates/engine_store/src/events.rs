@@ -3407,6 +3407,31 @@ impl EventLog {
         self.pass(seqs)
     }
 
+    /// From the latest run's start when following it (no id, or its id),
+    /// otherwise from creation. Pick the boundary and take the pass under
+    /// one lock: a revert can replace the latest run and reuse sequences.
+    #[must_use]
+    #[cfg_attr(any(test, feature = "test-support"), track_caller)]
+    pub fn history_for_run(&self, run: Option<RunId>) -> History {
+        let storage = self.storage();
+        let from = storage
+            .index
+            .state
+            .latest_run_started()
+            .filter(|event| run.is_none() || event.run_id == run)
+            .map_or(0, |event| event.seq);
+        let pass = self.pass_from_storage(&storage, from..);
+        drop(storage);
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            self.note_history_call("history");
+            if let Some(from) = pass.reads_the_file_from() {
+                self.note_history_call(&format!("file from {from}"));
+            }
+        }
+        pass
+    }
+
     /// A page ending before `before`, with the same semantics as a prefix
     /// pass. A clean windowed log can instead seek to a settled header
     /// bookmark from its existing state snapshot.
@@ -7859,7 +7884,18 @@ pub(crate) fn read_view_records(
     offset: u64,
     end: u64,
 ) -> Result<Option<ViewRecords>, EventLogError> {
-    use std::io::{Read as _, Seek as _};
+    read_view_lines(path, offset, end, None)
+}
+
+/// A bookmark gives a starting offset but not necessarily the end of a
+/// requested line. Limit both bytes and lines before decoding any blobs.
+fn read_view_lines(
+    path: &Path,
+    offset: u64,
+    end: u64,
+    lines: Option<u64>,
+) -> Result<Option<ViewRecords>, EventLogError> {
+    use std::io::{BufRead as _, Read as _, Seek as _};
     let io_error = |source| EventLogError::Io {
         path: path.to_owned(),
         source,
@@ -7869,9 +7905,20 @@ pub(crate) fn read_view_records(
     let from = offset.saturating_sub(1);
     file.seek(io::SeekFrom::Start(from)).map_err(io_error)?;
     let mut bytes = Vec::new();
-    file.take(end.saturating_sub(from))
-        .read_to_end(&mut bytes)
-        .map_err(io_error)?;
+    let mut range = file.take(end.saturating_sub(from));
+    if let Some(lines) = lines {
+        let mut reader = io::BufReader::new(range);
+        // Include the preceding newline, checked below.
+        for _ in 0..lines.saturating_add(offset - from) {
+            if reader.read_until(b'\n', &mut bytes).map_err(io_error)? == 0
+                || !bytes.ends_with(b"\n")
+            {
+                return Ok(None);
+            }
+        }
+    } else {
+        range.read_to_end(&mut bytes).map_err(io_error)?;
+    }
     let bytes = if offset == 0 {
         &bytes[..]
     } else {

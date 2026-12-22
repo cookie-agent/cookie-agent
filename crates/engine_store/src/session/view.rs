@@ -196,6 +196,24 @@ impl TailIndex {
         Some(index)
     }
 
+    fn event(&self, path: &Path, seq: u64) -> Option<Arc<StoredEvent>> {
+        let i = usize::try_from(seq.checked_sub(self.start.seq)?).ok()?;
+        let line = self.lines.get(i)?;
+        let offset = if i == 0 {
+            self.start.offset
+        } else {
+            self.lines[i - 1].end
+        };
+        let mut read = crate::events::read_view_records(path, offset, line.end).ok()??;
+        let event = read.records.pop()?;
+        (read.ends == [line.end]
+            && self.header.first()?.as_ref() == &read.creation
+            && event.session_id == self.id
+            && event.seq == seq
+            && event.timestamp == line.timestamp)
+            .then(|| Arc::new(event))
+    }
+
     pub(super) fn page(
         &self,
         path: &Path,
@@ -612,13 +630,37 @@ impl SessionStore {
         budget: usize,
         delta: bool,
     ) -> Option<OlderPage> {
-        let index = self
-            .page_indexes
+        let index = self.tail_index(id)?;
+        let path = self.cold_path(id)?;
+        index.page(&path, before, view, budget, delta)
+    }
+
+    /// A whole event for `event.read`. Unlike a page, even before a cold
+    /// tail we can verify the requested line without knowing prefix state.
+    pub fn event_from_bookmark(&self, id: SessionId, seq: u64) -> Option<Arc<StoredEvent>> {
+        let path = self.cold_path(id)?;
+        let stamp = log_stamp(&path).ok()??;
+        let index = self.tail_index(id);
+        if index.as_ref().is_some_and(|index| index.stamp != stamp) {
+            return None;
+        }
+        let event = match index {
+            Some(index) if seq >= index.start.seq => index.event(&path, seq)?,
+            _ => crate::events::page_file::event(&path, id, seq)?,
+        };
+        (log_stamp(&path).ok()?? == stamp).then_some(event)
+    }
+
+    fn tail_index(&self, id: SessionId) -> Option<Arc<TailIndex>> {
+        self.page_indexes
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .iter()
             .find(|index| index.id == id)
-            .cloned()?;
+            .cloned()
+    }
+
+    fn cold_path(&self, id: SessionId) -> Option<PathBuf> {
         if self.get_resident(id).is_some()
             || self
                 .read_only_logs
@@ -630,8 +672,7 @@ impl SessionStore {
         {
             return None;
         }
-        let path = self.resolve_dir(id).ok()?.join(EVENTS_FILE);
-        index.page(&path, before, view, budget, delta)
+        Some(self.resolve_dir(id).ok()?.join(EVENTS_FILE))
     }
 
     /// The newest-first window of `id`, a session not resident whose log is

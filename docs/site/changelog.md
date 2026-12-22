@@ -16,6 +16,8 @@ next version so far.
 - Fixed: scrolling up just after opening a [long session](clients/tui.md) can show older messages without first loading the whole log.
 - Changed: an edited model list or [default model](engine/configuration.md#default-models) reaches open sessions at their next run; a session keeps its model, falls back along the new list, and says so when its model is gone.
 - Fixed: on Linux, full swap alone no longer triggers or keeps the [low-memory warning](engine/machines.md#when-memory-runs-out) on screen.
+- Fixed: [archiving a session](sessions/index.md) or checking a subagent’s last answer can skip earlier runs.
+- Fixed: loading a cut tool result in a [long session](clients/tui.md) can show the whole output without first reading the whole log.
 - Fixed: starting a slow [runtime](concepts/runtimes.md) no longer makes other runtimes wait to open.
 - Fixed: saving a large session list for [offline use](clients/web.md#installing-as-an-app) pauses the web app for less time.
 - Fixed: the [web app](clients/web.md#installing-as-an-app) reuses the browser’s cached files instead of downloading them twice on first load.
