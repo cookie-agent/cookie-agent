@@ -698,6 +698,20 @@ pub struct RuntimeInstanceSummary {
     pub message: Option<String>,
 }
 
+/// One per template that can actually start a process: shared across
+/// paths (which may alias), but not across the owners of a session template.
+#[derive(Clone)]
+struct TemplateStart {
+    /// Clone under `starts`, then release it and all other locks before
+    /// awaiting this gate. Under the gate take aliases, slots and the
+    /// template's connection locks separately (gate before `connecting`).
+    /// Never take a second gate. Stops cancel without waiting on the gate.
+    gate: Arc<tokio::sync::Mutex<()>>,
+    /// Each disconnect cancels the current token, not the gate: the next
+    /// start must still wait for the old one to put back its pending slot.
+    stop: CancellationToken,
+}
+
 /// The base layer's providers, the registered templates, and the instances
 /// started from them.
 pub(crate) struct RuntimeRegistry {
@@ -709,8 +723,6 @@ pub(crate) struct RuntimeRegistry {
     /// Workspace spellings that resolved to another canonical workspace when
     /// an instance started for them, by (runtime ID, requested workspace).
     aliases: Mutex<BTreeMap<InstanceKey, PathBuf>>,
-    /// Serializes instance starts so one instance never starts twice.
-    start: tokio::sync::Mutex<()>,
     generations: AtomicU64,
     global: Arc<RuntimeInstance>,
     local: Arc<RuntimeInstance>,
@@ -729,7 +741,7 @@ pub(crate) struct RuntimeRegistry {
     /// By runtime ID and owner, cancelled when a client disconnects the
     /// runtime: a start or reconnect begun before then neither installs an
     /// instance nor keeps trying.
-    stops: Mutex<BTreeMap<(String, Option<SessionId>), CancellationToken>>,
+    starts: Mutex<BTreeMap<(String, Option<SessionId>), TemplateStart>>,
 }
 
 impl RuntimeRegistry {
@@ -754,7 +766,6 @@ impl RuntimeRegistry {
             dial_ins: Mutex::default(),
             slots: Mutex::new(slots),
             aliases: Mutex::default(),
-            start: tokio::sync::Mutex::new(()),
             generations: AtomicU64::new(3),
             global,
             local,
@@ -764,7 +775,7 @@ impl RuntimeRegistry {
             shutdown: CancellationToken::new(),
             reported: Mutex::default(),
             parked: Mutex::default(),
-            stops: Mutex::default(),
+            starts: Mutex::default(),
         }
     }
 
@@ -1158,27 +1169,12 @@ impl RuntimeRegistry {
     }
 
     /// The capability `requested` names, or the runtime's only capability
-    /// when it names none, as `template` offers it: from its last
-    /// connection when it has one, connecting it otherwise.
-    /// The error is the reason connecting failed, or `None` when the
-    /// runtime does not offer the capability.
-    async fn capability(
-        template: &dyn RuntimeTemplate,
+    /// when it names none.
+    fn capability(
+        runtime_id: &str,
         requested: Option<&str>,
-    ) -> Result<RuntimeCapabilityInfo, (EngineError, Option<String>)> {
-        let runtime_id = template.runtime_id();
-        let known = template.listing().capabilities;
-        let capabilities = if known.is_empty() {
-            template.capabilities().await.map_err(|reason| {
-                (
-                    EngineError::Runtime(start_failure(template, &reason)),
-                    Some(reason),
-                )
-            })?
-        } else {
-            known
-        };
-        let refused = |message: String| (EngineError::Runtime(message), None);
+        capabilities: &[RuntimeCapabilityInfo],
+    ) -> Result<RuntimeCapabilityInfo, EngineError> {
         let names = || {
             capabilities
                 .iter()
@@ -1192,17 +1188,17 @@ impl RuntimeRegistry {
                 .find(|capability| capability.name.as_str() == name)
                 .cloned()
                 .ok_or_else(|| {
-                    refused(format!(
+                    EngineError::Runtime(format!(
                         "runtime `{runtime_id}` offers no capability `{name}`; it offers: {}",
                         names()
                     ))
                 }),
-            None => match capabilities.as_slice() {
+            None => match capabilities {
                 [only] => Ok(only.clone()),
-                [] => Err(refused(format!(
+                [] => Err(EngineError::Runtime(format!(
                     "runtime `{runtime_id}` offers no capabilities"
                 ))),
-                _ => Err(refused(format!(
+                _ => Err(EngineError::Runtime(format!(
                     "runtime `{runtime_id}` offers several capabilities; choose one of: {}",
                     names()
                 ))),
@@ -1255,9 +1251,22 @@ impl RuntimeRegistry {
         let (template, owner) = self.template_for(runtime_id, root)?;
         // Using a runtime a client disconnected starts it again.
         self.unpark(runtime_id);
-        let offered = match Self::capability(template.as_ref(), capability).await {
-            Ok(offered) => offered,
-            Err((error, Some(_))) => {
+        // Discovery itself may start a process. Fence that wait too, but
+        // keep the live path for known capabilities free of the gate.
+        let mut starting = None;
+        let mut capabilities = template.listing().capabilities;
+        if capabilities.is_empty() {
+            let (gate, stop) = self.lock_start(runtime_id, owner).await?;
+            // A preceding opener may already have completed the handshake.
+            let discovered = match template.listing().capabilities {
+                known if known.is_empty() => template.capabilities().await,
+                known => Ok(known),
+            };
+            if stop.is_cancelled() {
+                return Err(disconnected(runtime_id));
+            }
+            capabilities = discovered.map_err(|reason| {
+                let error = EngineError::Runtime(start_failure(template.as_ref(), &reason));
                 // The runtime could not be reached: a session that names the
                 // capability, as one reopening does, sees its instance fail.
                 if let Some(capability) = capability {
@@ -1270,10 +1279,11 @@ impl RuntimeRegistry {
                     let previous = self.begin_start(&key);
                     self.fail_start(key, error.to_string(), previous, record);
                 }
-                return Err(error);
-            }
-            Err((error, None)) => return Err(error),
-        };
+                error
+            })?;
+            starting = Some((gate, stop));
+        }
+        let offered = Self::capability(runtime_id, capability, &capabilities)?;
         let default_workspace = template.default_workspace(&offered.name);
         let workspace = match (offered.takes_workspace, workspace) {
             (true, Some(workspace)) if workspace.as_os_str().is_empty() => {
@@ -1303,16 +1313,19 @@ impl RuntimeRegistry {
             workspace: workspace.map(Path::to_owned),
             owner,
         };
+        let (guard, stop) = if let Some(starting) = starting {
+            starting
+        } else {
+            if let Some(instance) = self.live(&requested) {
+                return self.reuse(template.as_ref(), instance).await;
+            }
+            self.lock_start(runtime_id, owner).await?
+        };
         if let Some(instance) = self.live(&requested) {
-            return self.reuse(template.as_ref(), instance).await;
-        }
-        let _start = self.start.lock().await;
-        if let Some(instance) = self.live(&requested) {
-            drop(_start);
+            drop(guard);
             return self.reuse(template.as_ref(), instance).await;
         }
         let pending = self.resolve(&requested);
-        let stop = self.stop_token(runtime_id, owner);
         let previous = self.begin_start(&pending);
         let started = template.start(&offered.name, workspace).await;
         if stop.is_cancelled() {
@@ -1476,15 +1489,35 @@ impl RuntimeRegistry {
         previous
     }
 
-    /// The token [`Self::disconnect`] cancels for `owner`'s instances of
-    /// `runtime_id`.
-    fn stop_token(&self, runtime_id: &str, owner: Option<SessionId>) -> CancellationToken {
-        self.stops
+    fn template_start(&self, runtime_id: &str, owner: Option<SessionId>) -> TemplateStart {
+        let mut starts = self
+            .starts
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let start = starts
             .entry((runtime_id.to_owned(), owner))
-            .or_insert_with(|| self.shutdown.child_token())
-            .clone()
+            .or_insert_with(|| TemplateStart {
+                gate: Arc::default(),
+                stop: self.shutdown.child_token(),
+            });
+        if start.stop.is_cancelled() {
+            start.stop = self.shutdown.child_token();
+        }
+        start.clone()
+    }
+
+    async fn lock_start(
+        &self,
+        runtime_id: &str,
+        owner: Option<SessionId>,
+    ) -> Result<(tokio::sync::OwnedMutexGuard<()>, CancellationToken), EngineError> {
+        // Capture the token before waiting: a stop also fences queued opens.
+        let TemplateStart { gate, stop } = self.template_start(runtime_id, owner);
+        let guard = gate.lock_owned().await;
+        if stop.is_cancelled() {
+            return Err(disconnected(runtime_id));
+        }
+        Ok((guard, stop))
     }
 
     /// Puts back what was recorded at `pending` before a start a client's
@@ -1669,7 +1702,7 @@ impl RuntimeRegistry {
         let key = instance.key();
         // Taken before the slot says reconnecting, so a disconnect that
         // stops the instance also ends these attempts.
-        let stop = self.stop_token(&key.runtime_id, key.owner);
+        let stop = self.template_start(&key.runtime_id, key.owner).stop;
         {
             let mut slots = self
                 .slots
@@ -2057,15 +2090,16 @@ impl RuntimeRegistry {
             .insert(runtime_id.to_owned());
         // Ends reconnect loops and keeps starts in flight from installing,
         // before the slots are stopped (see `install`).
-        self.stops
+        for ((id, _), start) in self
+            .starts
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .retain(|(stopped, _), stop| {
-                if stopped == runtime_id {
-                    stop.cancel();
-                }
-                stopped != runtime_id
-            });
+            .iter()
+        {
+            if id == runtime_id {
+                start.stop.cancel();
+            }
+        }
         let mut connections = self.stop_slots(|key| key.runtime_id == runtime_id);
         connections.extend(
             template
@@ -2128,13 +2162,13 @@ impl RuntimeRegistry {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .insert(runtime_id.to_owned());
         }
-        if let Some(stop) = self
-            .stops
+        if let Some(start) = self
+            .starts
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&(runtime_id.to_owned(), owner))
+            .get(&(runtime_id.to_owned(), owner))
         {
-            stop.cancel();
+            start.stop.cancel();
         }
         let mut connections =
             self.stop_slots(|key| key.runtime_id == runtime_id && key.owner == owner);
@@ -2172,6 +2206,10 @@ impl RuntimeRegistry {
             .await;
             drop(connections);
             template.release_owner(root).await;
+            self.starts
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .remove(&(template.runtime_id().to_owned(), Some(root)));
             self.slots
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -2388,3 +2426,6 @@ impl RuntimeRegistry {
         connections
     }
 }
+
+#[cfg(test)]
+mod tests;

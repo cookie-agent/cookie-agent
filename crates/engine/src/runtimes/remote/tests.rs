@@ -866,6 +866,10 @@ async fn a_connection_that_arrives_after_a_disconnect_is_not_kept() {
         })
     };
     began.await.expect("the connect began");
+    // This open also entered before the disconnect, while the first
+    // handshake was still in progress. It must not start another process.
+    let mut queued = std::pin::pin!(registry.ensure("remote", None, Some(workspace.path()), None));
+    assert!(futures_util::poll!(queued.as_mut()).is_pending());
     for connection in registry.disconnect("remote").unwrap() {
         connection.shutdown().await;
     }
@@ -877,6 +881,7 @@ async fn a_connection_that_arrives_after_a_disconnect_is_not_kept() {
         .err()
         .expect("the start is refused");
     assert!(error.to_string().contains("disconnected"), "{error}");
+    assert!(queued.await.is_err());
     assert_eq!(connector.connects(), 1);
     assert!(!listing_connected(&registry, "remote"));
     assert!(
@@ -907,14 +912,14 @@ async fn one_connection_serves_every_workspace_and_reconnects_once_for_them() {
     registry.set_reconnect_policy(crate::runtimes::ReconnectPolicy::with_delays(vec![
         Duration::from_millis(20),
     ]));
-    let first = registry
-        .ensure("remote", None, Some(api.path()), None)
-        .await
-        .unwrap();
-    let second = registry
-        .ensure("remote", None, Some(web.path()), None)
-        .await
-        .unwrap();
+    // The explicit connect bypasses the instance gate. It must still
+    // share one initialization with both cold workspace opens.
+    let (first, second, ()) = tokio::try_join!(
+        registry.ensure("remote", None, Some(api.path()), None),
+        registry.ensure("remote", None, Some(web.path()), None),
+        registry.connect("remote"),
+    )
+    .unwrap();
     assert!(!Arc::ptr_eq(&first, &second));
     assert_ne!(
         first.info().workspace().unwrap().root(),
