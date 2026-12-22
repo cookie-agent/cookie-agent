@@ -145,6 +145,12 @@ that set it; after a restart it stays until the next reboot or
 
 ### When memory runs out
 
+On Linux the daemon checks memory once a minute. Its status warns when
+RAM is nearly gone, both RAM and swap are running low, the daemon is near
+its own memory limit, or tasks spend much of their time waiting for memory.
+It names the largest jobs to help you decide what to stop. Full swap alone
+is not a warning: idle pages can stay there long after RAM frees up.
+
 A command whose process the kernel's OOM killer or systemd-oomd killed ends
 with a note in its result that says so, read from the scope's journal, so
 the agent knows not to just run it again. The scopes use

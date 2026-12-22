@@ -330,3 +330,11 @@ differs from the sections above:
   `process_scope::cgroup_memory_held`): on 2026-12-14 the slice's
   `memory.current` was 94 GiB, 73 GiB of it build page cache, with 107 GiB
   of the machine's 125 GiB available, and counting it warned falsely.
+- **When to warn** (2026-12-21): compare the daemon cgroup's held memory
+  alone with its `memory.max`, if set. For the whole machine use `MemTotal`
+  less `MemAvailable`, not the daemon's share. Warn earlier when both RAM
+  and swap are nearly full, since systemd-oomd's `SwapUsedLimit` applies
+  to both together. Swap alone neither starts nor prolongs a warning.
+  High `some avg10` pressure in either the daemon or the jobs slice is an
+  independent early warning, not a prediction of the monitored unit's
+  sustained `full` pressure.

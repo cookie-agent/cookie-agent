@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: on Linux, full swap alone no longer triggers or keeps the [low-memory warning](engine/machines.md#when-memory-runs-out) on screen.
 - Fixed: starting a slow [runtime](concepts/runtimes.md) no longer makes other runtimes wait to open.
 - Fixed: saving a large session list for [offline use](clients/web.md#installing-as-an-app) pauses the web app for less time.
 - Fixed: the [web app](clients/web.md#installing-as-an-app) reuses the browser’s cached files instead of downloading them twice on first load.

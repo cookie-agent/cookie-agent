@@ -12,19 +12,19 @@
 
 use crate::status::{StatusBoard, StatusTask};
 
-/// One reading of the daemon's memory: its cgroup's and its jobs' use and
-/// limit, the system's swap, and their memory pressure.
+/// Memory held by the daemon and its jobs, and signs of memory shortage.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct MemoryReading {
     /// Bytes the daemon's cgroup and its jobs' slice hold, less the file
     /// cache the kernel drops under pressure
     /// (`process_scope::cgroup_memory_held`).
     pub(super) used: u64,
-    /// The daemon cgroup's `memory.max` when it has one and no jobs are
-    /// counted, else the machine's memory.
-    pub(super) limit: u64,
-    pub(super) swap_total: u64,
-    pub(super) swap_free: u64,
+    /// Share of the daemon's `memory.max` used, excluding jobs in a
+    /// separate slice. Zero when there is no limit.
+    cgroup_per_mille: u64,
+    /// The whole machine, including processes unrelated to the daemon.
+    memory_per_mille: u64,
+    swap_per_mille: u64,
     /// The share of the last 10 seconds some task stalled on memory, in
     /// percent (`memory.pressure`, `some avg10`), the higher of the daemon's
     /// cgroup and the jobs' slice.
@@ -55,52 +55,83 @@ pub(super) fn largest_jobs(
         .collect()
 }
 
-/// Warn at this share of the limit used, or of swap used, in per mille.
-const WARN_USED_PER_MILLE: u64 = 850;
-const WARN_SWAP_PER_MILLE: u64 = 750;
-/// Warn at this memory pressure, in percent: systemd-oomd's default kills
-/// at 60 % held for 30 s.
-const WARN_PRESSURE: f64 = 40.0;
-/// A warning ends only below these, so a reading near the line does not
-/// flicker it.
-const CLEAR_USED_PER_MILLE: u64 = 750;
-const CLEAR_SWAP_PER_MILLE: u64 = 600;
-const CLEAR_PRESSURE: f64 = 20.0;
+/// Usage in per mille, PSI in percent. Warn earlier for a hard cgroup
+/// cap than for the whole machine, where swap may still be available.
+struct Thresholds {
+    cgroup: u64,
+    memory: u64,
+    memory_and_swap: u64,
+    pressure: f64,
+}
+
+const WARN: Thresholds = Thresholds {
+    cgroup: 850,
+    memory: 950,
+    // oomd.conf(5): both must exceed SwapUsedLimit (default 90%) for
+    // ManagedOOMSwap=kill. Idle pages can stay swapped out for days.
+    memory_and_swap: 850,
+    // Early signal, not oomd's sustained `full` PSI on a monitored unit.
+    // Its limit and duration vary (e.g. 50% for 20 s on Ubuntu).
+    pressure: 40.0,
+};
+/// Keep the notice until usage falls well below the warning lines.
+const CLEAR: Thresholds = Thresholds {
+    cgroup: 750,
+    memory: 850,
+    memory_and_swap: 750,
+    pressure: 20.0,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Cause {
+    Cgroup,
+    MemoryAndSwap,
+    Memory,
+    Pressure,
+}
 
 impl MemoryReading {
-    fn used_per_mille(&self) -> u64 {
-        per_mille(self.used, self.limit)
+    fn cause(&self, thresholds: &Thresholds) -> Option<Cause> {
+        if self.cgroup_per_mille >= thresholds.cgroup {
+            Some(Cause::Cgroup)
+        } else if self.memory_per_mille >= thresholds.memory_and_swap
+            && self.swap_per_mille >= thresholds.memory_and_swap
+        {
+            Some(Cause::MemoryAndSwap)
+        } else if self.memory_per_mille >= thresholds.memory {
+            Some(Cause::Memory)
+        } else if self.pressure >= thresholds.pressure {
+            Some(Cause::Pressure)
+        } else {
+            None
+        }
     }
 
-    fn swap_per_mille(&self) -> u64 {
-        per_mille(
-            self.swap_total.saturating_sub(self.swap_free),
-            self.swap_total,
-        )
-    }
-
-    /// Whether this reading starts a warning.
-    pub(super) fn warns(&self) -> bool {
-        self.used_per_mille() >= WARN_USED_PER_MILLE
-            || self.swap_per_mille() >= WARN_SWAP_PER_MILLE
-            || self.pressure >= WARN_PRESSURE
-    }
-
-    /// Whether this reading ends a warning already shown.
-    pub(super) fn clears(&self) -> bool {
-        self.used_per_mille() < CLEAR_USED_PER_MILLE
-            && self.swap_per_mille() < CLEAR_SWAP_PER_MILLE
-            && self.pressure < CLEAR_PRESSURE
-    }
-
-    /// The notice: what is short, in GiB.
-    pub(super) fn label(&self) -> String {
+    fn label(&self, cause: Cause) -> String {
         let gib = |bytes: u64| bytes as f64 / f64::from(1 << 30);
-        let mut text = format!(
-            "Memory is running out: the daemon and its jobs use {:.0} GiB of {:.0} GiB",
-            gib(self.used),
-            gib(self.limit)
-        );
+        let mut text = match cause {
+            Cause::Cgroup => format!(
+                "The daemon is close to its memory limit ({}% used)",
+                self.cgroup_per_mille / 10
+            ),
+            Cause::MemoryAndSwap => format!(
+                "Memory and swap are running out ({}% of RAM and {}% of swap used)",
+                self.memory_per_mille / 10,
+                self.swap_per_mille / 10
+            ),
+            Cause::Memory => format!(
+                "Memory is running out ({}% of system RAM used)",
+                self.memory_per_mille / 10
+            ),
+            Cause::Pressure => format!(
+                "Memory pressure is high (tasks waited for memory {:.0}% of the last 10 seconds)",
+                self.pressure
+            ),
+        };
+        text.push_str(&format!(
+            ": the daemon and its jobs use {:.0} GiB",
+            gib(self.used)
+        ));
         if !self.largest.is_empty() {
             let named = self
                 .largest
@@ -110,18 +141,12 @@ impl MemoryReading {
                 .join(", ");
             text.push_str(&format!(" (largest: {named})"));
         }
-        if self.swap_total > 0 && self.swap_per_mille() >= CLEAR_SWAP_PER_MILLE {
-            text.push_str(&format!(
-                ", swap {:.0} of {:.0} GiB",
-                gib(self.swap_total.saturating_sub(self.swap_free)),
-                gib(self.swap_total)
-            ));
-        }
-        text.push_str("; the system may stop them all");
+        text.push_str("; the system may stop jobs or the daemon");
         text
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn per_mille(part: u64, whole: u64) -> u64 {
     if whole == 0 {
         return 0;
@@ -144,18 +169,22 @@ impl MemoryWatch {
     }
 
     pub(super) fn apply(&mut self, reading: MemoryReading, board: &StatusBoard) {
-        match &self.warning {
-            None if reading.warns() => {
-                let label = reading.label();
+        // Prefer a new warning over one still in the hysteresis band.
+        let cause = reading
+            .cause(&WARN)
+            .or_else(|| self.warning.as_ref().and_then(|_| reading.cause(&CLEAR)));
+        match (&self.warning, cause) {
+            (None, Some(cause)) => {
+                let label = reading.label(cause);
                 eprintln!("cookie-agent: {label}");
                 self.warning = Some(board.start(label, false));
             }
-            Some(_) if reading.clears() => {
+            (Some(_), None) => {
                 eprintln!("cookie-agent: memory use is back to normal");
                 self.warning = None;
             }
-            Some(task) => task.set_label(reading.label()),
-            None => {}
+            (Some(task), Some(cause)) => task.set_label(reading.label(cause)),
+            (None, None) => {}
         }
     }
 
@@ -176,14 +205,13 @@ fn read() -> Option<MemoryReading> {
         .ok()
         .and_then(|pressure| some_avg10(&pressure))
         .unwrap_or(0.0);
+    let cgroup_per_mille = std::fs::read_to_string(dir.join("memory.max"))
+        .ok()
+        .and_then(|max| max.trim().parse::<u64>().ok())
+        .map_or(0, |limit| per_mille(used, limit));
     // The jobs live in a slice of their own where scopes work; without
     // one, they are in the daemon's cgroup and counted there.
     let jobs = cookie_agent_runtime_api::process_scope::jobs_memory();
-    let limit = std::fs::read_to_string(dir.join("memory.max"))
-        .ok()
-        .and_then(|max| max.trim().parse::<u64>().ok())
-        .filter(|_| jobs.is_none())
-        .or_else(|| meminfo_bytes(&meminfo, "MemTotal"))?;
     let (jobs_used, jobs_pressure, largest) = jobs.map_or((0, 0.0, Vec::new()), |jobs| {
         (
             jobs.used,
@@ -193,9 +221,9 @@ fn read() -> Option<MemoryReading> {
     });
     Some(MemoryReading {
         used: used.saturating_add(jobs_used),
-        limit,
-        swap_total: meminfo_bytes(&meminfo, "SwapTotal").unwrap_or(0),
-        swap_free: meminfo_bytes(&meminfo, "SwapFree").unwrap_or(0),
+        cgroup_per_mille,
+        memory_per_mille: usage(&meminfo, "MemTotal", "MemAvailable"),
+        swap_per_mille: usage(&meminfo, "SwapTotal", "SwapFree"),
         pressure: pressure.max(jobs_pressure),
         largest,
     })
@@ -212,6 +240,18 @@ pub(super) fn cgroup_path(cgroup: &str) -> Option<&str> {
         .lines()
         .find_map(|line| line.strip_prefix("0::"))
         .map(str::trim)
+}
+
+/// Missing fields or no swap are not evidence of a shortage.
+#[cfg(any(target_os = "linux", test))]
+fn usage(meminfo: &str, total: &str, available: &str) -> u64 {
+    match (
+        meminfo_bytes(meminfo, total),
+        meminfo_bytes(meminfo, available),
+    ) {
+        (Some(total), Some(available)) => per_mille(total.saturating_sub(available), total),
+        _ => 0,
+    }
 }
 
 /// A `/proc/meminfo` field, in bytes.
@@ -240,14 +280,12 @@ mod tests {
 
     const GIB: u64 = 1 << 30;
 
-    fn reading(used: u64, swap_used: u64, pressure: f64) -> MemoryReading {
+    fn reading(memory_per_mille: u64, swap_per_mille: u64, pressure: f64) -> MemoryReading {
         MemoryReading {
-            used: used * GIB,
-            limit: 100 * GIB,
-            swap_total: 8 * GIB,
-            swap_free: 8 * GIB - swap_used * GIB,
+            memory_per_mille,
+            swap_per_mille,
             pressure,
-            largest: Vec::new(),
+            ..MemoryReading::default()
         }
     }
 
@@ -270,10 +308,10 @@ mod tests {
             ],
             "the three largest of a GiB or more, by label, else by unit"
         );
-        let mut notice = reading(90, 0, 0.0);
+        let mut notice = reading(990, 0, 0.0);
+        assert!(!notice.label(Cause::Memory).contains("cookie-"));
         notice.largest = largest_jobs(&scopes, label);
-        assert!(notice.label().contains("agent"));
-        assert!(!reading(90, 0, 0.0).label().contains("cookie-"));
+        assert!(notice.label(Cause::Memory).contains("agent"));
     }
 
     #[test]
@@ -285,33 +323,53 @@ mod tests {
         let meminfo = "MemTotal:       131558712 kB\nSwapTotal:       8388604 kB\n";
         assert_eq!(meminfo_bytes(meminfo, "MemTotal"), Some(131_558_712 * 1024));
         assert_eq!(meminfo_bytes(meminfo, "SwapFree"), None);
+        assert_eq!(usage(meminfo, "SwapTotal", "SwapFree"), 0);
+        let meminfo = "MemTotal: 1000 kB\nMemFree: 1 kB\nMemAvailable: 650 kB\nSwapTotal: 8 kB\nSwapFree: 0 kB\n";
+        assert_eq!(usage(meminfo, "MemTotal", "MemAvailable"), 350);
+        assert_eq!(usage(meminfo, "SwapTotal", "SwapFree"), 1000);
         let pressure = "some avg10=42.50 avg60=10.00 avg300=1.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n";
         assert_eq!(some_avg10(pressure), Some(42.5));
     }
 
     #[test]
-    fn the_warning_starts_near_the_limit_and_ends_well_below_it() {
-        assert!(!reading(84, 0, 0.0).warns());
-        assert!(reading(85, 0, 0.0).warns());
-        assert!(reading(10, 6, 0.0).warns(), "swap three quarters used");
-        assert!(reading(10, 0, 40.0).warns(), "pressure");
-        assert!(!reading(80, 0, 0.0).clears(), "between the lines it stays");
-        assert!(reading(74, 0, 0.0).clears());
-        assert!(!reading(10, 5, 0.0).clears());
-        assert!(!reading(10, 0, 25.0).clears());
+    fn swap_only_matters_when_memory_is_also_short() {
+        assert_eq!(reading(350, 1000, 0.0).cause(&WARN), None);
+        assert_eq!(
+            reading(990, 1000, 0.0).cause(&WARN),
+            Some(Cause::MemoryAndSwap)
+        );
+        // The paired rule warns before memory alone would.
+        let near = WARN.memory_and_swap.midpoint(WARN.memory);
+        assert_eq!(reading(near, 0, 0.0).cause(&WARN), None);
+        assert_eq!(
+            reading(near, near, 0.0).cause(&WARN),
+            Some(Cause::MemoryAndSwap)
+        );
+    }
+
+    #[test]
+    fn system_memory_cgroup_limit_and_pressure_warn_independently() {
+        assert_eq!(reading(990, 0, 0.0).cause(&WARN), Some(Cause::Memory));
+        let mut capped = reading(350, 0, 0.0);
+        capped.cgroup_per_mille = 990;
+        assert_eq!(capped.cause(&WARN), Some(Cause::Cgroup));
+        assert_eq!(reading(350, 0, 90.0).cause(&WARN), Some(Cause::Pressure));
     }
 
     #[test]
     fn the_watch_shows_one_notice_until_memory_recovers() {
         let board = StatusBoard::default();
         let mut watch = MemoryWatch::default();
-        watch.apply(reading(90, 0, 0.0), &board);
+        let between = WARN.memory_and_swap.midpoint(CLEAR.memory_and_swap);
+        watch.apply(reading(between, 1000, 0.0), &board);
+        assert!(!watch.warning_shown());
+        watch.apply(reading(990, 1000, 0.0), &board);
         assert!(watch.warning_shown());
         assert_eq!(board.status().tasks.len(), 1);
         assert!(!board.status().tasks[0].blocking);
-        watch.apply(reading(80, 0, 0.0), &board);
+        watch.apply(reading(between, 1000, 0.0), &board);
         assert_eq!(board.status().tasks.len(), 1);
-        watch.apply(reading(50, 0, 0.0), &board);
+        watch.apply(reading(350, 1000, 0.0), &board);
         assert!(!watch.warning_shown());
         assert!(board.status().tasks.is_empty());
     }
