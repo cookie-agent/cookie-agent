@@ -707,11 +707,13 @@ fn reference_validate_records(
                         .iter()
                         .map(|definition| (definition.kind, definition.agent.clone()))
                         .collect(),
-                    prompt_fingerprint: agent
-                        .as_deref()
-                        .expect("a format-8 snapshot")
-                        .prompt_fingerprint
-                        .clone(),
+                    prompt_fingerprint: Some(
+                        agent
+                            .as_deref()
+                            .expect("a format-8 snapshot")
+                            .prompt_fingerprint
+                            .clone(),
+                    ),
                     selected_suffix: agent
                         .as_deref()
                         .expect("a format-8 snapshot")
@@ -719,6 +721,7 @@ fn reference_validate_records(
                         .iter()
                         .map(|binding| binding.resolved.clone())
                         .collect(),
+                    start_model: None,
                     active_fallback_index: 0,
                     next_attempt_ordinal: 1,
                     attempts_on_active: 0,
@@ -742,7 +745,7 @@ fn reference_validate_records(
                 if run.ended_seq.is_some() {
                     return corrupt(path, "SystemPromptComposed after its run ended");
                 }
-                run.prompt_fingerprint = prompt_fingerprint.clone();
+                run.prompt_fingerprint = Some(prompt_fingerprint.clone());
             }
             EventPayload::SessionTitleCommitted { change, .. } => {
                 let user = matches!(
@@ -809,7 +812,7 @@ fn reference_validate_records(
                         "attempt resolved model does not match its frozen suffix entry",
                     );
                 }
-                if prompt_fingerprint != &run.prompt_fingerprint {
+                if run.prompt_fingerprint.as_ref() != Some(prompt_fingerprint) {
                     return corrupt(path, "attempt prompt fingerprint does not match RunStarted");
                 }
                 if !run.ordering_tainted && *retry_ordinal != run.attempts_on_active {
@@ -1375,6 +1378,211 @@ fn composed_prompt_records() -> (Vec<StoredEvent>, Sha256Digest) {
         (12, 3, 0, 2),
     );
     (records, composed)
+}
+
+/// A run of history format 9 (`docs/site/specs/session-setup.md` 5.1): a
+/// `run_started` with its selection alone, the prompt its admission
+/// composed, and two fallbacks.
+fn lean_run_records() -> (Vec<StoredEvent>, [FrozenModelBinding; 3], Sha256Digest) {
+    let creation = stored_event();
+    let session_id = creation.session_id;
+    let run_id = RunId(Uuid::from_u128(300));
+    let suffix = [
+        fallback_binding("fallback-zero"),
+        fallback_binding("fallback-one"),
+        fallback_binding("fallback-two"),
+    ];
+    let prompt = "Lean run prompt.";
+    let fingerprint = Sha256Digest::of_bytes(prompt.as_bytes());
+    let mut records = vec![
+        creation,
+        event(
+            session_id,
+            Some(run_id),
+            2,
+            EventPayload::RunStarted {
+                client_run_id: ClientRunId::new("lean-run").expect("client run id"),
+                selection: RunSelection {
+                    agent: AgentId::new("test").expect("agent id"),
+                    model: suffix[0].selection.clone(),
+                    preset: None,
+                    acp_runtime: None,
+                },
+                agent: None,
+                revisions: None,
+                internal_agents: Vec::new(),
+                input_through_seq: 1,
+            },
+        ),
+    ];
+    push_run_event(
+        &mut records,
+        session_id,
+        run_id,
+        EventPayload::SystemPromptComposed {
+            composed_prompt: prompt.into(),
+            prompt_fingerprint: fingerprint.clone(),
+            blocks: None,
+        },
+    );
+    push_abandoned_attempt(
+        &mut records,
+        session_id,
+        run_id,
+        &suffix,
+        &fingerprint,
+        (1, 1, 0, 0),
+    );
+    for (index, attempt) in [(1_usize, 2_u128), (2, 3)] {
+        push_run_event(
+            &mut records,
+            session_id,
+            run_id,
+            EventPayload::ModelFallback {
+                from: wire_resolved(&suffix[index - 1]),
+                to: wire_resolved(&suffix[index]),
+                from_fallback_index: index as u32 - 1,
+                to_fallback_index: index as u32,
+                attempts_on_from: 1,
+                error: fallback_error(),
+            },
+        );
+        push_abandoned_attempt(
+            &mut records,
+            session_id,
+            run_id,
+            &suffix,
+            &fingerprint,
+            (attempt, attempt as u32, index, 0),
+        );
+    }
+    (records, suffix, fingerprint)
+}
+
+fn validates_strictly(records: &[StoredEvent]) -> bool {
+    let path = Path::new("lean-run.jsonl");
+    let mut state = ValidationState::new(ValidationTaint::default());
+    records.iter().all(|record| {
+        validate_record_incremental(path, record.session_id, record, &mut state, true).is_ok()
+    })
+}
+
+/// The validator of a format-9 run (setup spec 5.5) grows the run's models
+/// from its own records: it accepts the fallbacks the run made, and refuses
+/// an attempt on a model the run never moved to.
+#[test]
+fn a_lean_run_validates_its_fallbacks_and_refuses_a_model_it_never_moved_to() {
+    let (records, suffix, fingerprint) = lean_run_records();
+    assert!(validates_strictly(&records));
+    let session_id = records[0].session_id;
+    let run_id = records[1].run_id.expect("run id");
+
+    // The first attempt on another model than the selection's.
+    let mut first_elsewhere = records[..3].to_vec();
+    push_abandoned_attempt(
+        &mut first_elsewhere,
+        session_id,
+        run_id,
+        &[suffix[1].clone()],
+        &fingerprint,
+        (1, 1, 0, 0),
+    );
+    assert!(!validates_strictly(&first_elsewhere));
+
+    // An attempt at the active index on a model no fallback moved to.
+    let mut elsewhere = records.clone();
+    let attempt_id = AttemptId(Uuid::from_u128(9));
+    push_run_event(
+        &mut elsewhere,
+        session_id,
+        run_id,
+        EventPayload::ModelAttemptStarted {
+            attempt_id,
+            attempt_ordinal: 4,
+            fallback_index: 2,
+            retry_ordinal: 1,
+            resolved_model: wire_resolved(&fallback_binding("test")),
+            prompt_fingerprint: fingerprint.clone(),
+        },
+    );
+    assert!(!validates_strictly(&elsewhere));
+
+    // A fallback back to a model the run already left.
+    let mut back = records.clone();
+    push_run_event(
+        &mut back,
+        session_id,
+        run_id,
+        EventPayload::ModelFallback {
+            from: wire_resolved(&suffix[2]),
+            to: wire_resolved(&suffix[0]),
+            from_fallback_index: 2,
+            to_fallback_index: 3,
+            attempts_on_from: 1,
+            error: fallback_error(),
+        },
+    );
+    assert!(!validates_strictly(&back));
+
+    // An attempt that does not carry the prompt in force.
+    let mut other_prompt = records[..3].to_vec();
+    push_abandoned_attempt(
+        &mut other_prompt,
+        session_id,
+        run_id,
+        &suffix,
+        &Sha256Digest::of_bytes(b"another prompt"),
+        (1, 1, 0, 0),
+    );
+    assert!(!validates_strictly(&other_prompt));
+}
+
+/// A format-9 `run_started` names no blob: its append is one record and one
+/// log sync, and adds nothing to the owner journal or the blob directory
+/// (setup spec 5.6).
+#[test]
+fn a_lean_run_start_appends_one_record_and_one_sync_and_nothing_else() {
+    let (records, ..) = lean_run_records();
+    let directory = tempdir().expect("temporary directory");
+    let path = directory.path().join("events.jsonl");
+    let origin = || EventOrigin::new("engine:test").expect("origin");
+    let log = EventLog::create(
+        path.clone(),
+        records[0].session_id,
+        origin(),
+        records[0].payload.clone(),
+    )
+    .expect("create log");
+    let files = || {
+        let mut files = Vec::new();
+        let mut pending = vec![directory.path().to_owned()];
+        while let Some(directory) = pending.pop() {
+            for entry in fs::read_dir(directory).expect("read directory") {
+                let entry = entry.expect("directory entry");
+                if entry.file_type().expect("file type").is_dir() {
+                    pending.push(entry.path());
+                } else if entry.path() != path {
+                    let length = entry.metadata().expect("metadata").len();
+                    files.push((entry.path(), length));
+                }
+            }
+        }
+        files.sort();
+        files
+    };
+    let (before_files, before_syncs, before_length) = (
+        files(),
+        log.syncs_for_test(),
+        fs::metadata(&path).expect("log").len(),
+    );
+    log.append(records[1].run_id, origin(), records[1].payload.clone())
+        .expect("append the run start");
+    assert_eq!(log.syncs_for_test() - before_syncs, 1);
+    assert_eq!(files(), before_files);
+    let appended =
+        fs::read_to_string(&path).expect("log text")[before_length as usize..].to_owned();
+    assert_eq!(appended.lines().count(), 1, "{appended}");
+    assert!(!appended.contains("blob"), "{appended}");
 }
 
 /// A run's attempts after a prompt a checkpoint inside it composed carry that

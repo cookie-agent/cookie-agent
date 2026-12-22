@@ -87,6 +87,11 @@ pub struct SessionModelState {
     pub successful_fallback: bool,
     run: Option<RunId>,
     chain: Vec<ModelSelection>,
+    /// The models the latest run fell back to (`model_fallback`'s `to`): a
+    /// run of history format 9 freezes no chain, so a turn committed on
+    /// one of them is what settles it on a fallback.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    moved: Vec<ModelSelection>,
 }
 
 impl SessionModelState {
@@ -128,6 +133,7 @@ impl SessionModelState {
                 // An already-admitted run still uses its own frozen chain.
                 self.run = None;
                 self.chain.clear();
+                self.moved.clear();
             }
             EventPayload::RunStarted {
                 selection, agent, ..
@@ -139,7 +145,11 @@ impl SessionModelState {
                     .flat_map(|agent| agent.selected_suffix())
                     .map(|binding| binding.selection.clone())
                     .collect();
+                self.moved.clear();
                 self.run = run;
+            }
+            EventPayload::ModelFallback { to, .. } if run.is_some() && run == self.run => {
+                self.moved.push(to.selection.clone());
             }
             EventPayload::ModelTurnCommitted {
                 resolved_model,
@@ -148,11 +158,12 @@ impl SessionModelState {
             } if run.is_some() && run == self.run && successful_finish(&turn.finish_reason) => {
                 // Temporary skill overrides outside the frozen chain do not change
                 // the session default. ModelFallback alone is only an attempted move.
-                if self
+                if (self
                     .chain
                     .iter()
                     .position(|model| *model == resolved_model.selection)
                     .is_some_and(|index| index > 0)
+                    || self.moved.contains(&resolved_model.selection))
                     && let Some(selection) = &mut self.selection
                 {
                     selection.model = resolved_model.selection.clone();
@@ -266,6 +277,62 @@ mod tests {
         }
     }
 
+    /// A run of history format 9 records no fallback chain: it settles on
+    /// a model it moved to by a `model_fallback`, and only on such a model.
+    #[test]
+    fn a_lean_run_settles_on_a_model_it_fell_back_to() {
+        let a = selection("a");
+        let b = selection("b");
+        let c = selection("c");
+        let run = Some(RunId::new_v7());
+        let resolved = |model: &RunSelection| match committed(model, ModelFinishReason::Stop) {
+            EventPayload::ModelTurnCommitted { resolved_model, .. } => resolved_model,
+            _ => unreachable!("a committed turn"),
+        };
+        let mut state = SessionModelState::default();
+        state.apply(
+            run,
+            &EventPayload::RunStarted {
+                client_run_id: crate::ClientRunId::new("lean").unwrap(),
+                selection: a.clone(),
+                agent: None,
+                revisions: None,
+                internal_agents: Vec::new(),
+                input_through_seq: 1,
+            },
+        );
+        let mut unmoved = state.clone();
+        unmoved.apply(run, &committed(&c, ModelFinishReason::Stop));
+        assert_eq!(unmoved.selection, Some(a.clone()));
+        assert!(!unmoved.successful_fallback);
+
+        state.apply(
+            run,
+            &EventPayload::ModelFallback {
+                from: resolved(&a),
+                to: resolved(&b),
+                from_fallback_index: 0,
+                to_fallback_index: 1,
+                attempts_on_from: 1,
+                error: crate::ModelErrorSummary {
+                    response_body: None,
+                    kind: crate::ModelErrorKind::RateLimited,
+                    message: crate::SafeErrorMessage::new("rate limited").unwrap(),
+                    retryable: true,
+                    stage: crate::ModelErrorStage::ResponseHeaders,
+                    http_status: Some(429),
+                    bytes_received: 0,
+                    vendor_code: None,
+                    request_id: None,
+                    retry_after_ms: None,
+                },
+            },
+        );
+        state.apply(run, &committed(&b, ModelFinishReason::Stop));
+        assert_eq!(state.selection, Some(b.clone()));
+        assert!(state.successful_fallback);
+    }
+
     #[test]
     fn only_successful_finish_reasons_advance_fallback_and_later_failure_keeps_progress() {
         let a = selection("a");
@@ -277,6 +344,7 @@ mod tests {
             run,
             chain: vec![a.model.clone(), b.model.clone(), c.model.clone()],
             successful_fallback: false,
+            moved: Vec::new(),
         };
         for (reason, success) in [
             (ModelFinishReason::Stop, true),
@@ -331,6 +399,7 @@ mod tests {
             run,
             chain: vec![a.model.clone(), b.model.clone()],
             successful_fallback: true,
+            moved: Vec::new(),
         };
         // Re-picking the current selection changes nothing.
         state.apply(
@@ -366,6 +435,7 @@ mod tests {
             run,
             chain: vec![a.model.clone(), b.model.clone(), c.model.clone()],
             successful_fallback: false,
+            moved: Vec::new(),
         };
         state.apply(
             None,

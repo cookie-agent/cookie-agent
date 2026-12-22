@@ -412,8 +412,12 @@ exposure over the latest stored snapshot, with no agent rules when the agent
 is gone. **Until phase 6,** a past run whose agent is gone is repaired as
 admission repairs it, to the default agent. The history views
 (`sessions/history.rs`: `session.history`, and the context a delegated child
-inherits) keep assembling with the binding the run recorded for its last
-attempt, so a log reads as recorded whatever the registry has now.
+inherits) assemble a run of format 8 and older with the binding it recorded
+for its last attempt, so such a log reads as recorded whatever the registry
+has now. A format-9 run records no binding: its last attempt's model is
+bound against the current registry (the first binding of
+`resolved_run_policy`), or the session's current model when that one is
+gone.
 
 **Finding a run's records without reading the whole log.** A run's
 selection and, in format 8, its snapshot come from the projection's runs
@@ -472,7 +476,7 @@ Every non-test reader of the snapshot, and what it uses instead. Files that
 only use `run_started` as a run boundary, or read `selection` or the
 in-memory policy, are unchanged: `input_lanes.rs`, `display_view.rs`
 (except below), `goal_projection.rs`, `events/model_context.rs`,
-`restart_recovery.rs`, `recovery.rs`, `delegation/ended.rs`,
+`recovery.rs`, `delegation/ended.rs`,
 `messaging/mailbox.rs`, `push_signals.rs`, `acp/compaction.rs`,
 `acp/runner.rs`, `model_history.rs`, `model_history/acp.rs`, `skills.rs`,
 `tool_execution.rs:2068,2881`, `loop_guard.rs`, `client_state/outbox.rs`,
@@ -492,6 +496,7 @@ the TUI's `refresh.rs` and `sessions.rs`.
 | `engine_permissions` `governing_agent` | the latest run's snapshot, else the creation snapshot | the live run's policy, else the session's agent resolved now; a deleted agent gives no agent rules (listing only) |
 | `engine/src/runtime/model_loop.rs` | `pinned_chain`, `creation_agent` (id, ceiling, inherited chain), a retry's frozen chain; writes the snapshot | 6.1; writes 5.1 and 5.2 |
 | `runtime/frozen_context.rs`, `runtime/helpers.rs` | the latest run's prompt, agent, preset | the prompt in force and its run's `selection` |
+| `runtime/restart_recovery.rs` `record_restart_hold` | the ended run's `agent`, to tell an ACP run | `selection.agent` |
 | `runtime/titles.rs` (with `compaction.rs`, `acp/handoff.rs`) | `latest_run_policy` from `run_started` | 6.2 |
 | `runtime/compaction.rs` `active_compaction_binding` | the frozen suffix at the active index | the run's last attempt's model, resolved now |
 | `runtime/memory/runs.rs` | the latest run's snapshot for memory access | the live run's policy, else 6.2 |
@@ -659,7 +664,19 @@ own.
    model was gone) reads as one too.
 5. **The lean records.** `run_started` of 5.1, `system_prompt_composed` at
    refresh points, `session_created` and `delegation_reserved` of 5.3, the
-   validator of 5.5, `blobs.rs` writing no `run_started` blobs.
+   validator of 5.5, `blobs.rs` writing no `run_started` blobs. Landed as
+   two commits: 5a, the run records (`run_started`, `system_prompt_composed`
+   at a composing run's admission, the validator, the blobs), and 5b,
+   `session_created` and `delegation_reserved`. A composing run whose prompt
+   and blocks equal the `system_prompt_composed` in force writes nothing.
+   Admission decides what the run records, and the run writes it before its
+   first request, where `prompt_blocks_recorded` was written (a producer's
+   run is admitted on the session actor, which an append from admission
+   would wait for). A refresh point compares the run with the run whose
+   prompt is in force, so a run stopped before it wrote its own changes
+   nothing. The log's state keeps the record of the prompt in force whole,
+   and the selection of the run it belongs to, so a run reads both with no
+   pass and no lookup of a run the projection may have let go.
 6. **A deleted agent.** Section 7: `agent_missing`, the queued input, the
    banner and picker in both clients, the subagent refusals, the restart
    outcomes, the cron and webhook failures.
@@ -696,8 +713,13 @@ own.
 5. **Lean records** (phase 5):
    - a run start appends one record with no blob and makes one log sync and
      no owner journal write (the store's sync counter);
-   - the second run of a session writes no `system_prompt_composed`; an
-     agent switch, an eager tool change, and the first run each write one;
+   - the second run of a session writes no `system_prompt_composed`; the
+     first run, and an agent switch or an eager tool change that changes the
+     prompt or its blocks, each write one (a composed prompt equal to the one
+     in force writes nothing);
+   - the selection of the run whose prompt is in force outlives any number
+     of later runs that wrote none, so a refresh point still compares with
+     it once the projection has let that run go;
    - a revert past a refresh uses the earlier prompt, byte for byte;
    - the validator accepts a format-9 run with fallbacks and refuses an
      attempt on a model the run never moved to;

@@ -240,13 +240,9 @@ async fn agent_before_start_hooks_see_earlier_addenda() {
         })
     );
     let projection = fixture.engine.inner.store.get(session_id).expect("run");
-    let prompt = &projection
-        .runs
-        .values()
-        .next()
-        .expect("started run")
-        .agent
-        .composed_prompt;
+    let started = projection.runs.values().next().expect("started run").id;
+    let (prompt, _) = run_prompt(&fixture.engine, session_id, started);
+    let prompt = &prompt;
     let first = prompt
         .find("First plugin addendum.")
         .expect("first addendum");

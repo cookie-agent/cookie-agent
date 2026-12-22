@@ -679,7 +679,11 @@ impl Replay<'_> {
                 && expected.events.iter().all(|(kind, events)| {
                     // Older recordings include an audit even on clean model attempts.
                     // Replay diagnostics are not a prerequisite for any client request.
-                    kind == "model_replay_evaluated" || received.event_count(kind) >= events.len()
+                    // History format 9 writes no `prompt_blocks_recorded`: its
+                    // blocks ride on `system_prompt_composed`.
+                    kind == "model_replay_evaluated"
+                        || kind == "prompt_blocks_recorded"
+                        || received.event_count(kind) >= events.len()
                 })
         };
         while !caught_up(&self.received) {

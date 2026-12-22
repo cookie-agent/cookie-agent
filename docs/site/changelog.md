@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Changed: a run's start no longer copies its agent, model list, and internal agents into the session's log, and the system prompt is written only when a run composes a different one, so session logs grow less per run.
 - Changed: later runs of a [scheduled](sessions/scheduling.md#a-job), [webhook](sessions/webhooks.md), or [subagent](extend/agents.md#choosing-a-subagents-model-and-effort) session resolve its job's or call's model and effort again, so an edited `small_model` reaches them; sessions from before history format 9 run each model's default level after their first run.
 - Upgrading: a session keeps its model, permission rules and mode, tool groups and skills, and tree approvals in a `settings.json` beside its log instead of in the log; the first start marks the store as history format 9, so an older build no longer opens it ([History formats](sessions/index.md#history-formats)).
 - Changed: a subagent's model picker in the [terminal client](clients/tui.md) lists its agent's current models, its own model first, instead of the ones the subagent was created with.

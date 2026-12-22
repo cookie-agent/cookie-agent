@@ -1,4 +1,4 @@
-use cookie_agent_protocol::{EventPayload, RunId, SessionId, StoredEvent};
+use cookie_agent_protocol::{EventPayload, RunId, SessionId};
 
 use crate::model_history;
 use crate::runtime::{Engine, EngineError};
@@ -56,7 +56,7 @@ impl Engine {
             .latest_run_started()
             .and_then(|started| started.run_id)
             .ok_or(EngineError::NoRunnableModel)?;
-        let binding = &recorded_binding(&projection, run)?;
+        let binding = &self.history_binding(&projection, run)?;
         let composed_prompt = self.run_agent_prompt(session, run)?;
         match view {
             EngineHistoryView::Assembled => {
@@ -95,36 +95,56 @@ impl Engine {
     }
 }
 
-/// The binding the log recorded for the model `run` tried last. The history
-/// views show what the log holds, whatever the registry has now.
-fn recorded_binding(
+impl Engine {
+    /// The binding of the model `run` tried last. A run of history format 8
+    /// and older recorded it, and the history views show what the log
+    /// holds, whatever the registry has now; a run of format 9 records
+    /// none, so its model is bound against the registry now, as
+    /// [`Engine::resolved_run_policy`] binds it
+    /// (`docs/site/specs/session-setup.md` section 6.2).
+    fn history_binding(
+        &self,
+        projection: &crate::session::SessionProjection,
+        run: RunId,
+    ) -> Result<cookie_agent_protocol::FrozenModelBinding, EngineError> {
+        // The projection holds the run's snapshot, unless the run started
+        // after it was taken; the log's state holds the latest run's start.
+        let frozen = match projection.runs.get(&run) {
+            Some(projected) => projected.agent.clone(),
+            None => match log_run_started(projection, run)? {
+                EventPayload::RunStarted { agent, .. } => agent.clone().map(std::sync::Arc::from),
+                _ => None,
+            },
+        };
+        let Some(agent) = frozen else {
+            return self
+                .resolved_run_policy(projection, run)?
+                .selected_suffix
+                .into_iter()
+                .next()
+                .ok_or(EngineError::NoRunnableModel);
+        };
+        let index = active_fallback_index(projection, run)?;
+        let binding = agent
+            .selected_suffix()
+            .get(index)
+            .cloned()
+            .ok_or(EngineError::NoRunnableModel)?;
+        crate::policy::decode_binding(&binding)
+    }
+}
+
+/// The latest run's start, which the log's state holds.
+fn log_run_started(
     projection: &crate::session::SessionProjection,
     run: RunId,
-) -> Result<cookie_agent_protocol::FrozenModelBinding, EngineError> {
-    let log = &projection.log;
-    let index = active_fallback_index(projection, run)?;
-    let binding =
-        |agent: &cookie_agent_protocol::AgentSnapshot| agent.selected_suffix().get(index).cloned();
-    // The projection holds the run's snapshot, unless the run started after
-    // it was taken or is older than the ended runs a windowed log keeps.
-    let binding = match projection.runs.get(&run) {
-        Some(projected) => Some(binding(&projected.agent)),
-        None => {
-            let of = |event: &StoredEvent| match &event.payload {
-                EventPayload::RunStarted { agent, .. } if event.run_id == Some(run) => {
-                    Some(agent.as_deref().and_then(binding))
-                }
-                _ => None,
-            };
-            match log.state().run_started(run) {
-                Some(started) => of(started),
-                None => log.history()?.find_map_ok(of)?,
-            }
-        }
-    }
-    .ok_or(EngineError::MissingRun(run))?
-    .ok_or(EngineError::NoRunnableModel)?;
-    crate::policy::decode_binding(&binding)
+) -> Result<EventPayload, EngineError> {
+    projection
+        .log
+        .state()
+        .run_started(run)
+        .map(|started| started.payload.clone())
+        .ok_or(EngineError::MissingRun(run))
 }
 
 /// The fallback `run` is on: its latest attempt or fallback, as the

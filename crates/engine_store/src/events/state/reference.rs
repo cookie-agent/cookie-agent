@@ -797,6 +797,30 @@ pub fn run_prompt(events: &Events) -> Option<&Arc<StoredEvent>> {
         })
 }
 
+/// The record of the prompt in force, as `prompt_in_force_record` looked
+/// for it.
+#[must_use]
+pub fn prompt_in_force(events: &Events) -> Option<&Arc<StoredEvent>> {
+    events.iter().rev().find(|event| match &event.payload {
+        Event::SystemPromptComposed { .. } => true,
+        Event::RunStarted { agent, .. } => agent.is_some(),
+        Event::SessionCreated { creation_agent, .. } => creation_agent.is_some(),
+        _ => false,
+    })
+}
+
+/// The selection of the run whose prompt is in force, as `context_composition`
+/// looked for it.
+#[must_use]
+pub fn prompt_in_force_selection(events: &Events) -> Option<&cookie_agent_protocol::RunSelection> {
+    let record = prompt_in_force(events)?;
+    let run = record.run_id?;
+    events.iter().find_map(|event| match &event.payload {
+        Event::RunStarted { selection, .. } if event.run_id == Some(run) => Some(selection),
+        _ => None,
+    })
+}
+
 /// What `acp_machines_note` decided from.
 #[must_use]
 pub fn machines_changed_before(events: &Events, run: RunId) -> Option<bool> {
@@ -1198,6 +1222,15 @@ pub fn differences(state: &LogState, events: &Events) -> Vec<&'static str> {
         );
     }
 
+    check(
+        "prompt in force",
+        state.prompt_in_force().map(|event| event.seq)
+            == prompt_in_force(events).map(|event| event.seq),
+    );
+    check(
+        "prompt in force selection",
+        state.prompt_in_force_selection() == prompt_in_force_selection(events),
+    );
     // The current run.
     let started = latest_run_started(events);
     check(

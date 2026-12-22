@@ -746,3 +746,64 @@ fn a_restart_keeps_the_streak_and_carries_the_unreached_input() {
     assert_eq!(state.run_streak().failures, 0);
     assert!(state.carried_inputs().is_empty());
 }
+
+/// The selection of the run whose prompt is in force outlives the runs after
+/// it that composed none (`docs/site/specs/session-setup.md` section 5.2), so
+/// a refresh point compares with it however many runs ago it was, and a
+/// reread state file keeps it.
+#[test]
+fn the_prompt_in_force_keeps_its_runs_selection_through_later_runs() {
+    let lean = |run: RunId, selection: &cookie_agent_protocol::RunSelection| {
+        (
+            Some(run),
+            EventPayload::RunStarted {
+                client_run_id: cookie_agent_protocol::ClientRunId::new(format!("lean-{run}"))
+                    .unwrap(),
+                selection: selection.clone(),
+                agent: None,
+                revisions: None,
+                internal_agents: Vec::new(),
+                input_through_seq: 1,
+            },
+        )
+    };
+    let composed = |run: RunId, prompt: &str| {
+        (
+            Some(run),
+            EventPayload::SystemPromptComposed {
+                composed_prompt: prompt.into(),
+                prompt_fingerprint: Sha256Digest::of_bytes(prompt.as_bytes()),
+                blocks: Some(Vec::new()),
+            },
+        )
+    };
+    let finished = |run: RunId| {
+        (
+            Some(run),
+            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
+        )
+    };
+    let composer = run_selection("composer");
+    let other = run_selection("other");
+    let first = RunId::new_v7();
+    let mut payloads = vec![
+        lean(first, &composer),
+        composed(first, "First prompt."),
+        finished(first),
+    ];
+    for _ in 0..20 {
+        let run = RunId::new_v7();
+        payloads.extend([lean(run, &other), finished(run)]);
+    }
+    let state = fold(&log(payloads.clone()));
+    assert_eq!(state.prompt_in_force().map(|event| event.seq), Some(2));
+    assert_eq!(state.prompt_in_force_selection(), Some(&composer));
+    let reread: LogState = serde_json::from_value(serde_json::to_value(&state).unwrap()).unwrap();
+    assert_eq!(reread.prompt_in_force_selection(), Some(&composer));
+
+    // A run that composes its own prompt takes it over.
+    let last = RunId::new_v7();
+    payloads.extend([lean(last, &other), composed(last, "Last prompt.")]);
+    let state = fold(&log(payloads));
+    assert_eq!(state.prompt_in_force_selection(), Some(&other));
+}

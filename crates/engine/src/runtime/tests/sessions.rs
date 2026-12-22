@@ -605,7 +605,8 @@ async fn first_user_message_flushes_complete_ordered_buffer_and_replays_exactly(
     ));
     // The input is recorded right after the run starts; the agent names no
     // memory rule, so its root run takes the default and records a memory
-    // snapshot after it.
+    // snapshot after it, and then the prompt the session's first run
+    // composed, before its first request.
     assert!(matches!(
         disk_events[4].payload,
         EventPayload::UserInputSubmitted { .. }
@@ -613,6 +614,10 @@ async fn first_user_message_flushes_complete_ordered_buffer_and_replays_exactly(
     assert!(matches!(
         disk_events[5].payload,
         EventPayload::MemoryLoaded { .. }
+    ));
+    assert!(matches!(
+        disk_events[6].payload,
+        EventPayload::SystemPromptComposed { .. }
     ));
     assert!(
         disk_events

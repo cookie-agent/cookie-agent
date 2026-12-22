@@ -299,10 +299,20 @@ impl PromptBlockFold {
     fn observe(&mut self, payload: &EventPayload) {
         match payload {
             EventPayload::RunStarted { agent, .. } => {
-                *self = Self {
-                    prompt: agent.as_ref().map(|agent| agent.composed_prompt.clone()),
-                    known_at_start: self.known.take(),
-                    ..Self::default()
+                *self = match agent {
+                    Some(agent) => Self {
+                        prompt: Some(agent.composed_prompt.clone()),
+                        known_at_start: self.known.take(),
+                        ..Self::default()
+                    },
+                    // A run of history format 9 runs on the prompt in force:
+                    // its blocks, and what the model knows of them, hold
+                    // until a `system_prompt_composed` replaces them.
+                    None => Self {
+                        run_blocks: self.run_blocks.take(),
+                        known: self.known.take(),
+                        ..Self::default()
+                    },
                 };
             }
             EventPayload::PromptBlocksRecorded {
@@ -3809,17 +3819,6 @@ impl EventLog {
             .clone()
     }
 
-    /// Whether the latest run has not recorded its prompt blocks yet.
-    pub fn prompt_blocks_awaiting_record(&self) -> bool {
-        self.events
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .index
-            .prompt_blocks
-            .prompt
-            .is_some()
-    }
-
     /// The prompt blocks of the latest run and what the model knows of them.
     pub fn prompt_blocks(&self) -> PromptBlockFold {
         self.events
@@ -4547,8 +4546,18 @@ struct RunAttribution {
         cookie_agent_protocol::InternalAgentKind,
         cookie_agent_protocol::AgentId,
     )>,
-    prompt_fingerprint: cookie_agent_protocol::Sha256Digest,
+    /// The fingerprint of the prompt its attempts carry; `None` until a run
+    /// of history format 9 that started with none in force composes one.
+    prompt_fingerprint: Option<cookie_agent_protocol::Sha256Digest>,
+    /// The models its attempts may resolve to, by fallback index: the frozen
+    /// suffix of a run of format 8 and older. A run of format 9 records no
+    /// suffix: it grows from its own records (`docs/site/specs/session-setup.md`
+    /// section 5.5), its first model `selection.model`'s first attempt, each
+    /// later one a fallback's `to`.
     selected_suffix: Vec<cookie_agent_protocol::ResolvedModelRef>,
+    /// The model a run of format 9 started on (`selection.model`), which its
+    /// first attempt resolves to; `None` for a run that froze its suffix.
+    start_model: Option<cookie_agent_protocol::ModelSelection>,
     active_fallback_index: usize,
     next_attempt_ordinal: u32,
     attempts_on_active: u32,
@@ -4642,6 +4651,11 @@ struct ValidationState {
     previous_seq: Option<u64>,
     previous_timestamp: Option<Timestamp>,
     active_run: Option<RunId>,
+    /// The fingerprint of the system prompt in force: the latest
+    /// `system_prompt_composed`, or a later `run_started` that carries its
+    /// agent's (`docs/site/specs/session-setup.md` section 5.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    prompt_in_force: Option<cookie_agent_protocol::Sha256Digest>,
     record_count: usize,
     /// Whether what settled is let go of after each record, and which ended calls
     /// stay in view.
@@ -4750,6 +4764,7 @@ impl ValidationState {
             previous_seq: None,
             previous_timestamp: None,
             active_run: None,
+            prompt_in_force: None,
             record_count: 0,
             letting_go: LettingGo::default(),
             let_go: false,
@@ -5915,12 +5930,17 @@ fn validate_record(
         return corrupt(path, "event timestamps are not monotonic");
     }
     if state.record_count == 0 {
-        let EventPayload::SessionCreated { .. } = &record.payload else {
+        let EventPayload::SessionCreated { creation_agent, .. } = &record.payload else {
             return Err(EventLogError::MissingCreation(path.to_owned()));
         };
         if record.run_id.is_some() {
             return corrupt(path, "invalid initial SessionCreated record");
         }
+        // A creation snapshot of history format 8 and older is the first
+        // prompt in force.
+        state.prompt_in_force = creation_agent
+            .as_ref()
+            .map(|agent| agent.prompt_fingerprint.clone());
         state.finish_record(record);
         return Ok(());
     }
@@ -5947,6 +5967,7 @@ fn validate_record(
         next_model_turn_seq,
         active_run,
         let_go,
+        prompt_in_force,
         ..
     } = state;
     if let EventPayload::UserInputAdmitted { content, .. } = &record.payload {
@@ -6230,28 +6251,36 @@ fn validate_record(
         EventPayload::RunStarted {
             agent,
             internal_agents,
+            selection,
             ..
         } => {
             let Some(run_id) = record.run_id else {
                 return corrupt(path, "RunStarted is missing run_id");
             };
-            // History format 8 and older records the run's agent.
-            let Some(agent) = agent else {
-                return corrupt(path, "RunStarted is missing its agent");
-            };
+            // History format 8 and older records the run's agent; a run of
+            // format 9 its selection alone, and runs on the prompt in force.
             let attribution = RunAttribution {
                 start_seq: record.seq,
-                agent_id: agent.agent.clone(),
+                agent_id: agent
+                    .as_ref()
+                    .map_or_else(|| selection.agent.clone(), |agent| agent.agent.clone()),
                 internal_agents: internal_agents
                     .iter()
                     .map(|definition| (definition.kind, definition.agent.clone()))
                     .collect(),
-                prompt_fingerprint: agent.prompt_fingerprint.clone(),
+                prompt_fingerprint: match agent {
+                    Some(agent) => {
+                        *prompt_in_force = Some(agent.prompt_fingerprint.clone());
+                        Some(agent.prompt_fingerprint.clone())
+                    }
+                    None => prompt_in_force.clone(),
+                },
                 selected_suffix: agent
-                    .selected_suffix()
                     .iter()
+                    .flat_map(|agent| agent.selected_suffix())
                     .map(|binding| binding.resolved.clone())
                     .collect(),
+                start_model: agent.is_none().then(|| selection.model.clone()),
                 active_fallback_index: 0,
                 next_attempt_ordinal: 1,
                 attempts_on_active: 0,
@@ -6275,7 +6304,8 @@ fn validate_record(
             if run.ended_seq.is_some() {
                 return corrupt(path, "SystemPromptComposed after its run ended");
             }
-            run.prompt_fingerprint = prompt_fingerprint.clone();
+            run.prompt_fingerprint = Some(prompt_fingerprint.clone());
+            *prompt_in_force = Some(prompt_fingerprint.clone());
         }
         EventPayload::SessionTitleCommitted { change, .. } => {
             let user = matches!(
@@ -6332,6 +6362,13 @@ fn validate_record(
                     "attempt fallback_index is not the active frozen suffix entry",
                 );
             }
+            // A run of format 9 meets its first model at its first attempt.
+            if fallback_index == 0
+                && run.selected_suffix.is_empty()
+                && run.start_model.as_ref() == Some(&resolved_model.selection)
+            {
+                run.selected_suffix.push(resolved_model.clone());
+            }
             let Some(expected_model) = run.selected_suffix.get(fallback_index) else {
                 return corrupt(path, "fallback_index does not index the frozen suffix");
             };
@@ -6341,7 +6378,7 @@ fn validate_record(
                     "attempt resolved model does not match its frozen suffix entry",
                 );
             }
-            if prompt_fingerprint != &run.prompt_fingerprint {
+            if run.prompt_fingerprint.as_ref() != Some(prompt_fingerprint) {
                 return corrupt(path, "attempt prompt fingerprint does not match RunStarted");
             }
             if !run.ordering_tainted && *retry_ordinal != run.attempts_on_active {
@@ -6665,6 +6702,16 @@ fn validate_record(
                     path,
                     "ModelFallback transition is not adjacent from the active entry",
                 );
+            }
+            // A run of format 9 moves to a model it has not left before.
+            if run.start_model.is_some()
+                && to_index == run.selected_suffix.len()
+                && !run
+                    .selected_suffix
+                    .iter()
+                    .any(|left| left.selection == to.selection)
+            {
+                run.selected_suffix.push(to.clone());
             }
             let Some(expected_from) = run.selected_suffix.get(from_index) else {
                 return corrupt(

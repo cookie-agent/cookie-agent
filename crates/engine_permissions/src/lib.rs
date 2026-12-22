@@ -1673,7 +1673,13 @@ pub fn governing_agent(
                     })
                     .unwrap_or_else(|| session.creation_agent.clone())
             },
-            |projected| projected.agent.clone(),
+            // A run of history format 9 freezes no agent.
+            |projected| {
+                projected
+                    .agent
+                    .clone()
+                    .unwrap_or_else(|| session.creation_agent.clone())
+            },
         )
     });
     select_governing_agent(&session.creation_agent, latest_run.as_ref()).clone()

@@ -105,18 +105,8 @@ async fn compaction_uses_raw_context_when_it_fits_and_prunes_retry_without_persi
         wait_for_session_not_running(&fixture.engine, session.session_id).await;
         let mut owner_policy = frozen_root_policy(&fixture, &selection);
         let binding = owner_policy.selected_suffix.first().expect("binding");
-        owner_policy.agent.composed_prompt = fixture
-            .engine
-            .inner
-            .store
-            .get(session.session_id)
-            .expect("compaction session")
-            .runs
-            .get(&run.run_id)
-            .expect("admitted compaction run")
-            .agent
-            .composed_prompt
-            .clone();
+        owner_policy.agent.composed_prompt =
+            run_prompt(&fixture.engine, session.session_id, run.run_id).0;
         let output = format!("{RAW_MARKER}{}", "x".repeat(80 * 1024 - RAW_MARKER.len()));
         let image_bytes = vec![7_u8; 1024 * 1024];
         let (image_reference, image_digest) = fixture
@@ -686,13 +676,13 @@ async fn auto_compaction_commits_checkpoint_before_the_attempt_that_uses_it() {
         committed >= checkpoint_seq,
         "post-compaction turn consumes the checkpoint"
     );
-    // The checkpoint composed the same prompt: nothing records it again, and
-    // the new tool round starts before the attempt after it.
-    assert!(
-        !events
-            .iter()
-            .any(|event| matches!(event.payload, EventPayload::SystemPromptComposed { .. }))
-    );
+    // The checkpoint composed the same prompt: nothing records it again after
+    // the run's start did, and the new tool round starts before the attempt
+    // after it.
+    assert!(!events.iter().any(|event| {
+        event.seq > checkpoint_seq
+            && matches!(event.payload, EventPayload::SystemPromptComposed { .. })
+    }));
     assert!(events.iter().any(|event| {
         matches!(event.payload, EventPayload::ToolRoundStarted { .. })
             && event.seq > checkpoint_seq
@@ -845,7 +835,7 @@ async fn summary_compaction_retains_recent_tail_across_new_input_and_repeat_comp
 
     let mut owner_policy = frozen_root_policy(&fixture, &selection);
     let binding = owner_policy.selected_suffix.first().unwrap();
-    owner_policy.agent.composed_prompt = fixture
+    let recent_tail = fixture
         .engine
         .inner
         .store
@@ -855,9 +845,9 @@ async fn summary_compaction_retains_recent_tail_across_new_input_and_repeat_comp
         .values()
         .find(|run| run.client_run_id.as_str() == "recent-tail")
         .expect("admitted recent-tail run")
-        .agent
-        .composed_prompt
-        .clone();
+        .id;
+    owner_policy.agent.composed_prompt =
+        run_prompt(&fixture.engine, session.session_id, recent_tail).0;
     let before_events = fixture
         .engine
         .inner
@@ -1446,12 +1436,22 @@ async fn a_checkpoint_inside_a_run_composes_its_system_prompt_afresh() {
         })
         .expect("a checkpoint inside the run");
     assert_eq!(checkpoint.run_id, Some(run));
+    // The run's start composes the session's first prompt; the checkpoint
+    // composes one more.
     let composed = events
         .iter()
         .filter(|event| matches!(event.payload, EventPayload::SystemPromptComposed { .. }))
         .collect::<Vec<_>>();
-    assert_eq!(composed.len(), 1);
-    let composed = composed[0];
+    assert_eq!(composed.len(), 2);
+    let EventPayload::SystemPromptComposed {
+        prompt_fingerprint: started,
+        ..
+    } = &composed[0].payload
+    else {
+        unreachable!()
+    };
+    assert!(composed[0].seq < checkpoint.seq);
+    let composed = composed[1];
     assert_eq!(composed.run_id, Some(run));
     assert!(composed.seq > checkpoint.seq);
     let EventPayload::SystemPromptComposed {
@@ -1484,19 +1484,7 @@ async fn a_checkpoint_inside_a_run_composes_its_system_prompt_afresh() {
         })
         .collect::<Vec<_>>();
     assert_eq!(attempts.len(), 2);
-    let started = fixture
-        .engine
-        .inner
-        .store
-        .get(session)
-        .unwrap()
-        .runs
-        .get(&run)
-        .unwrap()
-        .agent
-        .prompt_fingerprint
-        .clone();
-    assert_eq!(attempts[0].1, started);
+    assert_eq!(attempts[0].1, *started);
     assert_eq!(attempts[1].1, *prompt_fingerprint);
     assert!(events.iter().any(|event| {
         matches!(event.payload, EventPayload::ToolRoundStarted { .. })

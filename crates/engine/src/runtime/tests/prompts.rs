@@ -70,43 +70,33 @@ async fn tool_prompt_sections_are_ordered_fingerprinted_and_frozen() {
     }
 
     let projection = fixture.engine.inner.store.get(session.session_id).unwrap();
+    let run_of = |index: usize| {
+        projection
+            .runs
+            .values()
+            .find(|run| run.client_run_id.as_str() == format!("tool-prompt-{index}"))
+            .expect("run projection")
+            .id
+    };
     let snapshots = (0..3)
-        .map(|index| {
-            projection
-                .runs
-                .values()
-                .find(|run| run.client_run_id.as_str() == format!("tool-prompt-{index}"))
-                .expect("run projection")
-                .agent
-                .clone()
-        })
+        .map(|index| run_prompt(&fixture.engine, session.session_id, run_of(index)))
         .collect::<Vec<_>>();
-    let first_prompt = &snapshots[0].composed_prompt;
+    let first_prompt = &snapshots[0].0;
     let first_position = first_prompt.find("First section\nnormalized.").unwrap();
     let second_position = first_prompt.find("Second section.").unwrap();
     assert!(first_position < second_position);
     assert!(first_prompt.contains("provider=\"test.first&amp;local\""));
-    assert_eq!(snapshots[0].composed_prompt, snapshots[1].composed_prompt);
-    assert_eq!(
-        snapshots[0].prompt_fingerprint,
-        snapshots[1].prompt_fingerprint
-    );
+    assert_eq!(snapshots[0].0, snapshots[1].0);
+    assert_eq!(snapshots[0].1, snapshots[1].1);
     // The system prompt stays the previous run's until a refresh point; the
     // changed section is announced instead (frozen context spec, 6.2).
+    assert_eq!(snapshots[1].1, snapshots[2].1);
     assert_eq!(
-        snapshots[1].prompt_fingerprint,
-        snapshots[2].prompt_fingerprint
+        snapshots[0].1,
+        Sha256Digest::of_bytes(snapshots[0].0.as_bytes())
     );
-    assert_eq!(
-        snapshots[0].prompt_fingerprint,
-        Sha256Digest::of_bytes(snapshots[0].composed_prompt.as_bytes())
-    );
-    assert!(snapshots[0].composed_prompt.contains("Second section."));
-    assert!(
-        !snapshots[0]
-            .composed_prompt
-            .contains("Changed second section.")
-    );
+    assert!(snapshots[0].0.contains("Second section."));
+    assert!(!snapshots[0].0.contains("Changed second section."));
 
     let requests = with_watchdog("captured fixture completion", captured)
         .await
@@ -128,17 +118,8 @@ async fn tool_prompt_sections_are_ordered_fingerprinted_and_frozen() {
     );
     fixture.engine.shutdown().await;
     let reopened = reopen_engine(&fixture);
-    let replayed = reopened.inner.store.get(session.session_id).unwrap();
-    let replayed_first = replayed
-        .runs
-        .values()
-        .find(|run| run.client_run_id.as_str() == "tool-prompt-0")
-        .expect("replayed first run");
-    assert_eq!(replayed_first.agent.composed_prompt, *first_prompt);
-    assert_eq!(
-        replayed_first.agent.prompt_fingerprint,
-        snapshots[0].prompt_fingerprint
-    );
+    let replayed_first = run_prompt(&reopened, session.session_id, run_of(0));
+    assert_eq!(replayed_first, snapshots[0]);
     reopened.shutdown().await;
 }
 
@@ -217,13 +198,14 @@ async fn tool_prompt_sections_precede_skills_and_plugin_addenda() {
         .expect("ordered composition run");
     wait_for_session_not_running(&fixture.engine, session.session_id).await;
     let projection = fixture.engine.inner.store.get(session.session_id).unwrap();
-    let prompt = &projection
+    let ordered = projection
         .runs
         .values()
         .find(|run| run.client_run_id.as_str() == "tool-prompt-order")
         .expect("ordered run")
-        .agent
-        .composed_prompt;
+        .id;
+    let (prompt, fingerprint) = run_prompt(&fixture.engine, session.session_id, ordered);
+    let prompt = &prompt;
     let agent = prompt.find("Test prompt.").unwrap();
     let directory = prompt
         .find("This session is attached to the following machines.")
@@ -238,16 +220,7 @@ async fn tool_prompt_sections_precede_skills_and_plugin_addenda() {
     assert!(prompt.contains("---\n\n<tool_instructions provider=\"test.order\">"));
     assert!(prompt[provider..skills].contains("---\n\n"));
     assert!(prompt.contains("---\n\nPlugin tail."));
-    assert_eq!(
-        Sha256Digest::of_bytes(prompt.as_bytes()),
-        projection
-            .runs
-            .values()
-            .find(|run| run.client_run_id.as_str() == "tool-prompt-order")
-            .unwrap()
-            .agent
-            .prompt_fingerprint
-    );
+    assert_eq!(Sha256Digest::of_bytes(prompt.as_bytes()), fingerprint);
     with_watchdog("captured fixture completion", captured)
         .await
         .expect("captured ordered request");
@@ -296,7 +269,9 @@ async fn one_runtime_gives_the_prompt_its_working_directory() {
         .runs
         .values()
         .find(|run| run.client_run_id.as_str() == "working-directory")
-        .expect("working-directory run");
+        .expect("working-directory run")
+        .id;
+    let (prompt, fingerprint) = run_prompt(&fixture.engine, session.session_id, run);
     let cwd = fixture
         .engine
         .inner
@@ -310,9 +285,7 @@ async fn one_runtime_gives_the_prompt_its_working_directory() {
         .expect("the daemon's machine");
     // The default agent's memory instructions, which mention runtimes
     // themselves, are the block after it.
-    let (before_memory, _) = run
-        .agent
-        .composed_prompt
+    let (before_memory, _) = prompt
         .split_once("\n\n---\n\n<tool_instructions provider=\"builtin.memory\">")
         .expect("the default agent's memory section");
     // A session with `global` routes its tools by machine: the machines
@@ -350,10 +323,7 @@ async fn one_runtime_gives_the_prompt_its_working_directory() {
         "{block}"
     );
     assert!(block.ends_with("</machine>\n</machines>"), "{block}");
-    assert_eq!(
-        Sha256Digest::of_bytes(run.agent.composed_prompt.as_bytes()),
-        run.agent.prompt_fingerprint
-    );
+    assert_eq!(Sha256Digest::of_bytes(prompt.as_bytes()), fingerprint);
     with_watchdog("captured fixture completion", captured)
         .await
         .expect("captured working-directory request");
@@ -908,5 +878,131 @@ async fn root_run_persists_and_replays_agent_md_as_a_user_turn() {
             .expect(text)
     };
     assert!(position("preset replay context") < position("run with AGENTS.md context"));
+    fixture.engine.shutdown().await;
+}
+
+/// A run writes the prompt it composes, and only then (setup spec, 5.2): a
+/// session's first run writes one `system_prompt_composed`, a second run on
+/// the same setup none, and a switch to an agent with another prompt one
+/// more. A revert past the switch leaves the first prompt in force, and the
+/// next run sends it byte for byte.
+#[tokio::test]
+async fn a_run_records_the_prompt_it_composes_and_a_revert_keeps_the_earlier_one() {
+    let inputs = ["first run", "second run", "switched run", "after revert"];
+    let (endpoint, responses, captured) = scripted_channel_server(inputs.len()).await;
+    for input in inputs {
+        responses
+            .send(MatchedScriptedResponse::last_message_contains(
+                input,
+                scripted_text_body("done"),
+            ))
+            .expect("scripted response");
+    }
+    let (mut fixture, selection) = custom_fixture_with_endpoint(&endpoint);
+    fixture.engine.shutdown().await;
+    let primary = cookie_agent_protocol::AgentId::new("primary").expect("primary ID");
+    let mut other = fixture.config.agents[&primary].clone();
+    other.id = cookie_agent_protocol::AgentId::new("other").expect("other ID");
+    other.body = "Other prompt.\n".into();
+    fixture
+        .config
+        .agents
+        .insert(other.id.clone(), other.clone());
+    fixture.engine = reopen_engine(&fixture);
+    let session = fixture.engine.create_session(selection.clone()).unwrap();
+    let mut switched = selection.clone();
+    switched.agent = other.id.clone();
+    let mut runs = Vec::new();
+    for (input, selection) in inputs[..3].iter().zip([&selection, &selection, &switched]) {
+        let started = fixture
+            .engine
+            .start_run(
+                RunStartParams {
+                    reset_fallback: false,
+                    session: session.session_id,
+                    client_run_id: ClientRunId::new(input.replace(' ', "-")).unwrap(),
+                    selection: selection.clone(),
+                    content: (*input).into(),
+                },
+                cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
+            )
+            .await
+            .expect("prompt record run");
+        wait_for_session_not_running(&fixture.engine, session.session_id).await;
+        runs.push(started.run_id);
+    }
+    let composed = |engine: &crate::Engine| {
+        engine
+            .inner
+            .store
+            .get(session.session_id)
+            .unwrap()
+            .log
+            .events()
+            .iter()
+            .filter(|event| matches!(event.payload, EventPayload::SystemPromptComposed { .. }))
+            .map(|event| event.run_id.expect("a run's prompt"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(composed(&fixture.engine), [runs[0], runs[2]]);
+    let (first_prompt, _) = run_prompt(&fixture.engine, session.session_id, runs[0]);
+    let (switched_prompt, _) = run_prompt(&fixture.engine, session.session_id, runs[2]);
+    assert!(
+        switched_prompt.contains("Other prompt."),
+        "{switched_prompt}"
+    );
+    assert_ne!(first_prompt, switched_prompt);
+    assert_eq!(
+        run_prompt(&fixture.engine, session.session_id, runs[1]).0,
+        first_prompt
+    );
+
+    let switched_start = fixture
+        .engine
+        .inner
+        .store
+        .get(session.session_id)
+        .unwrap()
+        .runs[&runs[2]]
+        .started_seq;
+    fixture
+        .engine
+        .revert_session(
+            session.session_id,
+            switched_start - 1,
+            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
+            None,
+        )
+        .await
+        .expect("revert past the switch");
+    let after = fixture
+        .engine
+        .start_run(
+            RunStartParams {
+                reset_fallback: false,
+                session: session.session_id,
+                client_run_id: ClientRunId::new("after-revert").unwrap(),
+                selection: fixture
+                    .engine
+                    .session_model_selection(session.session_id)
+                    .expect("selection after the revert"),
+                content: inputs[3].into(),
+            },
+            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
+        )
+        .await
+        .expect("run after the revert");
+    wait_for_session_not_running(&fixture.engine, session.session_id).await;
+    assert_eq!(composed(&fixture.engine), [runs[0]]);
+    assert_eq!(
+        run_prompt(&fixture.engine, session.session_id, after.run_id).0,
+        first_prompt
+    );
+    let requests = with_watchdog("captured prompt record requests", captured)
+        .await
+        .expect("captured requests");
+    let system = |request: &String| request_body(request)["messages"][0].clone();
+    assert_eq!(system(&requests[3]), system(&requests[0]));
+    assert_ne!(system(&requests[2]), system(&requests[0]));
     fixture.engine.shutdown().await;
 }

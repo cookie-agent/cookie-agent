@@ -110,8 +110,8 @@ impl Engine {
         };
         let state = log.state();
         let latest = state
-            .run_prompt(run_id)
-            .or_else(|| state.run_started(run_id))
+            .run_started(run_id)
+            .and(state.prompt_in_force())
             .and_then(|event| in_force(event));
         if let Some(prompt) = latest {
             return Ok(prompt);
@@ -121,15 +121,69 @@ impl Engine {
         {
             return Ok(prompt);
         }
-        // A run the projection no longer holds.
-        let own = |event: &cookie_agent_protocol::StoredEvent| {
-            (event.run_id == Some(run_id))
-                .then(|| in_force(event))
-                .flatten()
-        };
-        log.history_for_run(Some(run_id))
-            .last_map_ok(own)?
+        // A run the projection no longer holds: the prompt in force when it
+        // started, or one it composed, read up to its end.
+        let mut started = false;
+        let mut prompt = None;
+        for event in log.history_for_run(Some(run_id)) {
+            let event = event?;
+            if matches!(event.payload, Event::RunStarted { .. }) {
+                if event.run_id == Some(run_id) {
+                    started = true;
+                } else if started {
+                    break;
+                }
+            }
+            if (!started || event.run_id == Some(run_id))
+                && let Some(composed) = in_force(&event)
+            {
+                prompt = Some(composed);
+            }
+        }
+        prompt
+            .filter(|_| started)
             .ok_or(EngineError::MissingRun(run_id))
+    }
+
+    /// The record of `session`'s system prompt in force (its latest
+    /// `system_prompt_composed`, or a later `run_started` or a
+    /// `session_created` of history format 8 that carries its agent's), which
+    /// the log's state keeps whole, so reading it takes no pass
+    /// (`docs/site/specs/session-setup.md` section 5.2); `None` before any.
+    pub(super) fn prompt_in_force_record(
+        &self,
+        session_id: SessionId,
+    ) -> Result<Option<std::sync::Arc<cookie_agent_protocol::StoredEvent>>, EngineError> {
+        Ok(self
+            .inner
+            .store
+            .get(session_id)?
+            .log
+            .state()
+            .prompt_in_force()
+            .cloned())
+    }
+}
+
+/// The prompt and fingerprint the record of a prompt in force holds
+/// ([`Engine::prompt_in_force_record`]).
+pub(super) fn composed_prompt_of(
+    event: &cookie_agent_protocol::StoredEvent,
+) -> Option<(&str, &cookie_agent_protocol::Sha256Digest)> {
+    match &event.payload {
+        Event::SystemPromptComposed {
+            composed_prompt,
+            prompt_fingerprint,
+            ..
+        } => Some((composed_prompt, prompt_fingerprint)),
+        Event::RunStarted {
+            agent: Some(agent), ..
+        }
+        | Event::SessionCreated {
+            creation_agent: Some(agent),
+            ..
+        } => Some((&agent.composed_prompt, &agent.prompt_fingerprint)),
+        _ => None,
     }
 }
 

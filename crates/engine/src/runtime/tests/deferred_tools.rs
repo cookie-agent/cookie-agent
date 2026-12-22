@@ -885,21 +885,27 @@ async fn a_changed_prompt_block_is_announced_whether_the_model_defers_or_not() {
             "{announcement}"
         );
         assert!(announcement.contains("Section two."), "{announcement}");
-        let recorded = fixture
-            .engine
-            .inner
-            .store
-            .get(session.session_id)
-            .unwrap()
+        // The first run composes and records its prompt with its blocks; the
+        // second runs on it and writes none (setup spec, 5.2).
+        let projection = fixture.engine.inner.store.get(session.session_id).unwrap();
+        let first = projection
+            .runs
+            .values()
+            .find(|run| run.client_run_id.as_str() == "blocks-1")
+            .expect("first run")
+            .id;
+        let composed = projection
             .log
             .events()
             .iter()
             .filter_map(|event| match &event.payload {
-                EventPayload::PromptBlocksRecorded { composed_live, .. } => Some(*composed_live),
+                EventPayload::SystemPromptComposed { blocks, .. } => {
+                    Some((event.run_id, blocks.is_some()))
+                }
                 _ => None,
             })
             .collect::<Vec<_>>();
-        assert_eq!(recorded, [true, false], "defers: {defers}");
+        assert_eq!(composed, [(Some(first), true)], "defers: {defers}");
         fixture.engine.shutdown().await;
     }
 }

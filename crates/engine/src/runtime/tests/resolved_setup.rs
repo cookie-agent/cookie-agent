@@ -209,6 +209,16 @@ async fn an_older_runs_setup_is_read_from_the_projection_with_no_pass() {
             })
             .expect("its start")
             .seq;
+        let composed = projection
+            .log
+            .events()
+            .into_iter()
+            .find(|event| {
+                event.run_id == Some(older)
+                    && matches!(event.payload, EventPayload::SystemPromptComposed { .. })
+            })
+            .expect("the prompt it composed")
+            .seq;
         assert_eq!(run.started_seq, started);
         assert_eq!(
             run.last_attempt
@@ -217,7 +227,7 @@ async fn an_older_runs_setup_is_read_from_the_projection_with_no_pass() {
             Some(Z.to_owned())
         );
         assert_eq!(run.fallback_index, 1);
-        assert_eq!(run.prompt_seq, Some(started));
+        assert_eq!(run.prompt_seq, Some(composed));
 
         projection.log.take_history_calls_for_test();
         let policy = engine

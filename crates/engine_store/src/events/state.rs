@@ -377,6 +377,22 @@ impl LogState {
         self.run.prompt.as_ref()
     }
 
+    /// The record of the prompt in force: the latest `system_prompt_composed`,
+    /// or a `run_started` or `session_created` of history format 8 that
+    /// carries its agent if that is later (`docs/site/specs/session-setup.md`
+    /// section 5.2). `None` before any.
+    #[must_use]
+    pub fn prompt_in_force(&self) -> Option<&Arc<StoredEvent>> {
+        self.run.in_force.as_ref()
+    }
+
+    /// The selection of the run whose prompt is in force; `None` for a
+    /// creation snapshot's, and before any.
+    #[must_use]
+    pub fn prompt_in_force_selection(&self) -> Option<&cookie_agent_protocol::RunSelection> {
+        self.run.in_force_selection.as_ref()
+    }
+
     /// Whether the user's goal was unfinished as the latest run started.
     #[must_use]
     pub fn goal_open_at_run_start(&self) -> bool {
@@ -877,6 +893,17 @@ struct RunFold {
     /// its requests carry, when a checkpoint inside it composed one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     prompt: Option<Arc<StoredEvent>>,
+    /// The prompt in force (`docs/site/specs/session-setup.md` section 5.2):
+    /// the latest `system_prompt_composed`, or a `run_started` or
+    /// `session_created` of history format 8 that carries its agent if that
+    /// is later. Kept whole so a run reads it with no pass over the log.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    in_force: Option<Arc<StoredEvent>>,
+    /// The selection of the run whose prompt is in force, which a refresh
+    /// point compares with: kept here, as that run may be long gone from the
+    /// projection when later runs composed no prompt of their own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    in_force_selection: Option<cookie_agent_protocol::RunSelection>,
     goal_open_at_start: bool,
     /// A run ended.
     ended: bool,
@@ -908,7 +935,20 @@ impl RunFold {
         let current = self.started.as_ref().and_then(|started| started.run_id);
         let own = event.run_id.is_some() && event.run_id == current;
         match &event.payload {
-            EventPayload::RunStarted { .. } => {
+            EventPayload::SessionCreated {
+                creation_agent: Some(_),
+                ..
+            } => {
+                self.in_force = Some(Arc::clone(event));
+                self.in_force_selection = None;
+            }
+            EventPayload::RunStarted {
+                agent, selection, ..
+            } => {
+                if agent.is_some() {
+                    self.in_force = Some(Arc::clone(event));
+                    self.in_force_selection = Some(selection.clone());
+                }
                 if event.run_id.is_some() {
                     self.started = Some(Arc::clone(event));
                     self.prompt = None;
@@ -953,8 +993,17 @@ impl RunFold {
                 self.attached_since_end.insert(name.clone());
             }
             EventPayload::RuntimeDetached { .. } => self.machines_changed_since_end = true,
-            EventPayload::SystemPromptComposed { .. } if own => {
-                self.prompt = Some(Arc::clone(event));
+            EventPayload::SystemPromptComposed { .. } => {
+                self.in_force = Some(Arc::clone(event));
+                self.in_force_selection = None;
+                if own {
+                    self.prompt = Some(Arc::clone(event));
+                    if let Some(EventPayload::RunStarted { selection, .. }) =
+                        self.started.as_ref().map(|started| &started.payload)
+                    {
+                        self.in_force_selection = Some(selection.clone());
+                    }
+                }
             }
             EventPayload::UserInputAdmitted { .. } => {
                 if event.run_id.is_none() {

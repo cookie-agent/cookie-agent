@@ -74,46 +74,43 @@ impl Engine {
             return Ok(ContextComposition::Live);
         }
         let events = log.model_context_events()?;
-        let Some((run, agent, started)) =
-            events.iter().rev().find_map(|event| match &event.payload {
-                Event::RunStarted {
-                    agent, selection, ..
-                } => event.run_id.map(|run| (run, agent, selection)),
-                _ => None,
-            })
+        let Some(run) = events.iter().rev().find_map(|event| match &event.payload {
+            Event::RunStarted { .. } => event.run_id,
+            _ => None,
+        }) else {
+            return Ok(ContextComposition::Live);
+        };
+        // The prompt the latest run's requests carried last, with its
+        // blocks: the prompt in force (`docs/site/specs/session-setup.md`
+        // section 5.2). One a run of history format 8 froze has its blocks
+        // in that run's `prompt_blocks_recorded`. A prompt a plugin
+        // replaced records no blocks.
+        let Some(record) = self.prompt_in_force_record(session)? else {
+            return Ok(ContextComposition::Live);
+        };
+        let Some((composed_prompt, prompt_fingerprint)) =
+            super::helpers::composed_prompt_of(&record)
         else {
             return Ok(ContextComposition::Live);
         };
-        // The prompt the run's requests carried last, with its blocks: one a
-        // checkpoint inside the run composed, or its own. A run whose prompt
-        // a plugin replaced records no blocks.
-        let Some((prompt, prompt_blocks)) =
-            events.iter().rev().find_map(|event| match &event.payload {
-                Event::PromptBlocksRecorded { blocks, .. } if event.run_id == Some(run) => {
-                    agent.as_ref().map(|agent| {
-                        (
-                            (
-                                agent.composed_prompt.clone(),
-                                agent.prompt_fingerprint.clone(),
-                            ),
-                            Some(blocks.clone()),
-                        )
-                    })
+        let prompt_blocks = match &record.payload {
+            Event::SystemPromptComposed { blocks, .. } => blocks.clone(),
+            _ => events.iter().rev().find_map(|event| match &event.payload {
+                Event::PromptBlocksRecorded { blocks, .. }
+                    if event.run_id.is_some() && event.run_id == record.run_id =>
+                {
+                    Some(blocks.clone())
                 }
-                Event::SystemPromptComposed {
-                    composed_prompt,
-                    prompt_fingerprint,
-                    blocks,
-                } if event.run_id == Some(run) => Some((
-                    (composed_prompt.clone(), prompt_fingerprint.clone()),
-                    blocks.clone(),
-                )),
                 _ => None,
-            })
-        else {
+            }),
+        };
+        let prompt = (composed_prompt.to_owned(), prompt_fingerprint.clone());
+        let Some(prompt_blocks) = prompt_blocks else {
             return Ok(ContextComposition::Live);
         };
-        let Some(prompt_blocks) = prompt_blocks else {
+        // The selection the prompt was composed for, not the latest run's: a
+        // run stopped before its first request records no prompt of its own.
+        let Some(started) = log.state().prompt_in_force_selection().cloned() else {
             return Ok(ContextComposition::Live);
         };
         let previous = PreviousContext {

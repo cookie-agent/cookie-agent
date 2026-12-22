@@ -656,21 +656,43 @@ impl Engine {
             prompt_replaced = false;
         }
         run_policy.internal_agents = self.freeze_internal_agent_definitions(&run_policy)?;
+        // A run that composed a prompt other than the one in force records
+        // it before its first request; one that took the previous run's
+        // records nothing (`docs/site/specs/session-setup.md` section 5.2).
+        if composition.frozen().is_none() {
+            let with_blocks = !acp && !prompt_replaced;
+            let in_force = self.prompt_in_force_record(params.session)?;
+            let unchanged = in_force
+                .as_deref()
+                .and_then(super::helpers::composed_prompt_of)
+                .is_some_and(|(prompt, fingerprint)| {
+                    prompt == run_policy.agent.composed_prompt
+                        && *fingerprint == run_policy.agent.prompt_fingerprint
+                })
+                && in_force.as_deref().is_some_and(|record| {
+                    matches!(record.payload, Event::SystemPromptComposed { .. })
+                        && with_blocks
+                            .then(|| {
+                                crate::events::prompt_block_texts(
+                                    &run_policy.agent.composed_prompt,
+                                    &run_policy.prompt_blocks,
+                                )
+                            })
+                            .flatten()
+                            == session.log.prompt_blocks().run_blocks
+                });
+            run_policy.record_prompt = (!unchanged).then_some(with_blocks);
+        }
         let run_id = RunId::new_v7();
         let input_through_seq = session.meta.last_event_seq;
+        // The run's setup stays in memory; the log records its selection
+        // alone (`docs/site/specs/session-setup.md` section 5.1).
         let run_started = Event::RunStarted {
             client_run_id: params.client_run_id.clone(),
             selection: params.selection.clone(),
-            agent: Some(Box::new(run_policy.agent.clone())),
-            // The log drops them again when they equal the latest it records.
-            revisions: Some(policy::runtime_revisions(
-                &run_policy.runtime,
-                run_policy.selected_suffix.first().map_or_else(
-                    || run_policy.runtime.current_manifest.revision.clone(),
-                    |binding| binding.manifest_revision.clone(),
-                ),
-            )),
-            internal_agents: run_policy.internal_agents.clone(),
+            agent: None,
+            revisions: None,
+            internal_agents: Vec::new(),
             input_through_seq,
         };
         // A delegate admission learns its child's run before the run goes
@@ -743,8 +765,6 @@ impl Engine {
                 )
                 .await;
         }
-        // Recorded before the run's first request.
-        run_policy.prompt_blocks_live = (!acp && !prompt_replaced).then_some(prompt_blocks_live);
         #[cfg(test)]
         if admission.is_some()
             && let Some(hook) = {
@@ -1249,12 +1269,47 @@ impl Engine {
         })
     }
 
+    /// Records the prompt `active`'s admission composed, once, before the
+    /// run's first request (`docs/site/specs/session-setup.md` section 5.2).
+    pub(super) async fn record_composed_prompt(
+        &self,
+        run_id: RunId,
+        active: &ActiveRun,
+    ) -> Result<(), EngineError> {
+        let Some(with_blocks) = active.policy.record_prompt else {
+            return Ok(());
+        };
+        if self
+            .inner
+            .store
+            .get(active.session)?
+            .log
+            .state()
+            .run_prompt(run_id)
+            .is_some()
+        {
+            return Ok(());
+        }
+        self.append(
+            active.session,
+            Some(run_id),
+            event_origin("engine:prompt"),
+            Event::SystemPromptComposed {
+                composed_prompt: active.policy.agent.composed_prompt.clone(),
+                prompt_fingerprint: active.policy.agent.prompt_fingerprint.clone(),
+                blocks: with_blocks.then(|| active.policy.prompt_blocks.clone()),
+            },
+        )
+        .await
+    }
+
     pub(super) async fn run_loop(
         &self,
         run_id: RunId,
         active: Arc<ActiveRun>,
     ) -> Result<(), EngineError> {
         let _artifact_handoff = self.inner.artifacts.hold(active.session).await;
+        self.record_composed_prompt(run_id, &active).await?;
         // Sticky chain position belongs to this run, not one agent-loop pass.
         let mut fallback_entry = 0_usize;
         let mut replay_audit = ReplayWarningAudit::default();
@@ -1300,25 +1355,6 @@ impl Engine {
                     Some(run_id),
                     event_origin("engine:deferred-tools"),
                     payload,
-                )
-                .await?;
-            }
-            if let Some(composed_live) = active.policy.prompt_blocks_live
-                && self
-                    .inner
-                    .store
-                    .get(active.session)?
-                    .log
-                    .prompt_blocks_awaiting_record()
-            {
-                self.append(
-                    active.session,
-                    Some(run_id),
-                    event_origin("engine:prompt"),
-                    Event::PromptBlocksRecorded {
-                        blocks: active.policy.prompt_blocks.clone(),
-                        composed_live,
-                    },
                 )
                 .await?;
             }

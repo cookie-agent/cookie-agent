@@ -874,7 +874,6 @@ async fn delegated_restart_after_agent_removal_falls_back_to_the_default_agent()
         .find(|run| run.client_run_id.as_str() == "resume-capped-child")
         .expect("resumed child run")
         .clone();
-    assert_eq!(resumed_run.agent.agent.as_str(), "primary");
     assert_eq!(resumed_run.selection.agent.as_str(), "primary");
 
     let requests = with_watchdog("server fixture completion", server)

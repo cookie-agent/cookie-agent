@@ -199,6 +199,28 @@ impl crate::RuntimeTemplate for FakeRuntimeTemplate {
 pub(crate) const PLUGIN_FIXTURE: &str =
     concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake_plugin.py");
 
+/// The system prompt a run ran on last, from the prompt record in force for
+/// it, with that record's fingerprint. A run of history format 9 records no
+/// agent, so its prompt is the session's prompt in force (setup spec, 5.1).
+pub(crate) fn run_prompt(
+    engine: &Engine,
+    session: SessionId,
+    run: cookie_agent_protocol::RunId,
+) -> (String, Sha256Digest) {
+    let projection = engine.inner.store.get(session).expect("run projection");
+    let seq = projection.runs[&run].prompt_seq.expect("a prompt in force");
+    let event = projection
+        .log
+        .history_range(seq..=seq)
+        .expect("prompt history")
+        .next()
+        .expect("the prompt record")
+        .expect("prompt record read");
+    let (prompt, fingerprint) =
+        crate::runtime::helpers::composed_prompt_of(&event).expect("a prompt record");
+    (prompt.to_owned(), fingerprint.clone())
+}
+
 pub(crate) fn private_tempdir() -> PanicResistantTempDir {
     let directory = TempDir::new().expect("temp directory");
     #[cfg(unix)]
@@ -1968,19 +1990,7 @@ pub(crate) fn append_named_compaction_tool_history(
         })
         .count() as u32
         + 1;
-    let prompt_fingerprint = prior_events
-        .iter()
-        .find_map(|event| match &event.payload {
-            EventPayload::RunStarted { agent, .. } if event.run_id == Some(run) => Some(
-                agent
-                    .as_deref()
-                    .expect("a format-8 snapshot")
-                    .prompt_fingerprint
-                    .clone(),
-            ),
-            _ => None,
-        })
-        .expect("run prompt fingerprint");
+    let prompt_fingerprint = run_prompt(&fixture.engine, session, run).1;
     let append_model_turn = |model_turn_seq, attempt_ordinal, content, finish_reason, usage| {
         let attempt_id = cookie_agent_protocol::AttemptId::new_v7();
         fixture

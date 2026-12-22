@@ -101,7 +101,13 @@ pub fn may_move(payload: &EventPayload) -> bool {
         EventPayload::AcpSessionUpdated { update } => {
             update.commands.is_some() || update.options.is_some()
         }
-        EventPayload::RunStarted { .. } => true,
+        // A run of history format 9 records no agent, so nothing of it moves
+        // (`docs/site/specs/session-setup.md` section 5.6).
+        EventPayload::RunStarted {
+            agent,
+            internal_agents,
+            ..
+        } => agent.is_some() || !internal_agents.is_empty(),
         _ => false,
     }
 }

@@ -750,13 +750,11 @@ impl ProjectionFolds {
                         input: None,
                         selection: selection.clone(),
                         // A run of history format 8 and older records its
-                        // agent; the store's validator refuses one that
-                        // does not.
+                        // agent.
                         agent: previous
                             .and_then(|previous| previous.runs.get(&run_id))
                             .map(|run| run.agent.clone())
-                            .or_else(|| agent.as_deref().cloned().map(Arc::new))
-                            .unwrap_or_else(|| self.creation_agent.clone()),
+                            .unwrap_or_else(|| agent.as_deref().cloned().map(Arc::new)),
                         status: SessionStatus::Running,
                         final_text: None,
                         pending_calls: HashMap::new(),

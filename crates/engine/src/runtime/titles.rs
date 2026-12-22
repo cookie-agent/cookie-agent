@@ -24,14 +24,13 @@ impl Engine {
         projection: &crate::session::SessionProjection,
         run: RunId,
     ) -> Result<FrozenRunPolicy, EngineError> {
-        let log = &projection.log;
         let mut selection = run_selection(projection, run)?;
         let runtime = self.current_runtime();
-        let current = log
-            .state()
-            .model()
-            .selection
+        let current = projection
+            .settings()
+            .model
             .as_ref()
+            .map(|model| &model.selection)
             .filter(|current| current.agent == selection.agent)
             .map(|current| current.model.clone());
         if let Some(model) = last_attempt_model(projection, run)?

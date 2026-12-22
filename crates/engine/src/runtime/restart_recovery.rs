@@ -252,7 +252,7 @@ impl Engine {
                 projection
                     .log
                     .state()
-                    .acp_agent(&ended.agent.agent)
+                    .acp_agent(&ended.selection.agent)
                     .is_some()
             });
         let notice = RestartNotice {

@@ -3,8 +3,8 @@
 //! (`docs/site/specs/session-setup.md` sections 2 and 6.1).
 
 use cookie_agent_protocol::{
-    AgentId, ClientRunId, EventOrigin, EventPayload, ModelSelection, RunSelection, RunStartParams,
-    SessionId,
+    AgentId, ClientRunId, EventOrigin, EventPayload, ModelSelection, RunId, RunSelection,
+    RunStartParams, SessionId, SessionOrigin,
 };
 
 use super::support::*;
@@ -115,30 +115,40 @@ async fn next_run(fixture: &Fixture, session: SessionId) -> (String, Vec<String>
     .await
     .expect("started");
     wait_for_session_not_running(engine, session).await;
-    engine
-        .inner
-        .store
-        .get(session)
-        .expect("projection")
-        .log
-        .events()
-        .into_iter()
-        .find_map(|event| match event.payload {
-            EventPayload::RunStarted {
-                selection, agent, ..
-            } if event.run_id == Some(started.run_id) => Some((
-                selection.model.model.to_string(),
-                agent
-                    .as_deref()
-                    .expect("a format-8 snapshot")
-                    .selected_suffix()
-                    .iter()
-                    .map(|binding| binding.selection.model.to_string())
-                    .collect(),
-            )),
-            _ => None,
-        })
-        .expect("run_started")
+    let projection = engine.inner.store.get(session).expect("projection");
+    (
+        projection.runs[&started.run_id]
+            .selection
+            .model
+            .model
+            .to_string(),
+        admitted_chain(engine, session, started.run_id),
+    )
+}
+
+/// The chain admission resolves for `run`'s selection: what a run of history
+/// format 9 starts with, as it records no chain (setup spec, 5.1).
+fn admitted_chain(engine: &crate::Engine, session: SessionId, run: RunId) -> Vec<String> {
+    let projection = engine.inner.store.get(session).expect("projection");
+    let selection = &projection.runs[&run].selection;
+    let memory = engine.memory_variables(session);
+    let (policy, _) = match &projection.meta.origin {
+        SessionOrigin::Root => engine.freeze_root_selection(selection, true, None, &memory),
+        SessionOrigin::Delegated { .. } => engine.freeze_delegated_selection(
+            &projection.creation_agent,
+            projection.meta.creation_selection.preset.as_deref(),
+            selection,
+            None,
+            crate::policy::ResultLimits::from_config(&engine.inner.config.load().runtime),
+            &memory,
+        ),
+    }
+    .expect("admitted policy");
+    policy
+        .selected_suffix
+        .iter()
+        .map(|binding| binding.selection.model.to_string())
+        .collect()
 }
 
 fn models(models: &[&str]) -> Vec<String> {
@@ -260,11 +270,7 @@ async fn a_session_whose_model_is_removed_falls_back_to_its_agents_current_defau
         // The list as it is, from its head, said once.
         assert_eq!(run.selection.model.model.to_string(), A);
         assert_eq!(
-            run.agent
-                .selected_suffix()
-                .iter()
-                .map(|binding| binding.selection.model.to_string())
-                .collect::<Vec<_>>(),
+            admitted_chain(&fixture.engine, session, started.run_id),
             models(&[A, Z])
         );
         assert_eq!(model_notices(&fixture, session, started.run_id), 1);

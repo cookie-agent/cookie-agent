@@ -799,10 +799,21 @@ async fn root_run_preset_switch_freezes_replay_and_delegation_inheritance() {
         .values()
         .find(|run| run.client_run_id.as_str() == "preset-delegation-run")
         .expect("preset run projection");
+    // A run of history format 9 records its selection, and its agent is
+    // resolved from it (`docs/site/specs/session-setup.md` section 5.1).
+    let run_agent = |run| {
+        fixture
+            .engine
+            .resolved_run_policy(&parent_projection, run)
+            .expect("run policy")
+            .agent
+            .description
+            .clone()
+    };
     assert_eq!(shared_run.selection.preset, None);
-    assert_eq!(shared_run.agent.description, "Primary test agent");
+    assert_eq!(run_agent(shared_run.id), "Primary test agent");
     assert_eq!(preset_run.selection.preset.as_deref(), Some("python"));
-    assert_eq!(preset_run.agent.description, "Python preset primary");
+    assert_eq!(run_agent(preset_run.id), "Python preset primary");
     let child_projection = fixture
         .engine
         .inner
@@ -852,42 +863,23 @@ async fn root_run_preset_switch_freezes_replay_and_delegation_inheritance() {
         .find(|run| run.client_run_id.as_str() == "preset-delegation-run")
         .expect("replayed preset run");
     assert_eq!(replayed_run.selection.preset.as_deref(), Some("python"));
-    assert_eq!(replayed_run.agent.description, "Python preset primary");
     let replayed_events = replayed.log.events();
-    let frozen_run_started = replayed_events
+    let run_started = replayed_events
         .iter()
         .find(|event| {
             event.run_id == Some(replayed_run.id)
                 && matches!(event.payload, EventPayload::RunStarted { .. })
         })
-        .expect("frozen preset run start");
+        .expect("preset run start");
     let EventPayload::RunStarted {
-        internal_agents, ..
-    } = &frozen_run_started.payload
+        agent,
+        internal_agents,
+        ..
+    } = &run_started.payload
     else {
         unreachable!("matched run start")
     };
-    let frozen_compaction = internal_agents
-        .iter()
-        .find(|definition| definition.kind == InternalAgentKind::ContextCompaction)
-        .expect("frozen preset compaction definition");
-    assert_eq!(
-        frozen_compaction.composed_prompt,
-        "Python preset compaction prompt.\n"
-    );
-    for partial_len in [1, 2] {
-        let mut partial = frozen_run_started.clone();
-        let EventPayload::RunStarted {
-            internal_agents, ..
-        } = &mut partial.payload
-        else {
-            unreachable!("cloned run start")
-        };
-        internal_agents.truncate(partial_len);
-        assert!(partial.validate().is_err());
-        let encoded = serde_json::to_value(partial).expect("serialize partial run start");
-        assert!(serde_json::from_value::<cookie_agent_protocol::StoredEvent>(encoded).is_err());
-    }
+    assert!(agent.is_none() && internal_agents.is_empty());
     assert!(
         !reopened
             .get_history(parent.session_id, EngineHistoryView::Assembled)

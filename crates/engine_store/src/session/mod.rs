@@ -263,7 +263,11 @@ pub struct RunProjection {
     /// run a producer's message started.
     pub input: Option<cookie_agent_protocol::UserContent>,
     pub selection: RunSelection,
-    pub agent: Arc<AgentSnapshot>,
+    /// The agent a run of history format 8 and older froze; `None` for a
+    /// run of format 9, whose setup is its selection resolved now
+    /// (`docs/site/specs/session-setup.md` section 5.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<Arc<AgentSnapshot>>,
     pub status: SessionStatus,
     pub final_text: Option<String>,
     #[serde(with = "crate::events::sorted::map")]

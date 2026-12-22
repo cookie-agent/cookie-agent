@@ -13,7 +13,7 @@ use cookie_agent_models::{
 };
 
 use cookie_agent_protocol::{
-    AgentId, CatalogRevision, ClientConnectId, ClientRequestId, EventPayload, ModelSelection,
+    AgentId, CatalogRevision, ClientConnectId, ClientRequestId, ModelSelection,
     ProviderConnectParams, ProviderCredentialValues, ProviderDisconnectParams, ProviderId,
     RunSelection, RunStartParams, RuntimeChangeReason, SetupFieldId,
 };
@@ -293,7 +293,7 @@ async fn global_bedrock_connection_executes_cross_workspace_and_disconnect_prese
     let session = engine_two
         .create_session(selection.clone())
         .expect("session");
-    let run = engine_two
+    engine_two
         .start_run(
             RunStartParams {
                 reset_fallback: false,
@@ -307,25 +307,6 @@ async fn global_bedrock_connection_executes_cross_workspace_and_disconnect_prese
         )
         .await
         .expect("accepted run");
-    let frozen = engine_two
-        .inner
-        .store
-        .get(session.session_id)
-        .expect("session projection")
-        .log
-        .events()
-        .into_iter()
-        .find_map(|event| match event.payload {
-            EventPayload::RunStarted { agent, .. } if event.run_id == Some(run.run_id) => Some(
-                agent
-                    .as_deref()
-                    .expect("a format-8 snapshot")
-                    .selected_suffix()
-                    .to_vec(),
-            ),
-            _ => None,
-        })
-        .expect("frozen suffix");
     let connection = second.providers[0]
         .durable_connection
         .as_ref()
@@ -357,30 +338,7 @@ async fn global_bedrock_connection_executes_cross_workspace_and_disconnect_prese
     let readable = engine_two
         .get_session(session.session_id)
         .expect("readable session");
-    assert_eq!(
-        readable.manifest_revision,
-        crate::test_support::manifest_of(&frozen[0])
-    );
-    let still_frozen = engine_two
-        .inner
-        .store
-        .get(session.session_id)
-        .expect("session after disconnect")
-        .log
-        .events()
-        .into_iter()
-        .find_map(|event| match event.payload {
-            EventPayload::RunStarted { agent, .. } if event.run_id == Some(run.run_id) => Some(
-                agent
-                    .as_deref()
-                    .expect("a format-8 snapshot")
-                    .selected_suffix()
-                    .to_vec(),
-            ),
-            _ => None,
-        })
-        .expect("frozen suffix after disconnect");
-    assert_eq!(still_frozen, frozen);
+    assert_eq!(readable.manifest_revision, session.manifest_revision);
     engine_one.shutdown().await;
     engine_two.shutdown().await;
 
@@ -915,91 +873,6 @@ fn engine_attempt_resolution_uses_the_published_executable_handle() {
     assert!(Arc::ptr_eq(expected.model(), resolved.model()));
 }
 
-#[tokio::test]
-async fn accepted_root_run_keeps_its_exact_manifest_binding_after_runtime_change() {
-    let (fixture, selection) = custom_fixture();
-    let session = fixture
-        .engine
-        .create_session(selection.clone())
-        .expect("session");
-    let run = fixture
-        .engine
-        .start_run(
-            RunStartParams {
-                reset_fallback: false,
-                session: session.session_id,
-                client_run_id: cookie_agent_protocol::ClientRunId::new("immutable-run")
-                    .expect("run ID"),
-                selection,
-                content: "hello".to_owned().into(),
-            },
-            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
-        )
-        .await
-        .expect("run");
-    let (before, _) = fixture
-        .engine
-        .subscribe(session.session_id, None)
-        .await
-        .expect("events");
-    let frozen = before
-        .events
-        .iter()
-        .find_map(|event| match &event.payload {
-            cookie_agent_protocol::EventPayload::RunStarted { agent, .. }
-                if event.run_id == Some(run.run_id) =>
-            {
-                Some(
-                    agent
-                        .as_deref()
-                        .expect("a format-8 snapshot")
-                        .selected_suffix()
-                        .to_vec(),
-                )
-            }
-            _ => None,
-        })
-        .expect("frozen suffix");
-    let runtime = fixture.engine.runtime_snapshot().expect("runtime").snapshot;
-    fixture
-        .engine
-        .disconnect_provider(ProviderDisconnectParams {
-            provider_id: ProviderId::new("openai").expect("provider ID"),
-            expected_revision: runtime.revision,
-            expected_connection_generation: None,
-            client_request_id: ClientRequestId::new("immutability-change").expect("request ID"),
-        })
-        .expect("runtime mutation");
-    let (after, _) = fixture
-        .engine
-        .subscribe(session.session_id, None)
-        .await
-        .expect("events after change");
-    let still_frozen = after
-        .events
-        .iter()
-        .find_map(|event| match &event.payload {
-            cookie_agent_protocol::EventPayload::RunStarted { agent, .. }
-                if event.run_id == Some(run.run_id) =>
-            {
-                Some(
-                    agent
-                        .as_deref()
-                        .expect("a format-8 snapshot")
-                        .selected_suffix()
-                        .to_vec(),
-                )
-            }
-            _ => None,
-        })
-        .expect("frozen suffix after change");
-    assert_eq!(frozen, still_frozen);
-    assert_eq!(
-        crate::test_support::manifest_of(&frozen[0]),
-        session.manifest_revision
-    );
-}
-
 /// Bedrock catalog with one usable model, one parser-quarantined row, and one
 /// row whose shape the compiler rejects.
 fn bedrock_catalog_with_unusable_models() -> Arc<cookie_agent_models::catalog::CatalogSnapshot> {
@@ -1312,20 +1185,21 @@ async fn run_start_waits_for_a_runtime_change_off_the_async_worker() {
         .await
         .expect("start task")
         .expect("run");
-    let projection = fixture.engine.inner.store.get(session.session_id).unwrap();
-    let mut fold = cookie_agent_protocol::RevisionFold::default();
-    let frozen = projection
-        .log
-        .events()
-        .iter()
-        .find_map(|event| {
-            let revisions = fold.observe(&event.payload).cloned();
-            matches!(event.payload, EventPayload::RunStarted { .. })
-                .then_some(())
-                .filter(|()| event.run_id == Some(run.run_id))
-                .and(revisions)
-        })
-        .expect("run started");
-    assert_eq!(frozen.runtime_revision, published);
+    // A run of history format 9 records no revisions: the policy it froze
+    // against the published runtime lives in memory (setup spec, 5.1).
+    assert_eq!(
+        fixture.engine.current_runtime().revisions.runtime_revision,
+        published
+    );
+    assert!(
+        fixture
+            .engine
+            .inner
+            .store
+            .get(session.session_id)
+            .unwrap()
+            .runs
+            .contains_key(&run.run_id)
+    );
     fixture.engine.shutdown().await;
 }
