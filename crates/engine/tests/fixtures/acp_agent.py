@@ -238,9 +238,26 @@ prompts_seen = {}
 
 def log(message):
     path = os.environ.get("ACP_FIXTURE_LOG")
-    if path:
-        with open(path, "a", encoding="utf-8") as file:
-            file.write(json.dumps(message) + "\n")
+    if not path:
+        return
+    line = (json.dumps(message) + "\n").encode("utf-8")
+    # Several agent processes can share the log, and Windows appends are not
+    # atomic: each line is one write under a lock on a byte far past the end
+    # (Windows locks are mandatory, so one on the data would block readers).
+    with open(path, "ab") as file:
+        if os.name == "nt":
+            import msvcrt
+
+            file.seek(1 << 40)
+            msvcrt.locking(file.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                file.write(line)
+                file.flush()
+            finally:
+                file.seek(1 << 40)
+                msvcrt.locking(file.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            file.write(line)
 
 
 def send(message):

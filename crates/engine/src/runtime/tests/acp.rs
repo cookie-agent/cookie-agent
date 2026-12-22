@@ -69,9 +69,11 @@ impl AcpFixture {
 
     /// The messages the agent received, in order.
     pub(super) fn received(&self) -> Vec<serde_json::Value> {
+        // A line still being written has no newline yet.
         std::fs::read_to_string(&self.log)
             .unwrap_or_default()
-            .lines()
+            .split_inclusive('\n')
+            .filter(|line| line.ends_with('\n'))
             .map(|line| serde_json::from_str(line).expect("logged message"))
             .collect()
     }

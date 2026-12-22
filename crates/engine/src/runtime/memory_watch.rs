@@ -35,12 +35,15 @@ pub(super) struct MemoryReading {
 }
 
 /// How many of the largest jobs the notice names.
+#[cfg(any(target_os = "linux", test))]
 const LARGEST_NAMED: usize = 3;
 /// A job the notice names uses this much or more.
+#[cfg(any(target_os = "linux", test))]
 const LARGEST_AT_LEAST: u64 = 1 << 30;
 
 /// The jobs a notice names, from each scope's unit and use, largest first:
 /// what the runtime said the scope holds, or its unit when it did not.
+#[cfg(any(target_os = "linux", test))]
 pub(super) fn largest_jobs(
     scopes: &[(String, u64)],
     label: impl Fn(&str) -> Option<String>,
@@ -235,6 +238,7 @@ fn read() -> Option<MemoryReading> {
 }
 
 /// The cgroup v2 path in `/proc/self/cgroup` (its `0::` line).
+#[cfg(any(target_os = "linux", test))]
 pub(super) fn cgroup_path(cgroup: &str) -> Option<&str> {
     cgroup
         .lines()
@@ -255,6 +259,7 @@ fn usage(meminfo: &str, total: &str, available: &str) -> u64 {
 }
 
 /// A `/proc/meminfo` field, in bytes.
+#[cfg(any(target_os = "linux", test))]
 pub(super) fn meminfo_bytes(meminfo: &str, field: &str) -> Option<u64> {
     meminfo.lines().find_map(|line| {
         let rest = line.strip_prefix(field)?.strip_prefix(':')?;
@@ -264,6 +269,7 @@ pub(super) fn meminfo_bytes(meminfo: &str, field: &str) -> Option<u64> {
 }
 
 /// The `some` line's `avg10` of a PSI file.
+#[cfg(any(target_os = "linux", test))]
 pub(super) fn some_avg10(pressure: &str) -> Option<f64> {
     pressure
         .lines()

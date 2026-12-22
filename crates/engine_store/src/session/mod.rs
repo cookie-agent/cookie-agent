@@ -5386,7 +5386,9 @@ mod windows_tests {
                     origin: SessionOrigin::Root,
                     cwd_identity: CwdIdentity::new("workspace:test").unwrap(),
                     creation_selection: selection.clone(),
-                    creation_agent: Box::new(agent.clone()),
+                    creation_agent: Some(Box::new(agent.clone())),
+                    delegation_ceiling: None,
+                    inherited_models: Vec::new(),
                     cron: None,
                     webhook: None,
                     revisions: cookie_agent_protocol::RuntimeRevisions {
@@ -5410,7 +5412,7 @@ mod windows_tests {
                 EventPayload::RunStarted {
                     client_run_id: ClientRunId::new("windows-buffered-session").unwrap(),
                     selection,
-                    agent: Box::new(agent),
+                    agent: Some(Box::new(agent)),
                     revisions: Some(cookie_agent_protocol::RuntimeRevisions {
                         runtime_revision,
                         catalog_revision,
