@@ -453,17 +453,12 @@ async fn published_tool_order_is_stable_across_registration_and_overlay_order() 
         }
         fixture
             .engine
-            .append(
-                session.session_id,
-                None,
-                cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
-                EventPayload::SessionPermissionOverlaySet {
-                    overlay: SessionPermissionOverlay {
-                        rules,
-                        ..Default::default()
-                    },
-                },
-            )
+            .update_settings(session.session_id, move |settings| {
+                settings.permission_overlay = SessionPermissionOverlay {
+                    rules,
+                    ..Default::default()
+                };
+            })
             .await
             .unwrap();
         fixture

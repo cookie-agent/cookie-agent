@@ -173,7 +173,9 @@ impl Engine {
                 tools: self.acp_file_tools(session, Some(&policy)),
             });
         }
-        let remembered = projection.log.state().model().clone();
+        let remembered = cookie_agent_protocol::SessionModelState::of_settings(
+            projection.settings().model.as_ref(),
+        );
         let effective = remembered.continuation(
             &selection,
             &policy

@@ -98,14 +98,17 @@ pub(super) fn kept_chain(
 ) -> Option<policy::Kept> {
     let state = session.log.state();
     let model = state.model();
-    let own = model
-        .selection
+    let own = session
+        .settings()
+        .model
         .as_ref()
-        .unwrap_or(&session.meta.creation_selection);
+        .map_or(&session.meta.creation_selection, |model| &model.selection);
     if own.agent != requested.agent || own.preset != requested.preset {
         return None;
     }
-    if !model.chain().is_empty() {
+    // A pick since the latest run, which the settings hold and the log's fold
+    // does not, replaced the chain that run was frozen with.
+    if !model.chain().is_empty() && model.selection.as_ref() == Some(own) {
         return Some(policy::Kept::Levels(model.chain().to_vec()));
     }
     // Before the first run, unless an explicit pick replaced the selection
@@ -446,7 +449,9 @@ impl Engine {
         let result_limits = policy::ResultLimits::from_config(&self.inner.config.load().runtime);
         let is_root = matches!(session.meta.origin, SessionOrigin::Root);
         let memory_variables = self.memory_variables(params.session);
-        let remembered = session.log.state().model().clone();
+        let remembered = cookie_agent_protocol::SessionModelState::of_settings(
+            session.settings().model.as_ref(),
+        );
         let requested = params.selection.clone();
         let mut run_policy = match &session.meta.origin {
             SessionOrigin::Root => {

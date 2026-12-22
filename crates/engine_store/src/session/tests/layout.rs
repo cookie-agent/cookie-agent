@@ -492,7 +492,7 @@ fn the_migration_converts_older_history_and_drops_the_originals() {
             .expect("first line");
         assert_eq!(
             first["payload"]["history_format"],
-            serde_json::json!(cookie_agent_protocol::HISTORY_FORMAT)
+            serde_json::json!(cookie_agent_protocol::CONVERTED_HISTORY_FORMAT)
         );
         assert!(staged_files(&dir).is_empty(), "{:?}", staged_files(&dir));
     }
@@ -961,7 +961,7 @@ fn a_format_one_store_converts_every_tree_once_at_startup() {
     let free_dir = root_dir_in(&sessions_dir, free);
     assert_eq!(
         first_line_format(&free_dir.join(EVENTS_FILE)),
-        serde_json::json!(cookie_agent_protocol::HISTORY_FORMAT)
+        serde_json::json!(cookie_agent_protocol::CONVERTED_HISTORY_FORMAT)
     );
     assert!(
         fs::read_to_string(free_dir.join(EVENTS_FILE))
@@ -1000,7 +1000,7 @@ fn a_format_one_store_converts_every_tree_once_at_startup() {
     assert!(store.pending_trees().is_empty());
     assert_eq!(
         first_line_format(&held_dir.join(EVENTS_FILE)),
-        serde_json::json!(cookie_agent_protocol::HISTORY_FORMAT)
+        serde_json::json!(cookie_agent_protocol::CONVERTED_HISTORY_FORMAT)
     );
     assert!(!held_dir.join(LEGACY_ARTIFACTS_DIR).exists());
     assert_eq!(listed_ids(&store.list_roots()), sorted(vec![free, held]));
@@ -1042,7 +1042,7 @@ fn an_old_tree_converts_in_the_background_after_the_recent_ones() {
     let store = open_store(&data);
     assert_eq!(
         first_line_format(&recent_log),
-        serde_json::json!(cookie_agent_protocol::HISTORY_FORMAT)
+        serde_json::json!(cookie_agent_protocol::CONVERTED_HISTORY_FORMAT)
     );
     assert_eq!(first_line_format(&old_log), 1, "left for the background");
     assert!(store.pending_trees().is_empty(), "deferred is not pending");
@@ -1071,7 +1071,7 @@ fn an_old_tree_converts_in_the_background_after_the_recent_ones() {
     }
     assert_eq!(
         first_line_format(&old_log),
-        serde_json::json!(cookie_agent_protocol::HISTORY_FORMAT)
+        serde_json::json!(cookie_agent_protocol::CONVERTED_HISTORY_FORMAT)
     );
     let layout = read_layout(&sessions_dir).expect("layout").expect("marker");
     assert!(layout.deferred.is_empty());
@@ -1109,7 +1109,7 @@ fn a_deferred_tree_taken_for_writing_converts_as_it_is_taken() {
     store.open_for_write(old).expect("take the tree");
     assert_eq!(
         first_line_format(&old_log),
-        serde_json::json!(cookie_agent_protocol::HISTORY_FORMAT)
+        serde_json::json!(cookie_agent_protocol::CONVERTED_HISTORY_FORMAT)
     );
     store.start_deferred_conversion(&crate::status::StatusBoard::default());
     let waited = std::time::Instant::now();
@@ -1209,7 +1209,7 @@ fn format_six_cutover_waits_for_the_old_tree_owner() {
         .expect("migrate while adopting the tree");
     assert_eq!(
         first_line_format(&log),
-        cookie_agent_protocol::HISTORY_FORMAT
+        cookie_agent_protocol::CONVERTED_HISTORY_FORMAT
     );
     assert_eq!(
         fs::read_to_string(dir.join(format!("{EVENTS_FILE}.v5.bak"))).expect("old log backup"),
@@ -1228,7 +1228,7 @@ fn format_six_cutover_waits_for_the_old_tree_owner() {
     ));
     assert_eq!(
         first_line_format(&log),
-        cookie_agent_protocol::HISTORY_FORMAT
+        cookie_agent_protocol::CONVERTED_HISTORY_FORMAT
     );
 }
 

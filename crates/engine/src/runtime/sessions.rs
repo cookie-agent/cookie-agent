@@ -63,16 +63,14 @@ pub(crate) enum CreatedBy {
 }
 
 impl Engine {
-    /// The accepted selection, advanced only by a committed fallback model turn.
+    /// The session's selection, as its settings hold it: what a client picked
+    /// or a run moved it to, else what it was created with.
     pub fn session_model_selection(&self, session: SessionId) -> Result<RunSelection, EngineError> {
         let projection = self.inner.store.get(session)?;
-        Ok(projection
-            .log
-            .state()
-            .model()
-            .selection
-            .clone()
-            .unwrap_or_else(|| projection.meta.creation_selection.clone()))
+        Ok(projection.settings().model.as_ref().map_or_else(
+            || projection.meta.creation_selection.clone(),
+            |model| model.selection.clone(),
+        ))
     }
     /// Rebuilds the visible grant set from the grant sets cached by loaded
     /// trees (root logs included), so it never reads a log (tree-local C4).
@@ -283,39 +281,24 @@ impl Engine {
         let session_id = meta.session_id;
         self.connect_session(session_id).await;
         if !overlay.rules.is_empty() {
-            self.append(
-                session_id,
-                None,
-                EventOrigin::new("user").expect("static event origin is valid"),
-                Event::SessionPermissionOverlaySet { overlay },
-            )
+            self.update_settings(session_id, move |settings| {
+                settings.permission_overlay = overlay
+            })
             .await?;
         }
         if let Some(exposure) = exposure.filter(|exposure| !exposure.is_empty()) {
-            self.append(
-                session_id,
-                None,
-                EventOrigin::new("user").expect("static event origin is valid"),
-                Event::SessionToolExposureSet { exposure },
-            )
+            self.update_settings(session_id, move |settings| {
+                settings.tool_exposure = exposure
+            })
             .await?;
         }
-        // A tree without a record is in the protocol's default mode, so
-        // `[approval] default_mode` is recorded only when it differs: the
-        // tree keeps the mode it started in when the configuration changes.
-        let mode = mode.or_else(|| {
-            Some(self.default_permission_mode()).filter(|mode| *mode != PermissionMode::default())
-        });
-        if let Some(mode) = mode {
-            // A new tree has no other client to tell: its mode arrives with
-            // the session through `session.permission.get`.
-            self.store_permission_mode(
-                session_id,
-                mode,
-                EventOrigin::new("user").expect("static event origin is valid"),
-            )
-            .await?;
-        }
+        // A new tree records the mode it starts in, `[approval] default_mode`
+        // when its creator names none, and keeps it when the configuration
+        // changes (`docs/site/specs/session-setup.md` section 12, phase 4).
+        // A new tree has no other client to tell: its mode arrives with the
+        // session through `session.permission.get`.
+        let mode = mode.unwrap_or_else(|| self.default_permission_mode());
+        self.store_permission_mode(session_id, mode).await?;
         Ok(meta)
     }
 
@@ -1278,17 +1261,15 @@ impl Engine {
     }
 
     /// Sets the tree's permission mode and tells every connection,
-    /// naming `origin` as who changed it. The root's log records it, so it
-    /// survives a restart (approval reviewer spec section 10, f).
+    /// naming `origin` as who changed it. The root's settings record it, so
+    /// it survives a restart (approval reviewer spec section 10, f).
     pub async fn set_permission_mode(
         &self,
         session_id: SessionId,
         mode: PermissionMode,
         origin: EventOrigin,
     ) -> Result<(), EngineError> {
-        let root = self
-            .store_permission_mode(session_id, mode, origin.clone())
-            .await?;
+        let root = self.store_permission_mode(session_id, mode).await?;
         self.inner.store.notify_index_change(
             cookie_agent_protocol::SessionsChangedNotification::PermissionModeChanged {
                 root_session_id: root,
@@ -1326,13 +1307,12 @@ impl Engine {
         Ok(())
     }
 
-    /// Records `mode` in the log of `session_id`'s root, unless the root's
-    /// newest record already says so. Returns the root.
+    /// Records `mode` in the settings of `session_id`'s root, unless they
+    /// already say so. Returns the root.
     async fn store_permission_mode(
         &self,
         session_id: SessionId,
         mode: PermissionMode,
-        origin: EventOrigin,
     ) -> Result<SessionId, EngineError> {
         let _mutation = self
             .inner
@@ -1344,7 +1324,7 @@ impl Engine {
         let session = self.inner.store.get(session_id)?;
         let root = root_id(&session.meta.origin, session_id);
         if self.inner.store.get(root)?.permission_mode != Some(mode) {
-            self.append(root, None, origin, Event::PermissionModeSet { mode })
+            self.update_settings(root, move |settings| settings.permission_mode = Some(mode))
                 .await?;
         }
         Ok(root)

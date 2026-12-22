@@ -201,12 +201,15 @@ impl Engine {
                     selection.agent
                 )));
             }
-            engine.append_direct(
-                session,
-                None,
-                origin,
-                Event::SessionModelSelected { selection },
-            )?;
+            // A pick names exactly what the next run starts from: a fallback
+            // the session settled on, and a template's choice, no longer apply.
+            engine.inner.store.update_settings(session, |settings| {
+                settings.model = Some(cookie_agent_protocol::SessionModelSettings {
+                    selection,
+                    choice: None,
+                    settled_fallback: false,
+                });
+            })?;
             Ok(true)
         })
         .await

@@ -41,6 +41,9 @@ pub(super) enum Pending {
     },
     /// A revert cut the log after `through_seq`.
     Rewound { through_seq: u64, meta: SessionMeta },
+    /// The session's settings changed, with no record
+    /// (`docs/site/specs/session-setup.md` section 4.2).
+    Upserted { meta: SessionMeta },
 }
 
 impl Pending {
@@ -50,7 +53,7 @@ impl Pending {
                 commit: Some((log, commit)),
                 ..
             } => log.is_settled(*commit),
-            Self::Event { commit: None, .. } | Self::Rewound { .. } => true,
+            Self::Event { commit: None, .. } | Self::Rewound { .. } | Self::Upserted { .. } => true,
         }
     }
 }
@@ -141,6 +144,7 @@ impl SessionStore {
                     self.publish_rewound(id, through_seq);
                     self.notify_upserted(&meta);
                 }
+                Pending::Upserted { meta } => self.notify_upserted(&meta),
             }
         }
         if pending_queue.is_empty() {

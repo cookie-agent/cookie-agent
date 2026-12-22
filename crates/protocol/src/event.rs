@@ -3284,12 +3284,19 @@ impl ApprovalFinalization {
 /// The history format this build writes and reads: the major version of the
 /// session log layout, stamped on `session_created`. It bumps only for a
 /// change that cannot follow the additive rules of session history.
-pub const HISTORY_FORMAT: u32 = 8;
+pub const HISTORY_FORMAT: u32 = 9;
+
+/// The newest history format a conversion writes. Format 9 stores its
+/// records as format 8 does and keeps the session's settings in
+/// `settings.json`; a log of format 7 or 8 reaches it without a rewrite, by
+/// a `history_format_raised` record (`docs/site/specs/session-setup.md`
+/// section 4.6).
+pub const CONVERTED_HISTORY_FORMAT: u32 = 8;
 
 /// The oldest history format this build reads and appends to as it is,
 /// without converting: a format-7 log holds only what format 8 reads, so it
 /// stays as it is and gets format-7 records (the full envelope, no
-/// references), which builds of format 7 still read. Older logs convert.
+/// references). Older logs convert to [`CONVERTED_HISTORY_FORMAT`].
 pub const OLDEST_CURRENT_HISTORY_FORMAT: u32 = 7;
 
 /// The first history format whose records leave out what the log already

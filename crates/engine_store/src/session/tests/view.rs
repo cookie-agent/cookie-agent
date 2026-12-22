@@ -743,7 +743,9 @@ fn cold_pages_match_a_full_parse_on_every_golden_tree() {
         let fallback = EventLog::open_read_only(path.to_owned(), id).unwrap();
         let events = full.event_snapshot();
         let index = TailIndex::for_test(path, &full);
-        if first["payload"]["history_format"] != cookie_agent_protocol::HISTORY_FORMAT {
+        if first["payload"]["history_format"].as_u64()
+            < Some(cookie_agent_protocol::LEAN_HISTORY_FORMAT.into())
+        {
             assert!(index.is_none(), "legacy log {}", path.display());
         }
         if index.is_some() {

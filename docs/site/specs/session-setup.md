@@ -140,9 +140,13 @@ has none.
   tree's. A grant is today's `TreeApprovalGrant`, whole. The grant
   invalidation journal (`grant-invalidations.jsonl`) stays as it is and
   still applies over these grants.
-- **`revision`** counts writes. It replaces the overlay epoch that approvals
-  compare (`permission_overlay_epoch`, today the seq of the latest overlay
-  event): the epoch is the revision of the latest overlay write.
+- **`revision`** counts writes. **`overlay_revision`** is the revision of
+  the latest write that changed the overlay's rules or reviewer rules
+  (suggestions change no rule). It replaces the overlay epoch that
+  approvals compare (`permission_overlay_epoch`, the seq of the latest
+  overlay event): a pending approval is checked again, and an "approve for
+  the tree" or session-rule answer refused as changed, only when it moved,
+  never because the model or the tool exposure changed. (Added 2026-12-22.)
 
 The protocol type is `SessionSettings`; unknown members are refused on
 write and kept on read, like every stored record (a newer build's file
@@ -167,7 +171,11 @@ opens in an older 0.4 build without losing what it added).
   - a run whose model moved: it settled on a fallback (its first successful
     turn on a later entry), or its model was unavailable and it ran on the
     list's head (decision 4's notice). This is the one engine write, and
-    rare; without it every later run would try the dead model first again;
+    rare; without it every later run would try the dead model first again.
+    The store makes it as it appends the run's `run_started` (a selection
+    other than the session's: the head, or a template's) or the turn that
+    settled (`model_turn_committed` on a later entry of the chain the log's
+    model fold holds), so it is in the file before either publishes;
   - a revert or a fork through an earlier point (section 4.4);
   - session creation, when it has anything to record.
 - Run admission never writes it otherwise.
@@ -209,13 +217,34 @@ tree that changes owning process is read afresh at its load.
 
 ### 4.6 Logs of format 8 and older
 
-Converting a write-capable tree to format 9 (section 5) folds each log's
-setting events, as today's folds do, and writes each member's
-`settings.json` before it stamps the log, under the tree's owner lock. A
-crash in between derives the file again on the next open. `tree_grants` are
-the root's `tree_approval_grant_committed` records. A read-only open derives
-the settings in memory and writes nothing. The converted logs keep their old
-setting events and snapshots; nothing reads them again but the converter.
+No log is rewritten. A build of format 9 stamps `sessions/layout.json` with
+history format 9 at its start, so a format-8 build refuses the store, and
+leaves each log as it is until it is first opened for writing:
+
+- **A write-capable open** (the tree's owner adopting or reopening the
+  session) of a log of format 7 or 8 folds its setting events, as the folds
+  always did, writes `settings.json` from them, and then appends
+  `history_format_raised { history_format: 9 }`. A crash in between derives
+  the file again at the next open. The log reads as format 9 from that
+  record on: its effective format is its `session_created`'s, raised by
+  that record, which the log's state folds, and the validator and every
+  reader keyed on the format use it. The open also refreshes the session's
+  `metadata` cache and announces it, so its listing carries the settings.
+- **`tree_grants`** of a root are the tree's `tree_approval_grant_committed`
+  records, whichever member's log holds them (an approval for the tree is
+  recorded where it was asked), as the tree's load gathered them. A tree's
+  load also reads the root's file, so the grants are the union of both,
+  each once.
+- **A read-only open** derives the settings in memory and writes nothing.
+- **A revert or a fork** whose cut falls before the record appends it again
+  after the cut, with the settings the session already has.
+- **A log of format 6 or older** converts to format 8 (the record
+  converters stop there) and is then raised like any other.
+- **A session not opened since the upgrade** lists with what its `metadata`
+  cache held, without `settings`, until it is opened for writing.
+
+The raised logs keep their old setting events and snapshots; nothing reads
+them again.
 
 ## 5. The log in format 9
 
@@ -444,8 +473,8 @@ the TUI's `refresh.rs` and `sessions.rs`.
 
 | Where | Reads today | Instead |
 |---|---|---|
-| `protocol/src/session_model.rs` | `SessionModelState` folds selection, settled fallback, and the chain from `run_started.agent` | `settings.model`; the fold stays only to derive settings from old logs |
-| `engine_store/src/events/state.rs`, `state/reference.rs` | model fold, overlay epoch, grants fold | settings (`revision` is the epoch); `STATE_VERSION` raised |
+| `protocol/src/session_model.rs` | `SessionModelState` folds selection, settled fallback, and the chain from `run_started.agent` | `settings.model`; the fold stays to derive settings from old logs, and until phase 5 also tells the store when a run settled on a fallback (4.2) |
+| `engine_store/src/events/state.rs`, `state/reference.rs` | model fold, overlay epoch, grants fold | settings (`overlay_revision` is the epoch); `STATE_VERSION` raised |
 | `engine_store/src/events.rs` `PromptBlockFold` | `run_started.agent.composed_prompt` | the prompt in force (5.2) |
 | `engine_store/src/events.rs` validator | agent, internal agents, prompt fingerprint, selected suffix | 5.5 |
 | `engine_store/src/events/blobs.rs` | moves out `agent.fallback_chain` and internal `fallbacks` | reads old logs only (5.6) |
@@ -520,10 +549,12 @@ not shown anywhere but the delegated model picker, which now shows the
 current list.
 
 **History format 9.** A format-8 build cannot read the settings file, so it
-must not open a format-9 log: the format stamp and `sessions/layout.json`
-stop it, as for earlier bumps. The converter `v8_to_v9` is the identity on
-records and stamps the format; the store step of section 4.6 writes the
-settings files. Format-9 readers read every older record as before.
+must not open a format-9 store: `sessions/layout.json`, stamped 9, stops it.
+Format 9 stores its records as format 8 does, so there is no record
+converter `v8_to_v9`: a log reaches format 9 by `history_format_raised`
+(section 4.6), and the converters of older formats stop at 8
+(`CONVERTED_HISTORY_FORMAT`). Format-9 readers read every older record as
+before.
 
 ## 10. Conflicts
 

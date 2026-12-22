@@ -621,31 +621,20 @@ fn reviewer_permissions_and_suggestion_presets_reopen_without_changing_rule_epoc
             reason: "The user asked for scratch output here.".into(),
         },
     }];
-    let event = store
-        .append(
-            session,
-            None,
-            fuzz_origin(),
-            EventPayload::SessionPermissionOverlaySet {
-                overlay: SessionPermissionOverlay {
-                    reviewer_rules: rules.clone(),
-                    ..Default::default()
-                },
-            },
-        )
-        .unwrap();
-    let epoch = event.seq;
+    let epoch = store
+        .update_settings(session, |settings| {
+            settings.permission_overlay.reviewer_rules = rules.clone();
+        })
+        .unwrap()
+        .overlay_revision;
     let suggestions = vec![PermissionRuleSuggestion { key, enabled: true }];
-    store
-        .append(
-            session,
-            None,
-            fuzz_origin(),
-            EventPayload::SessionPermissionSuggestionsSet {
-                suggestions: suggestions.clone(),
-            },
-        )
+    let written = store
+        .update_settings(session, |settings| {
+            settings.permission_overlay.suggestions = suggestions.clone();
+        })
         .unwrap();
+    assert_eq!(written.overlay_revision, epoch);
+    assert!(written.revision > epoch);
     let expected = SessionPermissionOverlay {
         reviewer_rules: rules,
         suggestions,
@@ -654,7 +643,7 @@ fn reviewer_permissions_and_suggestion_presets_reopen_without_changing_rule_epoc
     let check = |store: &SessionStore| {
         let session = store.get(session).unwrap();
         assert_eq!(session.permission_overlay, expected);
-        assert_eq!(session.log.state().permission_overlay_epoch(), epoch);
+        assert_eq!(session.settings().overlay_revision, epoch);
     };
     check(&store);
     drop(store);
@@ -5251,7 +5240,7 @@ fn a_read_only_open_converts_an_older_history_format_in_memory() {
     assert!(matches!(
         &log.event_snapshot()[0].payload,
         EventPayload::SessionCreated {
-            history_format: cookie_agent_protocol::HISTORY_FORMAT,
+            history_format: cookie_agent_protocol::CONVERTED_HISTORY_FORMAT,
             ..
         }
     ));
@@ -5473,6 +5462,7 @@ mod layout;
 mod meta;
 mod restart_wait;
 mod reviewer;
+mod settings;
 mod state_file;
 mod view;
 

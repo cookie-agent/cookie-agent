@@ -62,6 +62,9 @@ pub struct LogState {
     opening_inputs: Vec<Arc<StoredEvent>>,
     latest_run_input: Option<Arc<StoredEvent>>,
     harvest: HarvestFold,
+    /// The history format a `history_format_raised` raised the log to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    raised_format: Option<u32>,
 }
 
 impl LogState {
@@ -84,6 +87,9 @@ impl LogState {
             self.overlay_epoch = event.seq;
         }
         match &event.payload {
+            EventPayload::HistoryFormatRaised { history_format } => {
+                self.raised_format = self.raised_format.max(Some(*history_format));
+            }
             EventPayload::ToolCallStarted { start } => {
                 self.calls.insert(start.tool_call_id, Arc::clone(event));
             }
@@ -543,6 +549,13 @@ impl LogState {
     #[must_use]
     pub fn latest_request(&self) -> Option<&LatestRequest> {
         self.request.latest.as_ref()
+    }
+
+    /// The history format a `history_format_raised` raised the log to, if
+    /// one did.
+    #[must_use]
+    pub fn raised_format(&self) -> Option<u32> {
+        self.raised_format
     }
 
     /// The seq of the latest active rule update; 0 without one.

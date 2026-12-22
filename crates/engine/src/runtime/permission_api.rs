@@ -145,7 +145,7 @@ impl Engine {
         runtime: Option<RuntimeId>,
         resource: WildcardPattern,
         effect: PermissionEffect,
-        origin: cookie_agent_protocol::EventOrigin,
+        _origin: cookie_agent_protocol::EventOrigin,
     ) -> Result<SessionPermissionMutationResult, EngineError> {
         let key = PermissionRuleKey {
             action: action.clone(),
@@ -153,7 +153,7 @@ impl Engine {
             resource,
         };
         check_rule_key(&key).map_err(EngineError::Permission)?;
-        self.edit_session_permission(session_id, key, Some(effect), origin)
+        self.edit_session_permission(session_id, key, Some(effect))
             .await
     }
 
@@ -164,15 +164,14 @@ impl Engine {
         action: &PermissionAction,
         runtime: Option<RuntimeId>,
         resource: &WildcardPattern,
-        origin: EventOrigin,
+        _origin: EventOrigin,
     ) -> Result<SessionPermissionMutationResult, EngineError> {
         let key = PermissionRuleKey {
             action: action.clone(),
             runtime,
             resource: resource.clone(),
         };
-        self.edit_session_permission(session_id, key, None, origin)
-            .await
+        self.edit_session_permission(session_id, key, None).await
     }
 
     async fn edit_session_permission(
@@ -180,7 +179,6 @@ impl Engine {
         session_id: SessionId,
         key: PermissionRuleKey,
         effect: Option<PermissionEffect>,
-        origin: EventOrigin,
     ) -> Result<SessionPermissionMutationResult, EngineError> {
         let _mutation = self
             .inner
@@ -233,12 +231,11 @@ impl Engine {
                     key.runtime,
                 )?;
             }
-            engine.append_direct(
-                session_id,
-                None,
-                origin,
-                EventPayload::SessionPermissionOverlaySet { overlay },
-            )
+            engine
+                .inner
+                .store
+                .update_settings(session_id, |settings| settings.permission_overlay = overlay)?;
+            Ok(())
         })
         .await?;
         let result = self.get_session_permissions(session_id)?;
@@ -299,7 +296,7 @@ impl Engine {
         &self,
         session_id: SessionId,
         suggestions: Vec<PermissionRuleSuggestion>,
-        origin: EventOrigin,
+        _origin: EventOrigin,
     ) -> Result<SessionPermissionGetResult, EngineError> {
         for suggestion in &suggestions {
             check_rule_key(&suggestion.key).map_err(EngineError::Permission)?;
@@ -320,14 +317,10 @@ impl Engine {
                 ..session.permission_overlay.clone()
             };
             validate_overlay(&overlay)?;
-            engine.append_direct(
-                session_id,
-                None,
-                origin,
-                EventPayload::SessionPermissionSuggestionsSet {
-                    suggestions: overlay.suggestions,
-                },
-            )
+            engine.inner.store.update_settings(session_id, |settings| {
+                settings.permission_overlay.suggestions = overlay.suggestions;
+            })?;
+            Ok(())
         })
         .await?;
         self.get_session_permissions(session_id)

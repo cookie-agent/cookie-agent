@@ -348,11 +348,20 @@ async fn a_picked_model_is_the_session_selection_every_later_run_uses() {
         })
         .expect("run started");
     assert_eq!(started.model, picked.model);
-    let picked_by = events
-        .iter()
-        .find(|event| matches!(event.payload, EventPayload::SessionModelSelected { .. }))
-        .and_then(|event| event.origin.clone());
-    assert_eq!(picked_by, Some(origin("client:tui-a")));
+    // The pick is the session's setting, not a record of its log.
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event.payload, EventPayload::SessionModelSelected { .. }))
+    );
+    assert_eq!(
+        projection
+            .settings()
+            .model
+            .as_ref()
+            .map(|model| &model.selection.model),
+        Some(&picked.model)
+    );
     fixture.engine.shutdown().await;
 }
 

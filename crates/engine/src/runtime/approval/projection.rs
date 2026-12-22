@@ -137,17 +137,16 @@ impl Engine {
                 return cancel();
             }
             match overlay {
-                Ok(overlay) => self.append_direct(
-                    session,
-                    None,
-                    crate::runtime::event_origin("engine:approval-reviewer"),
-                    Event::SessionPermissionOverlaySet { overlay },
-                )?,
+                Ok(overlay) => {
+                    self.inner.store.update_settings(session, |settings| {
+                        settings.permission_overlay = overlay
+                    })?;
+                }
                 Err(EngineError::Permission(_)) => {}
                 Err(error) => return Err(error),
             }
         }
-        let overlay_epoch = log.state().permission_overlay_epoch();
+        let overlay_epoch = self.inner.store.get(session)?.settings().overlay_revision;
 
         let source = ApprovalDecisionSource::InternalAgent;
         let reviewed = matches!(review, ReviewOutcome::Verdict { .. });
@@ -502,7 +501,7 @@ impl Engine {
                         Some(&record),
                     )
                 })?;
-            if pending_epoch != state.permission_overlay_epoch() {
+            if pending_epoch != projection.settings().overlay_revision {
                 return Err(approval_response_failure(
                     &params,
                     ApprovalRespondErrorCode::OperationChanged,
@@ -528,6 +527,16 @@ impl Engine {
                 ApprovalRespondErrorCode::ApprovalNotPending,
                 Some(&record),
             ));
+        }
+        // The session rule the answer saves is the session's from now on
+        // (`docs/site/specs/session-setup.md` section 4.2); the answer's
+        // record names it too.
+        if let Some(overlay) = &permission_overlay {
+            self.inner
+                .store
+                .update_settings(params.session, |settings| {
+                    settings.permission_overlay = overlay.clone();
+                })?;
         }
         // The user's answer is acknowledged once written; its sync runs in
         // the background (store locks and durability, decision 10).
@@ -567,14 +576,8 @@ impl Engine {
             None
         };
         if let Some(grant) = &grant {
-            self.append_acknowledged_direct(
-                params.session,
-                Some(run_id),
-                crate::runtime::event_origin("engine:approvals"),
-                Event::TreeApprovalGrantCommitted {
-                    grant: grant.clone(),
-                },
-            )?;
+            // The root's settings hold the tree's grants.
+            self.inner.store.commit_tree_grant(grant.clone())?;
             self.inner.approvals.store.grant(grant.clone());
         }
         let (outcome, reason_code, approved) = match params.decision {

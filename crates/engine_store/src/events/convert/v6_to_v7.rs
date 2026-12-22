@@ -90,7 +90,7 @@ mod tests {
         let converted = super::super::convert(6, lines, None).unwrap();
         assert_eq!(
             super::super::history_format(&converted.log[0]),
-            Some(cookie_agent_protocol::HISTORY_FORMAT)
+            Some(cookie_agent_protocol::CONVERTED_HISTORY_FORMAT)
         );
         assert_eq!(converted.log[6], untouched);
         assert_eq!(

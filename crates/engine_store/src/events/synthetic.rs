@@ -1009,10 +1009,10 @@ mod tests {
     }
 
     #[test]
-    fn synthetic_creation_uses_current_history_format() {
+    fn synthetic_creation_uses_the_converted_history_format() {
         assert!(
             matches!(creation(), EventPayload::SessionCreated { history_format, .. }
-            if history_format == cookie_agent_protocol::HISTORY_FORMAT)
+            if history_format == cookie_agent_protocol::CONVERTED_HISTORY_FORMAT)
         );
     }
 

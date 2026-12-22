@@ -329,11 +329,7 @@ impl Engine {
                     name: detached.name.clone(),
                 },
             )?;
-            engine.forget_detached_acp_choice(
-                session,
-                &detached,
-                crate::runtime::event_origin("engine:machines"),
-            )
+            engine.forget_detached_acp_choice(session, &detached)
         })
         .await?;
         Ok(attachment)

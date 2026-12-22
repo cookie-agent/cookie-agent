@@ -54,6 +54,10 @@ use super::{
 use crate::{Engine, EngineHistoryView};
 
 const GOLDEN_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/history");
+
+/// The newest golden trees; format 9's are recorded in phase 7 of
+/// `docs/site/specs/session-setup.md`.
+const GOLDEN_FORMAT: u32 = 8;
 const OUT_VARIABLE: &str = "COOKIE_GOLDEN_HISTORY_OUT";
 const SNAPSHOT_FILE: &str = "snapshot.json";
 
@@ -199,6 +203,43 @@ async fn session_snapshot(engine: &Engine, id: SessionId) -> Value {
         "events": events,
         "history": history,
     })
+}
+
+/// Takes out of `read` the `history_format_raised` record that taking a
+/// golden log of an older format for writing appends to it
+/// (`docs/site/specs/session-setup.md` section 4.6), which its recorded
+/// snapshot predates. Returns how many it took out.
+fn without_raise_markers(read: &mut Value) -> usize {
+    fn set_tip(node: &mut Value, tips: &BTreeMap<String, Value>) {
+        if let Some(tip) = node["session"]["session_id"]
+            .as_str()
+            .and_then(|id| tips.get(id))
+        {
+            node["session"]["last_event_seq"] = tip.clone();
+        }
+        for child in node["children"].as_array_mut().into_iter().flatten() {
+            set_tip(child, tips);
+        }
+    }
+    let mut tips = BTreeMap::new();
+    for_each_session(read, |session| {
+        let events = session["events"].as_array_mut().expect("events");
+        if let Some(marker) =
+            events.pop_if(|event| event["payload"]["type"] == "history_format_raised")
+        {
+            // Appended at the tip, which may be a record the log skipped.
+            let tip = json!(marker["seq"].as_u64().expect("a sequence") - 1);
+            session["meta"]["last_event_seq"] = tip.clone();
+            tips.insert(
+                session["session_id"].as_str().expect("an ID").to_owned(),
+                tip,
+            );
+        }
+    });
+    for tree in read["trees"].as_array_mut().expect("trees") {
+        set_tip(&mut tree["tree"], &tips);
+    }
+    tips.len()
 }
 
 /// Where `actual` differs from `expected`: every member `expected` has must
@@ -355,7 +396,8 @@ fn as_converted(recorded: &mut Value, format: u32) {
     for_each_session(recorded, |session| {
         for event in session["events"].as_array_mut().into_iter().flatten() {
             if event["payload"]["type"] == "session_created" {
-                event["payload"]["history_format"] = json!(HISTORY_FORMAT);
+                event["payload"]["history_format"] =
+                    json!(cookie_agent_protocol::CONVERTED_HISTORY_FORMAT);
             }
             if format < 4 {
                 crate::events::convert::format_4_permission_actions(&mut event["payload"]);
@@ -449,10 +491,8 @@ fn golden_scenarios() -> Vec<(u32, PathBuf)> {
 async fn golden_history_reads_as_recorded() {
     let scenarios = golden_scenarios();
     assert!(
-        scenarios
-            .iter()
-            .any(|(format, _)| *format == HISTORY_FORMAT),
-        "no golden trees of history format {HISTORY_FORMAT} in {GOLDEN_ROOT}"
+        scenarios.iter().any(|(format, _)| *format == GOLDEN_FORMAT),
+        "no golden trees of history format {GOLDEN_FORMAT} in {GOLDEN_ROOT}"
     );
     let mut failures = Vec::new();
     for (format, scenario) in scenarios {
@@ -476,6 +516,12 @@ async fn golden_history_reads_as_recorded() {
             let opened = open_scenario(&scenario, opening).await;
             let mut read = snapshot(&opened.engine, &opened.roots).await;
             without_file_labels(&mut read);
+            assert_eq!(
+                without_raise_markers(&mut read) > 0,
+                matches!(opening, Opening::Owned),
+                "{} ({opening:?}): an owned open raises its roots",
+                scenario.display()
+            );
             let mut found = Vec::new();
             differences(&recorded["trees"], &read["trees"], "trees", &mut found);
             if matches!(opening, Opening::ReadOnly) {
@@ -588,7 +634,7 @@ fn golden_logs_send_from_the_reviewer_log_what_the_render_gives() {
 fn the_golden_reviewer_logs_hold_what_the_render_gives() {
     use crate::runtime::approval::context::{Bounds, Inherited, RootOpening, render};
     let scenario = Path::new(GOLDEN_ROOT)
-        .join(HISTORY_FORMAT.to_string())
+        .join(GOLDEN_FORMAT.to_string())
         .join("reviewer");
     let logs = scenario_logs(&scenario);
     let read = |log: &crate::events::EventLog| {
@@ -710,7 +756,7 @@ fn golden_logs_fold_as_their_scans_read_them() {
 fn golden_log_appended_again_answers_as_reopened(scenario: &str) -> (usize, usize) {
     let mut windows = 0;
     let mut native_windows = 0;
-    let scenarios = Path::new(GOLDEN_ROOT).join(HISTORY_FORMAT.to_string());
+    let scenarios = Path::new(GOLDEN_ROOT).join(GOLDEN_FORMAT.to_string());
     {
         for golden in scenario_logs(&scenarios.join(scenario)) {
             let records = golden.event_snapshot();
@@ -2873,6 +2919,7 @@ async fn tolerates_future_data(name: &str) {
             let opened = open_scenario(&copy, opening).await;
             let mut read = snapshot(&opened.engine, &opened.roots).await;
             without_file_labels(&mut read);
+            without_raise_markers(&mut read);
             if !skippable {
                 // The unknown record each log ends with is reported as
                 // skipped, which opens the log render-only.
@@ -2905,16 +2952,15 @@ async fn tolerates_future_data(name: &str) {
                 .is_render_only();
             assert_eq!(render_only, !skippable, "{opening:?}");
             if matches!(opening, Opening::Owned) && skippable {
+                // The whole log: the record it skipped, and the
+                // `history_format_raised` taking it for writing appended.
                 let through = opened
                     .engine
                     .inner
                     .store
                     .log(root)
                     .unwrap()
-                    .last_event()
-                    .unwrap()
-                    .seq
-                    + 1;
+                    .physical_tip_seq();
                 let fork = opened
                     .engine
                     .fork_session(root, through, origin(), None)
@@ -3044,7 +3090,7 @@ async fn fork_view(engine: &Engine, id: SessionId) -> (Vec<Value>, Value) {
 #[tokio::test]
 async fn a_fork_of_a_session_that_delegated_leaves_its_subagents_behind() {
     let scenario = PathBuf::from(GOLDEN_ROOT)
-        .join(HISTORY_FORMAT.to_string())
+        .join(GOLDEN_FORMAT.to_string())
         .join("delegation");
     for opening in [Opening::ReadOnly, Opening::Owned] {
         let opened = open_scenario(&scenario, opening).await;
@@ -3129,12 +3175,23 @@ async fn a_fork_of_a_session_that_delegated_leaves_its_subagents_behind() {
         ] {
             assert!(fork_events.iter().any(|event| kept(&event.payload)));
         }
-        // The prefix ends between runs: the fork adds only its title.
-        assert_eq!(fork_events.len(), source_events.len() + 1);
+        // The prefix ends between runs: the fork adds only its title, and
+        // raises a source still in format 8, which only taking it for
+        // writing raises (`docs/site/specs/session-setup.md` section 4.6).
+        let added = &fork_events[source_events.len()..];
         assert!(matches!(
-            fork_events.last().unwrap().payload,
+            added[0].payload,
             EventPayload::SessionTitleCommitted { .. }
         ));
+        let raised = matches!(opening, Opening::ReadOnly);
+        assert_eq!(added.len(), 1 + usize::from(raised), "{opening:?}");
+        assert_eq!(
+            raised,
+            matches!(
+                added.last().unwrap().payload,
+                EventPayload::HistoryFormatRaised { .. }
+            )
+        );
 
         let (_, source_history) = fork_view(engine, root).await;
         let (_, fork_history) = fork_view(engine, fork).await;

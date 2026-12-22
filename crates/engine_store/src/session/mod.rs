@@ -18,6 +18,7 @@ mod publication;
 pub mod queue;
 mod restart_wait;
 mod reviewer;
+mod settings_file;
 mod tree_browse;
 mod tree_load;
 mod view;
@@ -54,6 +55,7 @@ pub use layout::{
     read_layout, root_dir_in,
 };
 pub use reviewer::REVIEWER_DIR;
+pub use settings_file::SETTINGS_FILE;
 pub use tree_load::TreeLoadProducts;
 pub use tree_load::TreeState;
 use tree_load::*;
@@ -313,11 +315,16 @@ pub struct ProjectionFolds {
     pub fold: ProjectionFoldState,
 }
 
-/// A session as its log folds, with that log.
+/// A session as its log folds, with that log and its settings.
 #[derive(Clone, Debug)]
 pub struct SessionProjection {
     folds: ProjectionFolds,
     pub log: Arc<EventLog>,
+    /// Its `settings.json`; for a log of format 8 or older not raised yet,
+    /// what its folds derive (`docs/site/specs/session-setup.md` section
+    /// 4.6). The folds' overlay, tool exposure, and permission mode are set
+    /// from it.
+    settings: Arc<cookie_agent_protocol::SessionSettings>,
 }
 
 impl std::ops::Deref for SessionProjection {
@@ -370,11 +377,16 @@ struct SubagentIndex {
 }
 
 impl SessionProjection {
-    /// The projection of `log` with `folds`, its `meta.settings` set from them.
-    pub(crate) fn new(folds: ProjectionFolds, log: Arc<EventLog>) -> Self {
-        let mut projection = Self { folds, log };
-        projection.refresh_settings();
-        projection
+    /// The projection of `log` with `folds`, and its settings.
+    pub(crate) fn new(folds: ProjectionFolds, log: Arc<EventLog>) -> Result<Self, SessionError> {
+        let settings = Arc::new(load_settings(&folds, &log)?);
+        let mut projection = Self {
+            folds,
+            log,
+            settings,
+        };
+        projection.apply_settings();
+        Ok(projection)
     }
 
     #[must_use]
@@ -382,28 +394,96 @@ impl SessionProjection {
         self.meta.clone()
     }
 
-    /// Sets `meta.settings` from the folds it reports (client protocol
-    /// 6.0.0): the log's model fold, the session's tool exposure, and a
-    /// root's permission mode. Derived, so `state.json` does not store it.
-    /// Returns whether they changed.
-    pub(crate) fn refresh_settings(&mut self) -> bool {
-        let model = self.log.state().model().selection.clone().map(|selection| {
-            cookie_agent_protocol::SessionModelSettings {
-                selection,
-                choice: None,
-                settled_fallback: self.log.state().model().successful_fallback,
-            }
-        });
-        let settings = cookie_agent_protocol::SessionMetaSettings {
-            model,
-            tool_exposure: self.tool_exposure.clone(),
+    /// The session's settings.
+    #[must_use]
+    pub fn settings(&self) -> &cookie_agent_protocol::SessionSettings {
+        &self.settings
+    }
+
+    /// Replaces the session's settings. Returns whether what
+    /// `SessionMeta.settings` reports changed.
+    pub(crate) fn set_settings(
+        &mut self,
+        settings: cookie_agent_protocol::SessionSettings,
+    ) -> bool {
+        self.settings = Arc::new(settings);
+        self.apply_settings()
+    }
+
+    /// Sets the folds' overlay, tool exposure, and permission mode, and
+    /// `meta.settings` (client protocol 6.0.0), from the session's settings.
+    /// Returns whether `meta.settings` changed.
+    pub(crate) fn apply_settings(&mut self) -> bool {
+        let settings = Arc::clone(&self.settings);
+        let root = matches!(self.meta.origin, SessionOrigin::Root);
+        self.folds.permission_overlay = settings.permission_overlay.clone();
+        self.folds.tool_exposure = settings.tool_exposure.clone();
+        self.folds.permission_mode = settings.permission_mode.filter(|_| root);
+        let reported = cookie_agent_protocol::SessionMetaSettings {
+            model: settings.model.clone(),
+            tool_exposure: settings.tool_exposure.clone(),
             // A tree with no recorded mode has always meant the default.
-            permission_mode: matches!(self.meta.origin, SessionOrigin::Root)
-                .then(|| self.permission_mode.unwrap_or_default()),
+            permission_mode: root.then(|| settings.permission_mode.unwrap_or_default()),
         };
-        let changed = *self.meta.settings != settings;
-        *self.folds.meta.settings = settings;
+        let changed = *self.meta.settings != reported;
+        *self.folds.meta.settings = reported;
         changed
+    }
+}
+
+/// The settings a session with `folds` and `log` has: its `settings.json`
+/// once its log is of format 9 (an empty one when it has none), else what
+/// its folds derive.
+fn load_settings(
+    folds: &ProjectionFolds,
+    log: &EventLog,
+) -> Result<cookie_agent_protocol::SessionSettings, SessionError> {
+    if log.history_format() < Some(cookie_agent_protocol::HISTORY_FORMAT) {
+        return Ok(derived_settings(folds, log));
+    }
+    let read = match log.path().parent() {
+        Some(directory) => settings_file::read(directory)?,
+        None => None,
+    };
+    Ok(read.unwrap_or_else(empty_settings))
+}
+
+/// Settings with nothing set.
+fn empty_settings() -> cookie_agent_protocol::SessionSettings {
+    cookie_agent_protocol::SessionSettings {
+        version: cookie_agent_protocol::SessionSettings::VERSION,
+        ..Default::default()
+    }
+}
+
+/// The settings a log of format 8 or older records in its setting events, as
+/// its folds hold them. A root with no recorded mode reads as the default
+/// one, as it always has. A root's grants are the tree's, which only the
+/// tree's load holds; they are added when the file is written.
+fn derived_settings(
+    folds: &ProjectionFolds,
+    log: &EventLog,
+) -> cookie_agent_protocol::SessionSettings {
+    let state = log.state();
+    let model = state.model().selection.clone().map(|selection| {
+        cookie_agent_protocol::SessionModelSettings {
+            selection,
+            choice: None,
+            settled_fallback: state.model().successful_fallback,
+        }
+    });
+    // The log's overlay epoch, which approvals pending since before the
+    // raise recorded, stays the epoch.
+    let epoch = state.permission_overlay_epoch();
+    cookie_agent_protocol::SessionSettings {
+        revision: epoch,
+        overlay_revision: epoch,
+        model,
+        permission_overlay: folds.permission_overlay.clone(),
+        tool_exposure: folds.tool_exposure.clone(),
+        permission_mode: matches!(folds.meta.origin, SessionOrigin::Root)
+            .then(|| folds.permission_mode.unwrap_or_default()),
+        ..empty_settings()
     }
 }
 
@@ -1302,7 +1382,7 @@ impl SessionStore {
                 let task = board.start(
                     format!(
                         "Converting older sessions to history format {}",
-                        cookie_agent_protocol::HISTORY_FORMAT
+                        cookie_agent_protocol::CONVERTED_HISTORY_FORMAT
                     ),
                     false,
                 );
@@ -2061,6 +2141,7 @@ impl SessionStore {
                     STATE_FILE,
                     view::VIEW_FILE,
                     SESSION_META_FILE,
+                    SETTINGS_FILE,
                     child_recovery::FILE,
                 ],
             );
@@ -2118,7 +2199,7 @@ impl SessionStore {
             None
         };
         let log = self.open_owned_log(id, path, capability)?;
-        let reopened = Arc::new(projection(log)?);
+        let mut reopened = projection(log)?;
         #[cfg(any(test, feature = "test-support"))]
         {
             let hook = self
@@ -2134,10 +2215,16 @@ impl SessionStore {
         let _mutation = self.lock_session(id);
         // Deleted, or released with the store, while it was parsed.
         self.ensure_open()?;
-        self.write_capability(id, false)?;
+        let capability = self.write_capability(id, false)?;
         if !session_dir.is_dir() {
             return Err(SessionError::Missing(id));
         }
+        if let Some(session) = self.get_resident(id) {
+            return Ok(session);
+        }
+        let raised = self.raise_history_format(id, &mut reopened, &capability)?;
+        self.publish_raised(id, raised, &reopened.meta);
+        let reopened = Arc::new(reopened);
         let child_stamp = child_stamp
             .filter(|stamp| child_recovery::stamp(reopened.log.path()).as_ref() == Some(stamp));
         if self.is_filed_child(id) && child_stamp.is_none() {
@@ -2557,7 +2644,7 @@ impl SessionStore {
             eprintln!(
                 "session tree {root}: converted {} log(s) to history format {}",
                 conversion.converted.len(),
-                cookie_agent_protocol::HISTORY_FORMAT
+                cookie_agent_protocol::CONVERTED_HISTORY_FORMAT
             );
         }
         let authority = WriteAuthority::new();
@@ -2593,13 +2680,15 @@ impl SessionStore {
         // written, through its own adoption.
         let root = self.root_of(id)?;
         let (capability, acquired) = self.hold_tree(root, id)?;
-        let opened = self.open_owned_log(id, session_dir.join(EVENTS_FILE), capability);
-        let projection = match opened.and_then(|log| {
-            projection(log).map_err(|error| match error {
-                SessionError::Event(error) => error,
-                _ => unreachable!("projection only returns event-log errors"),
-            })
-        }) {
+        let opened = self.open_owned_log(id, session_dir.join(EVENTS_FILE), capability.clone());
+        let projection = match opened
+            .map_err(SessionError::from)
+            .and_then(projection)
+            .and_then(|mut projection| {
+                let raised = self.raise_history_format(id, &mut projection, &capability)?;
+                self.publish_raised(id, raised, &projection.meta);
+                Ok(projection)
+            }) {
             Ok(projection) => projection,
             Err(error) => {
                 // `acquired` drops here: a tree this call locked is released
@@ -3104,7 +3193,7 @@ impl SessionStore {
                     let resident = Arc::make_mut(resident);
                     match resident.observe(&envelope, FoldStep::Append) {
                         Observed::Applied { durable_meta } => {
-                            let durable_meta = resident.refresh_settings() || durable_meta;
+                            let durable_meta = resident.apply_settings() || durable_meta;
                             resident.meta.last_event_seq = envelope.seq;
                             if !quiet {
                                 resident.meta.last_activity = envelope.timestamp;
@@ -3180,10 +3269,20 @@ impl SessionStore {
         {
             self.refresh_child_recovery(&projection);
         }
+        if matches!(
+            envelope.payload,
+            EventPayload::RunStarted { .. } | EventPayload::ModelTurnCommitted { .. }
+        ) && self.follow_run_model(id, &envelope.payload)?
+        {
+            index_changed = true;
+        }
         #[cfg(any(test, feature = "test-support"))]
         if !reference_fold_skipped() {
-            let reference = projection_fold(log.clone()).expect("reference fold");
+            let mut reference = projection_fold(log.clone()).expect("reference fold");
             let resident = self.get_resident(id).expect("resident after append");
+            // Settings are the store's, not the log's (a session not in a
+            // file yet keeps them in memory): the fold takes the resident's.
+            reference.set_settings(resident.settings().clone());
             assert_projection_equivalent(&resident, &reference);
             let (events, state) = log.snapshot_and_state();
             crate::events::state::reference::assert_matches_scans(&state, &events);
@@ -3264,10 +3363,24 @@ impl SessionStore {
         self.ensure_open()?;
         let capability = self.write_capability(id, false)?;
         let (log, _) = self.resident_log(id)?;
+        let settings = self
+            .get_resident(id)
+            .map(|session| session.settings().clone());
         log.truncate_after(&capability, through_seq)?;
         // The reviewer's conversation keeps the turns whose verdicts stay.
         self.revert_reviewer(id, through_seq);
-        let rebuilt = Arc::new(refold(log.clone(), None)?);
+        let mut rebuilt = refold(log.clone(), None)?;
+        // The settings stay, but for the model, which is the last kept
+        // run's (`docs/site/specs/session-setup.md` section 4.4). A cut
+        // before the log was raised raises it again.
+        if let Some(settings) = settings {
+            rebuilt.set_settings(settings);
+        }
+        let raised = self.raise_history_format(id, &mut rebuilt, &capability)?;
+        let mut settings = rebuilt.settings().clone();
+        settings.model = settings_file::reverted_model(&rebuilt);
+        settings_file::write_settings(&mut rebuilt, settings)?;
+        let rebuilt = Arc::new(rebuilt);
         if log.is_persisted() {
             self.refresh_meta_cache(id, &rebuilt.meta, &log)?;
         }
@@ -3309,9 +3422,10 @@ impl SessionStore {
             id,
             publication::Pending::Rewound {
                 through_seq,
-                meta: reverted_meta,
+                meta: reverted_meta.clone(),
             },
         );
+        self.publish_raised(id, raised, &reverted_meta);
         if needs_you_changed {
             self.announce_needs_you(id);
         }
@@ -3942,6 +4056,35 @@ impl SessionStore {
                 },
             )?;
             fork_projection.observe_appended(&event)?;
+            // The source's settings (`docs/site/specs/session-setup.md`
+            // section 4.4): a new tree's grants are its own, and a fork
+            // before the tip runs on the model of its last kept run. Its log
+            // reads as format 9 from here, as the file says.
+            let mut settings = source.settings().clone();
+            for grant in &mut settings.tree_grants {
+                grant.grant_id = cookie_agent_protocol::TreeApprovalGrantId::new_v7();
+                grant.root_session_id = session_id;
+            }
+            if !matches!(location, SessionLocation::Root) {
+                settings.tree_grants.clear();
+            }
+            if through_seq < source.log.physical_tip_seq() {
+                settings.model = settings_file::reverted_model(&fork_projection);
+            }
+            if log.history_format() < Some(cookie_agent_protocol::HISTORY_FORMAT) {
+                let event = log.append_owned(
+                    &capability,
+                    None,
+                    origin.clone(),
+                    EventPayload::HistoryFormatRaised {
+                        history_format: cookie_agent_protocol::HISTORY_FORMAT,
+                    },
+                )?;
+                fork_projection.observe_appended(&event)?;
+            }
+            settings.version = cookie_agent_protocol::SessionSettings::VERSION;
+            settings_file::write(&temporary, &settings)?;
+            fork_projection.set_settings(settings);
             let log_path = temporary.join(EVENTS_FILE);
             #[cfg(windows)]
             create_windows_session_file(&log_path)?;
@@ -4111,6 +4254,10 @@ impl SessionStore {
                 &projection.log,
                 CacheSync::Durable,
             )?;
+            // What its creation and its first writes set, when anything.
+            if *projection.settings() != empty_settings() {
+                settings_file::write(&temporary, projection.settings())?;
+            }
             #[cfg(unix)]
             let lock_root_dir = &temporary;
             #[cfg(windows)]

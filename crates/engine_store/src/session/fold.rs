@@ -100,12 +100,14 @@ impl AutomaticTitleEligibility {
 }
 
 /// When `events` last saw activity: its tip, or, when the tip is quiet
-/// ([`super::QUIET_ORIGIN`]), the latest event before that is not.
+/// ([`super::QUIET_ORIGIN`], or the store raising the log's history format),
+/// the latest event before that is not.
 fn quiet(event: &StoredEvent) -> bool {
-    event
-        .origin
-        .as_ref()
-        .is_some_and(|origin| origin.as_str() == super::QUIET_ORIGIN)
+    matches!(event.payload, EventPayload::HistoryFormatRaised { .. })
+        || event
+            .origin
+            .as_ref()
+            .is_some_and(|origin| origin.as_str() == super::QUIET_ORIGIN)
 }
 
 pub fn projection(log: Arc<EventLog>) -> Result<SessionProjection, SessionError> {
@@ -126,7 +128,7 @@ pub(super) fn refold(
     if previous.is_none()
         && let Some(folds) = log.opened_folds()
     {
-        return Ok(SessionProjection::new(folds, log));
+        return SessionProjection::new(folds, log);
     }
     let folded = projection_fold_with(Arc::clone(&log), previous)?;
     // A log that read its whole file for this fold lets go here of what its
@@ -144,7 +146,7 @@ pub(crate) fn assert_opened_folds_as_parsed(
     parsed: &Arc<EventLog>,
 ) {
     let whole = projection_fold(Arc::clone(parsed)).expect("reference fold");
-    let opened = SessionProjection::new(folds, Arc::clone(log));
+    let opened = SessionProjection::new(folds, Arc::clone(log)).expect("settings");
     assert_projection_equivalent(&opened, &whole);
     assert_eq!(
         serde_json::to_vec(&opened.folds).expect("folds serialize"),
@@ -188,6 +190,7 @@ fn projection_fold_with(
     let mut projection = SessionProjection {
         folds,
         log: log.clone(),
+        settings: Arc::default(),
     };
     let step = FoldStep::Full {
         recorded_usage_turns: &recorded_usage_turns,
@@ -200,7 +203,13 @@ fn projection_fold_with(
             "a full fold applies every event"
         );
     }
-    projection.refresh_settings();
+    // A refold keeps the settings the session has; they need not be in its
+    // file yet.
+    projection.settings = match previous {
+        Some(previous) => Arc::clone(&previous.settings),
+        None => Arc::new(super::load_settings(&projection.folds, &log)?),
+    };
+    projection.apply_settings();
     Ok(projection)
 }
 

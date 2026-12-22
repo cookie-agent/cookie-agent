@@ -2807,24 +2807,24 @@ async fn the_permission_mode_survives_a_restart() {
     let approval = wait_for_escalated_approval(&fixture.engine, session.session_id).await;
     approve_once(&fixture.engine, &approval, "mode-restart-approval").await;
     wait_for_session_not_running(&fixture.engine, session.session_id).await;
-    let modes = fixture
+    // The root's settings hold the mode, not its log.
+    let projection = fixture
         .engine
         .inner
         .store
         .get(session.session_id)
-        .expect("projection")
-        .log
-        .events()
-        .iter()
-        .filter_map(|event| match event.payload {
-            EventPayload::PermissionModeSet { mode } => {
-                assert_eq!(event.run_id, None);
-                Some(mode)
-            }
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(modes, [PermissionMode::AutoApproveN, PermissionMode::Ask]);
+        .expect("projection");
+    assert_eq!(
+        projection.settings().permission_mode,
+        Some(PermissionMode::Ask)
+    );
+    assert!(
+        !projection
+            .log
+            .events()
+            .iter()
+            .any(|event| matches!(event.payload, EventPayload::PermissionModeSet { .. }))
+    );
 
     fixture.engine.shutdown().await;
     fixture.engine = reopen_engine(&fixture);

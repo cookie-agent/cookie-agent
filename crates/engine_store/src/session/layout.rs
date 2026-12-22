@@ -254,7 +254,21 @@ pub(super) fn prepare(
                 let _task = board.start("Rebuilding the session activity journals", true);
                 super::activity::rebuild_journals(sessions_dir)?;
             }
-            layout
+            // A store of an older current format is stamped with this
+            // build's, so an older build refuses it; its logs stay as they
+            // are until each is opened for writing
+            // (`docs/site/specs/session-setup.md` section 4.6).
+            if layout.history_format < cookie_agent_protocol::HISTORY_FORMAT {
+                let stamped = StoreLayout {
+                    history_format: cookie_agent_protocol::HISTORY_FORMAT,
+                    build: Some(env!("CARGO_PKG_VERSION").to_owned()),
+                    ..layout
+                };
+                write_layout(sessions_dir, &stamped)?;
+                stamped
+            } else {
+                layout
+            }
         }
         existing => migrate(sessions_dir, existing.as_ref(), board)?,
     };

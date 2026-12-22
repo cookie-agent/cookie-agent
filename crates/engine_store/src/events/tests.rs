@@ -5129,7 +5129,7 @@ fn a_read_only_open_of_a_format_one_log_writes_no_blobs() {
     assert!(matches!(
         events[0].payload,
         EventPayload::SessionCreated { history_format, .. }
-            if history_format == cookie_agent_protocol::HISTORY_FORMAT
+            if history_format == cookie_agent_protocol::CONVERTED_HISTORY_FORMAT
     ));
     assert_eq!(
         events.last().expect("termination").payload,

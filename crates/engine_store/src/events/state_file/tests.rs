@@ -45,7 +45,8 @@ const RECORDED_DIGEST: (u32, &str) = (
 fn golden_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../engine/tests/fixtures/history")
-        .join(cookie_agent_protocol::HISTORY_FORMAT.to_string())
+        // The newest recorded goldens; format 9's are recorded in phase 7.
+        .join(cookie_agent_protocol::CONVERTED_HISTORY_FORMAT.to_string())
 }
 
 fn logs_under(directory: &Path, logs: &mut Vec<PathBuf>) {

@@ -2,7 +2,9 @@
 //! section 8.7).
 //!
 //! A log written under an older history format is converted to
-//! [`HISTORY_FORMAT`] when a newer build opens it. Each step is a function
+//! [`CONVERTED_HISTORY_FORMAT`] when a newer build opens it; format 9 is
+//! reached from there without a rewrite (`docs/site/specs/session-setup.md`
+//! section 4.6). Each step is a function
 //! from the old log's JSON lines to the next format's lines, in
 //! `v<N>_to_v<N+1>.rs`, registered in `CONVERTERS` and kept, so the steps
 //! chain: a format-1 log opened by a format-3 build converts 1 to 2 to 3.
@@ -22,7 +24,8 @@
 //! history format bumps from `N` to `N + 1` and this module gains
 //! `v<N>_to_v<N+1>.rs`, as `v1_to_v2.rs` did for format 2:
 //!
-//! 1. Bump [`HISTORY_FORMAT`] in `cookie_agent_protocol`.
+//! 1. Bump `HISTORY_FORMAT` and [`CONVERTED_HISTORY_FORMAT`] in
+//!    `cookie_agent_protocol`.
 //! 2. Write `pub(super) fn convert(lines: Vec<Value>, step: &mut Step<'_>)
 //!    -> Result<Vec<Value>, String>` in `v<N>_to_v<N+1>.rs`: it reads
 //!    format-`N` lines as JSON (envelopes and payloads exactly as a
@@ -50,7 +53,7 @@
 
 use std::{collections::BTreeSet, io, path::Path};
 
-use cookie_agent_protocol::HISTORY_FORMAT;
+use cookie_agent_protocol::CONVERTED_HISTORY_FORMAT;
 use serde_json::Value;
 
 pub use super::blobs::Blobs;
@@ -213,10 +216,10 @@ pub fn history_format(first: &Value) -> Option<u32> {
 /// from which a conversion exists.
 pub fn convertible(format: u32) -> bool {
     format < cookie_agent_protocol::OLDEST_CURRENT_HISTORY_FORMAT
-        && (format..HISTORY_FORMAT).all(|from| converter(from).is_some())
+        && (format..CONVERTED_HISTORY_FORMAT).all(|from| converter(from).is_some())
 }
 
-/// Converts a log's lines from `from` to [`HISTORY_FORMAT`], one step at a
+/// Converts a log's lines from `from` to [`CONVERTED_HISTORY_FORMAT`], one step at a
 /// time, reading blobs from `folder`, the tree's, when it is known.
 pub fn convert(
     from: u32,
@@ -225,7 +228,7 @@ pub fn convert(
 ) -> Result<Converted<Vec<Value>>, ConvertError> {
     let mut moved = Blobs::new();
     let mut obsolete = BTreeSet::new();
-    for format in from..HISTORY_FORMAT {
+    for format in from..CONVERTED_HISTORY_FORMAT {
         let step = converter(format).ok_or(ConvertError::NoPath(format))?;
         lines = (step.convert)(
             lines,
@@ -258,7 +261,7 @@ pub fn convert(
     })
 }
 
-/// Converts the complete lines of a log in `from` to [`HISTORY_FORMAT`] and
+/// Converts the complete lines of a log in `from` to [`CONVERTED_HISTORY_FORMAT`] and
 /// returns the new log's bytes, with the blobs it names that the
 /// conversion moved values to. A line that is not JSON is left out; the
 /// original keeps it.

@@ -53,9 +53,8 @@ impl Engine {
                     .inner
                     .store
                     .get(params.session)?
-                    .log
-                    .state()
-                    .permission_overlay_epoch()
+                    .settings()
+                    .overlay_revision
         {
             invalidation = Some(PreparedApprovalInvalidation::OperationChanged);
         }

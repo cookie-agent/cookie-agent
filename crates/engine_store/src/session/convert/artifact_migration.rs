@@ -652,7 +652,7 @@ mod tests {
         recover(&root).unwrap();
         assert_eq!(
             log_format(&log).unwrap().flatten(),
-            Some(cookie_agent_protocol::HISTORY_FORMAT)
+            Some(cookie_agent_protocol::CONVERTED_HISTORY_FORMAT)
         );
         assert_eq!(
             fs::read_to_string(root.join("events.jsonl.v6.bak")).unwrap(),

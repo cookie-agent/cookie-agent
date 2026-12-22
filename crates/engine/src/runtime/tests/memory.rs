@@ -184,17 +184,12 @@ fn rule(action: PermissionAction, effect: PermissionEffect) -> PermissionRule {
 async fn set_overlay(fixture: &Fixture, session: SessionId, rules: Vec<PermissionRule>) {
     fixture
         .engine
-        .append(
-            session,
-            None,
-            origin(),
-            EventPayload::SessionPermissionOverlaySet {
-                overlay: SessionPermissionOverlay {
-                    rules,
-                    ..Default::default()
-                },
-            },
-        )
+        .update_settings(session, move |settings| {
+            settings.permission_overlay = SessionPermissionOverlay {
+                rules,
+                ..Default::default()
+            };
+        })
         .await
         .unwrap();
 }

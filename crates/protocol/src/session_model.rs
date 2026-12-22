@@ -35,8 +35,13 @@ impl SessionMetaSettings {
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct SessionSettings {
     pub version: u32,
-    /// How many times the file was written; the epoch approvals compare.
+    /// How many times the file was written.
     pub revision: u64,
+    /// The `revision` of the latest write that changed
+    /// `permission_overlay`: the epoch a pending approval compares, which
+    /// the other settings leave alone.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub overlay_revision: u64,
     /// Absent until something is picked or a run moves it, when the session
     /// runs on its `creation_selection`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -85,6 +90,17 @@ pub struct SessionModelState {
 }
 
 impl SessionModelState {
+    /// The model a session's settings hold, as the fallback rule reads it
+    /// ([`Self::continuation`]): no run or chain of its own.
+    #[must_use]
+    pub fn of_settings(model: Option<&SessionModelSettings>) -> Self {
+        Self {
+            selection: model.map(|model| model.selection.clone()),
+            successful_fallback: model.is_some_and(|model| model.settled_fallback),
+            ..Self::default()
+        }
+    }
+
     pub fn from_events<E: Borrow<StoredEvent>>(events: &[E]) -> Self {
         let mut state = Self::default();
         for event in events {
@@ -202,6 +218,10 @@ fn successful_finish(reason: &ModelFinishReason) -> bool {
         // Unknown and vendor-specific reasons are not positive success evidence.
         | ModelFinishReason::Unknown | ModelFinishReason::Other(_) => false,
     }
+}
+
+fn is_zero(value: &u64) -> bool {
+    *value == 0
 }
 
 #[cfg(test)]

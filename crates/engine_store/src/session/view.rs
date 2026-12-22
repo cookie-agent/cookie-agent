@@ -88,14 +88,10 @@ impl TailIndex {
     fn new(cache: &ViewCache, read: &crate::events::ViewRecords, stamp: FileStamp) -> Option<Self> {
         let id = read.creation.session_id;
         let start = cache.start;
-        if cache.history_format != cookie_agent_protocol::HISTORY_FORMAT
-            || !matches!(
-                read.creation.payload,
-                EventPayload::SessionCreated {
-                    history_format: cookie_agent_protocol::HISTORY_FORMAT,
-                    ..
-                }
-            )
+        // Format 8 and later store their records alike.
+        if !(cookie_agent_protocol::LEAN_HISTORY_FORMAT..=cookie_agent_protocol::HISTORY_FORMAT)
+            .contains(&cache.history_format)
+            || !crate::events::is_lean_creation(&read.creation.payload)
             || cache.header.first()?.as_ref() != &read.creation
             || cache
                 .header

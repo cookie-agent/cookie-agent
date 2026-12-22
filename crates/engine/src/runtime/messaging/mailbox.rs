@@ -1217,6 +1217,19 @@ impl Engine {
         .await
     }
 
+    /// Changes `session`'s settings on its actor, as an append runs there
+    /// (`docs/site/specs/session-setup.md` section 4.2).
+    pub(in crate::runtime) async fn update_settings(
+        &self,
+        session: SessionId,
+        change: impl FnOnce(&mut cookie_agent_protocol::SessionSettings) + Send + 'static,
+    ) -> Result<cookie_agent_protocol::SessionSettings, EngineError> {
+        self.on_actor_unreconciled(session, move |engine| {
+            Ok(engine.inner.store.update_settings(session, change)?)
+        })
+        .await
+    }
+
     /// [`Self::on_actor`] for work that touches nothing producer
     /// reconciliation reads, so no reconciliation follows it.
     pub(in crate::runtime) async fn on_actor_unreconciled<T: Send + 'static>(

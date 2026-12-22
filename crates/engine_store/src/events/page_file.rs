@@ -3,7 +3,7 @@
 //! pointing at its original line; refolding projects partial ACP updates anew.
 
 use super::*;
-use cookie_agent_protocol::{EventsView, HISTORY_FORMAT, display_view};
+use cookie_agent_protocol::{EventsView, HISTORY_FORMAT, LEAN_HISTORY_FORMAT, display_view};
 use std::collections::BTreeMap;
 use std::io::{Seek as _, SeekFrom};
 
@@ -74,7 +74,8 @@ fn load(file: &Path, id: SessionId) -> Option<(Vec<Mark>, u64, u64)> {
         };
         if !line.ends_with(b"\n")
             || mark.version != VERSION
-            || mark.history_format != HISTORY_FORMAT
+            // Format 9 stores its records as 8 does.
+            || !(LEAN_HISTORY_FORMAT..=HISTORY_FORMAT).contains(&mark.history_format)
             || mark.session != id
             || mark.previous != seq
             || mark.at.seq <= seq
@@ -232,13 +233,7 @@ pub(crate) fn event(path: &Path, id: SessionId, seq: u64) -> Option<Arc<StoredEv
     let mut read =
         read_view_lines(path, start, start.checked_add(MAX_RANGE)?, Some(count)).ok()??;
     if read.creation.session_id != id
-        || !matches!(
-            read.creation.payload,
-            EventPayload::SessionCreated {
-                history_format: HISTORY_FORMAT,
-                ..
-            }
-        )
+        || !super::is_lean_creation(&read.creation.payload)
         || read.records.len() as u64 != count
         || read
             .records
@@ -305,13 +300,7 @@ pub(crate) fn older(
         let first = read.records.first()?;
         let last = read.records.last()?;
         if read.creation.session_id != id
-            || !matches!(
-                read.creation.payload,
-                EventPayload::SessionCreated {
-                    history_format: HISTORY_FORMAT,
-                    ..
-                }
-            )
+            || !super::is_lean_creation(&read.creation.payload)
             || read.ends.last() != Some(&end)
             || last.seq != stop
             || last.timestamp != time

@@ -30,7 +30,9 @@ session logs in `crates/engine/tests/fixtures/history/` are never
 regenerated; a change that fails them breaks data earlier builds wrote.
 
 Session-log converters (`crates/engine_store/src/events/convert/`) are the only
-migrations allowed, and every history-format bump ships one. Everywhere else,
+migrations allowed, and every history-format bump ships one, unless the new
+format stores records as the old one does and a `history_format_raised` record
+reaches it (format 9). Everywhere else,
 prefer removing obsolete aliases, migrations, and compatibility decoders over
 carrying them forward.
 

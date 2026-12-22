@@ -3623,6 +3623,19 @@ impl EventLog {
         self.storage().creation.clone()
     }
 
+    /// The history format the log reads as: its `session_created`'s, or the
+    /// later one a `history_format_raised` raised it to
+    /// (`docs/site/specs/session-setup.md` section 4.6). `None` for a log
+    /// built empty.
+    #[must_use]
+    pub fn history_format(&self) -> Option<u32> {
+        let created = match &self.storage().creation.as_deref()?.payload {
+            EventPayload::SessionCreated { history_format, .. } => *history_format,
+            _ => return None,
+        };
+        Some(created.max(self.state().raised_format().unwrap_or(0)))
+    }
+
     fn storage(&self) -> std::sync::MutexGuard<'_, EventStorage> {
         self.events
             .lock()
@@ -6829,6 +6842,12 @@ fn validate_record(
                 return corrupt(path, "SessionModelSelected must be runless");
             }
         }
+        // A log is raised to a newer format between appends, whatever runs.
+        EventPayload::HistoryFormatRaised { .. } => {
+            if record.run_id.is_some() {
+                return corrupt(path, "HistoryFormatRaised must be runless");
+            }
+        }
         EventPayload::RuntimeAttached { .. } | EventPayload::RuntimeDetached { .. } => {
             if record.run_id.is_some() {
                 return corrupt(path, "runtime attachment events must be runless");
@@ -6909,9 +6928,10 @@ fn is_current_creation(payload: &EventPayload) -> bool {
     )
 }
 
-/// Whether the log `creation` starts stores lean records (history format 8):
-/// its lines leave out their session, and refer to what they repeat.
-fn is_lean_creation(creation: &EventPayload) -> bool {
+/// Whether the log `creation` starts stores lean records (history format 8
+/// and later): its lines leave out their session, and refer to what they
+/// repeat.
+pub(crate) fn is_lean_creation(creation: &EventPayload) -> bool {
     matches!(
         creation,
         EventPayload::SessionCreated { history_format, .. }

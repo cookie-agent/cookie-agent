@@ -6,8 +6,8 @@
 use std::collections::HashMap;
 
 use cookie_agent_protocol::{
-    EventOrigin, EventPayload, SessionId, SessionSkill, SessionToolGroup, SessionToolsGetResult,
-    SkillState, ToolExposure, ToolGroupState,
+    EventOrigin, SessionId, SessionSkill, SessionToolGroup, SessionToolsGetResult, SkillState,
+    ToolExposure, ToolGroupState,
 };
 
 use super::{Engine, EngineError};
@@ -158,19 +158,16 @@ impl Engine {
         &self,
         session_id: SessionId,
         exposure: ToolExposure,
-        origin: EventOrigin,
+        _origin: EventOrigin,
     ) -> Result<SessionToolsGetResult, EngineError> {
         exposure
             .validate_exact()
             .map_err(|error| EngineError::ToolExposure(error.to_string()))?;
         let projection = self.inner.store.get(session_id)?;
         if projection.tool_exposure != exposure {
-            self.append(
-                session_id,
-                None,
-                origin,
-                EventPayload::SessionToolExposureSet { exposure },
-            )
+            self.update_settings(session_id, move |settings| {
+                settings.tool_exposure = exposure
+            })
             .await?;
             // A server turned back on connects; one turned off stops once
             // no session wants it.

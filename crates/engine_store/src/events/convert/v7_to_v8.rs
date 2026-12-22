@@ -26,7 +26,8 @@ mod tests {
             json!({"session_id": "s", "payload": {"type": "unknown_event"}}),
         ];
         let converted = super::super::convert(7, expected.clone(), None).unwrap();
-        expected[0]["payload"]["history_format"] = json!(cookie_agent_protocol::HISTORY_FORMAT);
+        expected[0]["payload"]["history_format"] =
+            json!(cookie_agent_protocol::CONVERTED_HISTORY_FORMAT);
         assert_eq!(converted.log, expected);
     }
 }

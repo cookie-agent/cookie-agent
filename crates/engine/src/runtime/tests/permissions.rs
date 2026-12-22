@@ -104,16 +104,16 @@ async fn preview_matches_the_session_a_create_with_the_same_rules_produces() {
         .get(session.session_id)
         .expect("session projection");
     assert_eq!(projection.permission_overlay.rules.len(), 2);
-    // Creation writes the session's attachments with it; the overlay follows.
+    assert_eq!(projection.settings().permission_overlay.rules.len(), 2);
+    assert!(projection.log.is_persisted());
+    // Creation writes the session's attachments with it; the overlay is in
+    // its settings, not its log.
     let events = projection.log.event_snapshot();
     assert!(matches!(
         events[1].payload,
         EventPayload::RuntimeAttached { .. }
     ));
-    assert!(matches!(
-        events[3].payload,
-        EventPayload::SessionPermissionOverlaySet { .. }
-    ));
+    assert_eq!(events.len(), 3);
     fixture.engine.shutdown().await;
 }
 
@@ -152,19 +152,18 @@ async fn invalid_initial_rules_fail_before_a_session_exists() {
         .expect("permissions");
     let mode = fixture.engine.default_permission_mode();
     assert_eq!(live.current_mode, Some(mode));
+    let projection = fixture
+        .engine
+        .inner
+        .store
+        .get(session.session_id)
+        .expect("projection");
     assert_eq!(
-        fixture
-            .engine
-            .inner
-            .store
-            .get(session.session_id)
-            .expect("projection")
-            .log
-            .event_snapshot()
-            .len(),
-        3 + usize::from(mode != PermissionMode::default()),
-        "the creation event, the `global` and `local` attachments, and the mode unless it is the unrecorded one"
+        projection.log.event_snapshot().len(),
+        3,
+        "the creation event and the `global` and `local` attachments"
     );
+    assert_eq!(projection.settings().permission_mode, Some(mode));
     fixture.engine.shutdown().await;
 }
 

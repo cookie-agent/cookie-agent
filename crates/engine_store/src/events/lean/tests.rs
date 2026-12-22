@@ -233,7 +233,8 @@ fn a_pass_from_any_record_of_a_lean_golden_log_reads_as_the_whole_log() {
     use crate::events::{EventLog, history::History};
     let golden = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../engine/tests/fixtures/history")
-        .join(cookie_agent_protocol::HISTORY_FORMAT.to_string())
+        // The newest recorded goldens; format 9's are recorded in phase 7.
+        .join(cookie_agent_protocol::CONVERTED_HISTORY_FORMAT.to_string())
         .join("coding/01a276c0-6d2a-7303-93a7-7994c35c96c6");
     let directory = tempfile::tempdir().expect("a temporary directory");
     let root = directory

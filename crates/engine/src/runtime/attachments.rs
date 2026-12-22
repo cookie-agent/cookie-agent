@@ -740,13 +740,8 @@ impl Engine {
                 )));
             };
             engine.refuse_detaching_acp_host(session, &attachment)?;
-            engine.append_direct(
-                session,
-                None,
-                origin.clone(),
-                Event::RuntimeDetached { name },
-            )?;
-            engine.forget_detached_acp_choice(session, &attachment, origin)?;
+            engine.append_direct(session, None, origin, Event::RuntimeDetached { name })?;
+            engine.forget_detached_acp_choice(session, &attachment)?;
             Ok(())
         })
         .await?;
@@ -794,7 +789,6 @@ impl Engine {
         &self,
         session: SessionId,
         attachment: &RuntimeAttachment,
-        origin: EventOrigin,
     ) -> Result<(), EngineError> {
         let projection = self.inner.store.get(session)?;
         if self
@@ -809,12 +803,18 @@ impl Engine {
             return Ok(());
         }
         selection.acp_runtime = None;
-        self.append_direct(
-            session,
-            None,
-            origin,
-            Event::SessionModelSelected { selection },
-        )?;
+        self.inner
+            .store
+            .update_settings(session, |settings| match &mut settings.model {
+                Some(model) => model.selection = selection,
+                None => {
+                    settings.model = Some(cookie_agent_protocol::SessionModelSettings {
+                        selection,
+                        choice: None,
+                        settled_fallback: false,
+                    });
+                }
+            })?;
         Ok(())
     }
 

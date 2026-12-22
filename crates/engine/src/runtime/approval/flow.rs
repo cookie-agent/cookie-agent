@@ -368,7 +368,7 @@ impl Engine {
         let approval_id = request.approval_id();
         let session = self.inner.store.get(active.session)?;
         let root = root_id(&session.meta.origin, active.session);
-        let overlay_epoch = session.log.state().permission_overlay_epoch();
+        let overlay_epoch = session.settings().overlay_revision;
         let cuts = session.log.cut_count();
         self.append(
             active.session,
@@ -625,9 +625,10 @@ impl Engine {
             .on_actor(session, move |engine| {
                 let (request, executor, review) = evaluated;
                 let stale = if recheck_policy {
-                    let log = engine.inner.store.log(session)?;
+                    let projection = engine.inner.store.get(session)?;
+                    let log = &projection.log;
                     engine.permission_mode(root) != permission_mode
-                        || log.state().permission_overlay_epoch() != overlay_epoch
+                        || projection.settings().overlay_revision != overlay_epoch
                         || log.cut_count() != cuts
                 } else {
                     false

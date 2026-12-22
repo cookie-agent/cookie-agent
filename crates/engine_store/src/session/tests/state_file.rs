@@ -36,7 +36,8 @@ fn golden_acp_tree(temporary: &tempfile::TempDir) -> (SessionId, SessionId) {
     let store = store_in(temporary);
     let scenario = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../engine/tests/fixtures/history")
-        .join(cookie_agent_protocol::HISTORY_FORMAT.to_string())
+        // The newest recorded goldens; format 9's are recorded in phase 7.
+        .join(cookie_agent_protocol::CONVERTED_HISTORY_FORMAT.to_string())
         .join("acp");
     let golden = fs::read_dir(scenario)
         .expect("the golden ACP scenario")
@@ -62,6 +63,20 @@ fn golden_acp_tree(temporary: &tempfile::TempDir) -> (SessionId, SessionId) {
 
 fn parses() -> usize {
     crate::events::EVENT_LOG_PARSES.with(std::cell::Cell::get)
+}
+
+/// Adopts `ids`, which raises the golden logs to the current history format,
+/// and removes the state files leaving memory wrote.
+fn raise_without_state_files(temporary: &tempfile::TempDir, ids: &[SessionId]) {
+    let store = store_in(temporary);
+    for id in ids {
+        store.open_for_write(*id).expect("an adoption");
+    }
+    for id in ids {
+        assert!(store.evict(*id).expect("an eviction"));
+        let dir = store.resolve_dir(*id).expect("a session");
+        let _ = fs::remove_file(dir.join(STATE_FILE));
+    }
 }
 
 /// Adopts `ids` and sends them out of memory, which writes their state files.
@@ -103,6 +118,7 @@ fn a_tree_load_and_a_viewer_parse_no_log_that_has_a_state_file() {
 fn a_tree_load_harvests_the_same_from_state_files_as_from_the_logs() {
     let temporary = private_tempdir();
     let (root, child) = golden_acp_tree(&temporary);
+    raise_without_state_files(&temporary, &[root, child]);
     let parsed = store_in(&temporary).fold_tree(root).expect("a tree load");
     leave_memory(&store_in(&temporary), &[root, child]);
     let store = store_in(&temporary);
@@ -166,6 +182,7 @@ fn a_store_that_only_reads_a_session_writes_no_state_file() {
 fn a_log_shorter_than_the_least_has_no_state_file() {
     let temporary = private_tempdir();
     let (root, _) = golden_acp_tree(&temporary);
+    raise_without_state_files(&temporary, &[root]);
     let store = store_in(&temporary);
     let dir = store.resolve_dir(root).expect("a session");
     let length = fs::metadata(dir.join(crate::session::EVENTS_FILE))
@@ -214,7 +231,9 @@ fn a_state_write_racing_a_revert_leaves_neither_its_file_nor_its_note() {
             .expect("a revert");
     });
     store.refresh_state(root, |_| true);
-    assert_eq!(log.physical_tip_seq(), through, "the revert");
+    // The revert cut the golden log's `history_format_raised`, and raised
+    // the log again.
+    assert_eq!(log.physical_tip_seq(), through + 1, "the revert");
     let dir = store.resolve_dir(root).expect("a session");
     assert!(
         !dir.join(STATE_FILE).exists(),

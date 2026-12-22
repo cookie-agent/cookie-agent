@@ -320,17 +320,16 @@ impl Engine {
             Some(attachments) => attachments,
             None => self.inherited_attachments(&parent)?,
         };
-        let mut attachments = super::attachments::initial_attachment_events(&child_attachments);
+        let attachments = super::attachments::initial_attachment_events(&child_attachments);
         // A cron job's run now starts with the job's rules as its overlay.
-        if let Some(cron) = cron.as_ref().filter(|cron| !cron.rules.is_empty()) {
-            attachments.push(Event::SessionPermissionOverlaySet {
-                overlay: cookie_agent_protocol::SessionPermissionOverlay {
-                    reviewer_rules: Vec::new(),
-                    suggestions: Vec::new(),
-                    rules: cron.rules.clone(),
-                },
+        let overlay = cron
+            .as_ref()
+            .filter(|cron| !cron.rules.is_empty())
+            .map(|cron| cookie_agent_protocol::SessionPermissionOverlay {
+                reviewer_rules: Vec::new(),
+                suggestions: Vec::new(),
+                rules: cron.rules.clone(),
             });
-        }
         let store = self.inner.store.clone();
         self.spawn_admission_blocking(move || {
             store.create_with_initial(
@@ -338,7 +337,13 @@ impl Engine {
                 super::event_origin("engine:delegation"),
                 creation,
                 attachments,
-            )
+            )?;
+            if let Some(overlay) = overlay {
+                store.update_settings(child_session_id, |settings| {
+                    settings.permission_overlay = overlay;
+                })?;
+            }
+            Ok::<_, crate::session::SessionError>(())
         })
         .await?;
         self.spawn_actor(child_session_id)?;

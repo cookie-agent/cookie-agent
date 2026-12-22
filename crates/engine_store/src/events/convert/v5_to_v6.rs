@@ -22,7 +22,8 @@ mod tests {
         ];
         assert!(super::super::convertible(5));
         let converted = super::super::convert(5, expected.clone(), None).unwrap();
-        expected[0]["payload"]["history_format"] = json!(cookie_agent_protocol::HISTORY_FORMAT);
+        expected[0]["payload"]["history_format"] =
+            json!(cookie_agent_protocol::CONVERTED_HISTORY_FORMAT);
         assert_eq!(converted.log, expected);
         assert!(converted.moved.is_empty());
         assert!(converted.obsolete.is_empty());

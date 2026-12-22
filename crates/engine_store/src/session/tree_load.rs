@@ -486,7 +486,21 @@ impl TreeFold {
     fn harvest_records(&mut self, projection: &SessionProjection) {
         let state = projection.log.state();
         let harvest = state.harvest();
-        for grant in harvest.grants() {
+        // What its log recorded before format 9, and what a root's settings
+        // hold since (`docs/site/specs/session-setup.md` section 4.6), which
+        // can repeat the former.
+        for grant in harvest
+            .grants()
+            .iter()
+            .chain(&projection.settings().tree_grants)
+        {
+            if self
+                .tree_grants
+                .iter()
+                .any(|known| known.grant_id == grant.grant_id)
+            {
+                continue;
+            }
             // The visible-grant rebuild needs every grant; only
             // the approval store filters to restart-stable ones.
             if restart_stable_grant(grant) {

@@ -747,8 +747,8 @@ impl EventLog {
                 self.render_only.clone(),
                 next_seq,
                 {
-                    // Derived from the folds beside it at open
-                    // (`SessionProjection::refresh_settings`), not stored.
+                    // Filled from the session's settings at open
+                    // (`SessionProjection::apply_settings`), not stored.
                     let mut projection = projection.clone();
                     projection.meta.settings = Default::default();
                     projection
