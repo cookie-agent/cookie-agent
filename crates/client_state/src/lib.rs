@@ -101,8 +101,9 @@ use cookie_agent_protocol::{
     GoalReminderIdentity, GoalState, GoalStatus, ModelErrorSummary, OperationFingerprint,
     PersistedModelTurn, PreparedApprovalResource, PreparedCapabilityLifetime, ProducerDeliveryMode,
     ProducerIdempotencyKey, ProducerMessageId, ProducerOwner, ReplayDecision, ReplayDisposition,
-    ResolvedModelRef, RunId, SafeCode, SessionId, SessionTitleChange, Sha256Digest, StoredEvent,
-    StreamedOutputKind, ToolCallId, ToolTerminationOutcome, TransientEvent, Usage, VariantId,
+    ResolvedModelRef, RunId, RunSelection, SafeCode, SessionId, SessionMeta, SessionMetaSettings,
+    SessionTitleChange, Sha256Digest, StoredEvent, StreamedOutputKind, ToolCallId,
+    ToolTerminationOutcome, TransientEvent, Usage, VariantId,
 };
 
 use cookie_agent_protocol_transport::ClientDelivery;
@@ -1586,12 +1587,18 @@ pub struct SessionState {
     /// The deferred tools announcements since the latest checkpoint, each
     /// as the model reads it: the deferred tools prompt.
     pub deferred_announcements: Vec<String>,
-    /// The session's own tool group and skill choices
-    /// (`session_tool_exposure_set`).
+    /// The latest `session_tool_exposure_set` of a log of history format 8
+    /// or older, which the next one's row compares against. The session's
+    /// choices are in [`Self::settings`].
     pub tool_exposure: cookie_agent_protocol::ToolExposure,
     /// The group each announced, still-loadable deferred tool belongs to.
     pub deferred_tool_groups: std::collections::BTreeMap<String, String>,
-    pub model_selection: cookie_agent_protocol::SessionModelState,
+    /// The session's settings (its model and tool exposure), and the
+    /// selection it was created with, as the latest `SessionMeta` handed to
+    /// [`StateStore::note_session_meta`] lists them: no event carries them
+    /// from history format 9 on (`docs/site/specs/session-setup.md`).
+    pub settings: cookie_agent_protocol::SessionMetaSettings,
+    pub creation_selection: Option<cookie_agent_protocol::RunSelection>,
     /// The session's runtime attachments, folded from its attach and detach
     /// events.
     pub runtime_attachments: cookie_agent_protocol::RuntimeAttachmentFold,
@@ -1923,15 +1930,23 @@ impl SessionState {
         self.landed_compaction == Some(item_id)
     }
 
+    /// The session's selection: the one its settings hold, or with none
+    /// the one it was created with.
+    #[must_use]
+    pub fn selection(&self) -> Option<&cookie_agent_protocol::RunSelection> {
+        self.settings
+            .model
+            .as_ref()
+            .map(|model| &model.selection)
+            .or(self.creation_selection.as_ref())
+    }
+
     /// The model the session's next request runs on, as far as the client
     /// knows: its latest run's, or the one picked since. A compaction's
     /// window serves it only when it is the window's own.
     #[must_use]
     pub fn current_model(&self) -> Option<&cookie_agent_protocol::ModelSelection> {
-        self.model_selection
-            .selection
-            .as_ref()
-            .map(|selection| &selection.model)
+        self.selection().map(|selection| &selection.model)
     }
 
     /// Whether the failed compaction row `item_id` offers to compact again:
@@ -2207,6 +2222,21 @@ pub struct StateStore {
     /// kept here rather than in the session's projection so letting the
     /// session go does not drop it.
     parked_inputs: HashMap<SessionId, Vec<ComposerInput>>,
+    /// Each listed session's creation selection and settings, from its
+    /// latest `SessionMeta` ([`Self::note_session_meta`]), which a
+    /// projection built anew takes.
+    session_settings: HashMap<SessionId, (RunSelection, SessionMetaSettings)>,
+}
+
+/// A projection with nothing folded yet, holding the settings `known`
+/// ([`StateStore::note_session_meta`]).
+fn fresh_state(known: Option<&(RunSelection, SessionMetaSettings)>) -> SessionState {
+    let mut state = SessionState::default();
+    if let Some((creation, settings)) = known {
+        state.creation_selection = Some(creation.clone());
+        state.settings = settings.clone();
+    }
+    state
 }
 
 /// The `background.changed` notifications a session had when its
@@ -2490,6 +2520,7 @@ impl StateStore {
                                 state.version = previous.version.max(state.version).wrapping_add(1);
                             }
                             self.sessions.insert(session_id, state);
+                            self.seed_settings(session_id);
                             self.histories.insert(session_id, held);
                             DeliveryOutcome::Applied
                         }
@@ -2513,6 +2544,7 @@ impl StateStore {
                                 })
                                 .unwrap_or(scratch.version);
                             self.sessions.insert(session_id, *scratch);
+                            self.seed_settings(session_id);
                             DeliveryOutcome::Applied
                         }
                         Staged::CatchUp(events) => {
@@ -2606,7 +2638,11 @@ impl StateStore {
                 if !self.quarantined_sessions.contains(&event.session_id)
                     && !self.awaiting_rebuild.contains(&event.session_id)
                 {
-                    let state = self.sessions.entry(event.session_id).or_default();
+                    let known = self.session_settings.get(&event.session_id);
+                    let state = self
+                        .sessions
+                        .entry(event.session_id)
+                        .or_insert_with(|| fresh_state(known));
                     if state.generation == generation && event.seq > state.last_seq {
                         state.last_seq = event.seq;
                         push_unknown_event_row(state, &event);
@@ -2854,7 +2890,11 @@ impl StateStore {
             );
             return true;
         }
-        let state = self.sessions.entry(event.session_id).or_default();
+        let known = self.session_settings.get(&event.session_id);
+        let state = self
+            .sessions
+            .entry(event.session_id)
+            .or_insert_with(|| fresh_state(known));
         if state.generation != generation {
             return false;
         }
@@ -3026,6 +3066,7 @@ impl StateStore {
                 ..SessionState::default()
             },
         );
+        self.seed_settings(session_id);
         self.histories.remove(&session_id);
         self.awaiting_rebuild.remove(&session_id);
         true
@@ -3059,7 +3100,51 @@ impl StateStore {
         self.awaiting_rebuild.remove(&session_id);
         self.histories.remove(&session_id);
         self.sessions.insert(session_id, state);
+        self.seed_settings(session_id);
         true
+    }
+
+    /// Takes in `meta`, a session's listing: the settings and creation
+    /// selection its projection shows, now and when it is built anew.
+    /// Returns whether the session's selection moved from the one the store
+    /// knew; false the first time.
+    pub fn note_session_meta(&mut self, meta: &SessionMeta) -> bool {
+        let known = (meta.creation_selection.clone(), (*meta.settings).clone());
+        let selection = |(creation, settings): &(RunSelection, SessionMetaSettings)| {
+            settings
+                .model
+                .as_ref()
+                .map_or(creation, |model| &model.selection)
+                .clone()
+        };
+        let moved = self
+            .session_settings
+            .get(&meta.session_id)
+            .is_some_and(|before| selection(before) != selection(&known));
+        self.session_settings.insert(meta.session_id, known);
+        self.seed_settings(meta.session_id);
+        moved
+    }
+
+    /// [`Self::note_session_meta`] for every session of `tree`.
+    pub fn note_session_tree(&mut self, tree: &cookie_agent_protocol::SessionTree) {
+        self.note_session_meta(&tree.session);
+        for child in &tree.children {
+            self.note_session_tree(child);
+        }
+    }
+
+    /// Gives `session_id`'s projection the settings the store knows.
+    fn seed_settings(&mut self, session_id: SessionId) {
+        if let (Some(state), Some((creation, settings))) = (
+            self.sessions.get_mut(&session_id),
+            self.session_settings.get(&session_id),
+        ) && (state.creation_selection.as_ref() != Some(creation) || state.settings != *settings)
+        {
+            state.creation_selection = Some(creation.clone());
+            state.settings = settings.clone();
+            state.version = state.version.wrapping_add(1);
+        }
     }
 }
 

@@ -714,15 +714,18 @@ async fn a_delegated_session_offers_its_agents_current_models_with_its_own_first
     app.models = vec![model_descriptor(), other.clone()];
     let root = SessionId::new_v7();
     let child = SessionId::new_v7();
+    // The child was created on the second model of the list, as its
+    // listing says, with the list the agent had then frozen in its snapshot.
+    let mut child_meta = delegated_meta(child, root, "worker");
+    child_meta.creation_selection.model.model = other.key.clone();
     app.tree = Some(SessionTree {
         session: session_meta(root),
         children: vec![SessionTree {
-            session: delegated_meta(child, root, "worker"),
+            session: child_meta,
             children: Vec::new(),
         }],
     });
-    // The child was created on the second model of the list, with the list
-    // the agent had then frozen in its snapshot.
+    app.store.note_session_tree(app.tree.as_ref().unwrap());
     let mut on_other = resolved_model(None);
     on_other.selection.model = other.key.clone();
     assert!(
@@ -991,17 +994,25 @@ async fn another_clients_model_pick_moves_this_draft_and_rapid_picks_publish_onc
         agent: cookie_agent_protocol::AgentId::new("reviewer").unwrap(),
         ..primary.clone()
     };
-    let mut picked = event(
-        session,
-        1,
-        run_id(),
-        cookie_agent_protocol::EventPayload::SessionModelSelected {
-            selection: reviewer.clone(),
+    // The pick arrives as the listing's new settings: no event says it.
+    app.apply_sessions_change(
+        cookie_agent_protocol::SessionsChangedNotification::Upserted {
+            session: Box::new(session_meta(session)),
         },
-    );
-    picked.run_id = None;
-    picked.origin = Some(cookie_agent_protocol::EventOrigin::new("client:tui-other").unwrap());
-    app.handle_delivery(live_event(picked)).await;
+    )
+    .await;
+    let mut picked = session_meta(session);
+    picked.settings.model = Some(cookie_agent_protocol::SessionModelSettings {
+        selection: reviewer.clone(),
+        choice: None,
+        settled_fallback: false,
+    });
+    app.apply_sessions_change(
+        cookie_agent_protocol::SessionsChangedNotification::Upserted {
+            session: Box::new(picked),
+        },
+    )
+    .await;
     assert_eq!(app.draft, Some(reviewer));
     assert!(
         app.status.contains("picked by another client"),
@@ -1026,6 +1037,22 @@ async fn another_clients_model_pick_moves_this_draft_and_rapid_picks_publish_onc
         last_request_params(&recorded, "session.select_model")["selection"]["agent"],
         "primary"
     );
+    // The upsert of this client's own pick is no other client's.
+    app.status.clear();
+    let mut own = session_meta(session);
+    own.settings.model = Some(cookie_agent_protocol::SessionModelSettings {
+        selection: primary.clone(),
+        choice: None,
+        settled_fallback: false,
+    });
+    app.apply_sessions_change(
+        cookie_agent_protocol::SessionsChangedNotification::Upserted {
+            session: Box::new(own),
+        },
+    )
+    .await;
+    assert_eq!(app.draft, Some(primary));
+    assert!(!app.status.contains("another client"), "{}", app.status);
 }
 
 #[tokio::test]

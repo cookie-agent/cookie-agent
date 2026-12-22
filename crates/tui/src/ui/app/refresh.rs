@@ -11,6 +11,8 @@ impl App {
 
     /// Merge one session meta patch: strictly newer title sequences win; a
     /// stale patch retains the newer known title and never overwrites it.
+    /// The store takes its settings, which the session's model and tool
+    /// exposure show.
     pub(in crate::ui) fn merge_session_meta(&mut self, session: SessionMeta) -> SessionMeta {
         let known = self
             .title_sequences
@@ -52,6 +54,7 @@ impl App {
             session.status = status;
         }
         self.note_title_sequence(&session);
+        self.store.note_session_meta(&session);
         session
     }
 
@@ -333,7 +336,11 @@ impl App {
         if cookie_agent_client_state::tree::joins(self.tree_root, self.tree.as_ref(), &session) {
             self.refresh_tree_background();
         }
+        let moved = self.store.note_session_meta(&session);
         let session = self.merge_session_meta(session);
+        if moved && self.selected == Some(session.session_id) {
+            self.follow_session_model(session.settings.model.as_ref());
+        }
         self.ux.sidebar_trees.upsert(&session);
         let in_tree = self.tree.as_mut().is_some_and(|tree| {
             if let Some(node) = find_node_mut(tree, session.session_id) {
@@ -1407,6 +1414,7 @@ impl App {
         self.resolve_unread_sort_hold(Some(&tree));
         cookie_agent_client_state::rows::order_tree_with_hold(&mut tree, self.held_unread());
         self.subscribe_tree_sessions(&tree);
+        self.store.note_session_tree(&tree);
         self.tree = Some(tree);
         self.clamp_tree_view();
     }
@@ -1602,17 +1610,6 @@ impl App {
         };
         let linked = event
             .is_some_and(|event| matches!(&event.payload, EventPayload::ToolCallLinked { .. }));
-        // Another client picked the viewed session's model: this view's own
-        // unsent pick yields, so the draft follows the latest pick.
-        let foreign_model_pick = cookie_agent_client_state::model_draft::is_foreign_model_pick(
-            &delivery,
-            self.selected,
-            self.client.origin().as_ref(),
-        );
-        if foreign_model_pick {
-            self.set_draft_reset_intent(false);
-            self.draft_publish.yield_to_foreign_pick();
-        }
         // A run that ended in a session outside the view no longer needs its
         // live tail: releasing it lets the daemon evict the session.
         let run_ended = event.and_then(|event| {
@@ -1699,15 +1696,6 @@ impl App {
         // projection (a replay could not reproduce that): the transcript
         // splices it in at render time by its durable time instead.
         let outcome = self.store.apply_delivery(delivery);
-        if foreign_model_pick {
-            self.sync_session_model_draft();
-            if let Some(draft) = &self.draft {
-                self.status = format!(
-                    "Model: {} — picked by another client",
-                    super::pickers::draft_title(draft)
-                );
-            }
-        }
         if let Some(session_id) = run_ended
             && !self.is_recently_viewed(session_id)
             && self.is_settled(session_id)

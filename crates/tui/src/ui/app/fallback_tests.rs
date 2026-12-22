@@ -117,6 +117,8 @@ impl Harness {
         for event in harness.history.clone() {
             harness.live(event).await;
         }
+        harness.listed(false).await;
+        harness.listed(true).await;
         assert_eq!(
             harness.app.draft.as_ref().unwrap().model,
             harness.b.selection
@@ -177,6 +179,50 @@ impl Harness {
         event.payload =
             EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None));
         event
+    }
+
+    /// The session's listing reaches the view: its settings hold the
+    /// fallback `b` the run settled on when `settled`, as the daemon writes
+    /// them once a turn commits there (`docs/site/specs/session-setup.md`
+    /// section 4.2).
+    async fn listed(&mut self, settled: bool) {
+        let EventPayload::RunStarted { selection, .. } = &self.template.payload else {
+            unreachable!()
+        };
+        let model = settled.then(|| {
+            json!({
+                "selection": RunSelection { model: self.b.selection.clone(), ..selection.clone() },
+                "settled_fallback": true,
+            })
+        });
+        let session = serde_json::from_value(json!({
+            "session_id": self.template.session_id,
+            "origin": {"type": "root"},
+            "short_id": null,
+            "cwd_identity": "/workspace",
+            "title": null,
+            "last_agent_activity": null,
+            "creation_selection": selection,
+            "settings": {"model": model},
+            "runtime_revision": format!("sha256:{}", "1".repeat(64)),
+            "catalog_revision": format!("sha256:{}", "2".repeat(64)),
+            "provider_state_revision": format!("sha256:{}", "3".repeat(64)),
+            "model_revision": format!("sha256:{}", "4".repeat(64)),
+            "agent_revision": format!("sha256:{}", "5".repeat(64)),
+            "recipe_registry_revision": format!("sha256:{}", "6".repeat(64)),
+            "manifest_revision": format!("sha256:{}", "7".repeat(64)),
+            "title_updated_seq": 0,
+            "last_event_seq": 3,
+            "last_activity": "2026-12-22T00:00:00Z",
+            "status": "idle",
+            "skipped_events": [],
+        }))
+        .expect("session meta");
+        self.app
+            .apply_sessions_change(
+                cookie_agent_protocol::SessionsChangedNotification::Upserted { session },
+            )
+            .await;
     }
 
     async fn live(&mut self, event: StoredEvent) {
@@ -276,6 +322,9 @@ async fn replay_only_admission_consumes_reset_and_next_submission_uses_successfu
             final_seq: 6,
         })
         .await;
+    // The run settled on `b` again, which the settings already said.
+    h.listed(true).await;
+    h.app.sync_session_model_draft();
     assert_eq!(h.app.draft.as_ref().unwrap().model, h.b.selection);
     h.reply(&request, true).await; // The late RPC acknowledgement is idempotent.
     let (_, next) = h.submit().await;
@@ -299,6 +348,7 @@ async fn rpc_admission_consumes_reset_without_syncing_the_previous_run() {
     h.live(h.started(4, run, params.client_run_id)).await;
     h.live(h.committed(5, run)).await;
     h.live(h.completed(6, run)).await;
+    h.listed(true).await;
     let (_, next) = h.submit().await;
     assert_eq!(
         next.selection.expect("draft selection").model,

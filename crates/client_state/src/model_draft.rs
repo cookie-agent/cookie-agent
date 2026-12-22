@@ -10,22 +10,28 @@
 //!
 //! Until the daemon confirms it, a pick is held: the draft keeps it while
 //! the session's selection, which other events bring along (a streaming
-//! reply's, say), still says the earlier one (UX review #7).
+//! reply's, say), still says the earlier one (UX review #7). The session's
+//! selection is its settings' (`SessionMeta.settings.model`): a pick of
+//! this client's is confirmed once they hold it, and another client's
+//! arrives as a `sessions.changed` upsert that moves them
+//! ([`DraftPublish::is_foreign_pick`]).
 
 use std::time::Duration;
 
-use cookie_agent_protocol::{EventOrigin, EventPayload, EventSubscriptionMessage, SessionId};
-use cookie_agent_protocol_transport::ClientDelivery;
+use cookie_agent_protocol::{RunSelection, SessionModelSettings};
 
 /// How long a draft must stay unchanged before it is published.
 pub const DRAFT_PUBLISH_DELAY: Duration = Duration::from_millis(300);
 
 /// Which pick of the draft may still be published, and whether one waits
 /// for the daemon to confirm it.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct DraftPublish {
     generation: u64,
     held: bool,
+    /// The selection this client last asked the daemon for, boxed to
+    /// keep the clients' state small.
+    sent: Option<Box<RunSelection>>,
 }
 
 impl DraftPublish {
@@ -62,6 +68,23 @@ impl DraftPublish {
         self.held = false;
     }
 
+    /// The publish of `selection` goes out: the upsert that moves the
+    /// session to it is this client's own.
+    pub fn sent(&mut self, selection: RunSelection) {
+        self.sent = Some(Box::new(selection));
+    }
+
+    /// Whether `model`, which an upsert just moved the session's model to,
+    /// is another client's pick: not the selection this client last sent,
+    /// a fallback a run settled on, or a run that kept a job's choice.
+    pub fn is_foreign_pick(&self, model: Option<&SessionModelSettings>) -> bool {
+        model.is_some_and(|model| {
+            !model.settled_fallback
+                && model.choice.is_none()
+                && self.sent.as_deref() != Some(&model.selection)
+        })
+    }
+
     /// The publish of `generation` failed, or was dropped: a later pick
     /// stays held, this one does not.
     pub fn failed(&mut self, generation: u64) {
@@ -86,43 +109,6 @@ pub fn draft_to_show<'a, T: PartialEq>(
         return draft;
     }
     session.or(draft)
-}
-
-/// Whether `delivery` is a live model pick in the `viewed` session by this
-/// client, whose origin is `own_origin`: the daemon confirming its pick.
-pub fn is_own_model_pick(
-    delivery: &ClientDelivery,
-    viewed: Option<SessionId>,
-    own_origin: Option<&EventOrigin>,
-) -> bool {
-    let ClientDelivery::Live { message, .. } = delivery else {
-        return false;
-    };
-    let EventSubscriptionMessage::Event { event } = message.as_ref() else {
-        return false;
-    };
-    matches!(&event.payload, EventPayload::SessionModelSelected { .. })
-        && Some(event.session_id) == viewed
-        && own_origin.is_some()
-        && event.origin.as_ref() == own_origin
-}
-
-/// Whether `delivery` is a live model pick in the `viewed` session by a
-/// client other than the one whose origin is `own_origin`.
-pub fn is_foreign_model_pick(
-    delivery: &ClientDelivery,
-    viewed: Option<SessionId>,
-    own_origin: Option<&EventOrigin>,
-) -> bool {
-    let ClientDelivery::Live { message, .. } = delivery else {
-        return false;
-    };
-    let EventSubscriptionMessage::Event { event } = message.as_ref() else {
-        return false;
-    };
-    matches!(&event.payload, EventPayload::SessionModelSelected { .. })
-        && Some(event.session_id) == viewed
-        && event.origin.as_ref() != own_origin
 }
 
 #[cfg(test)]
@@ -181,5 +167,44 @@ mod tests {
         assert!(!publish.holds_pick(), "another client's pick wins");
         let third = publish.schedule();
         assert!(publish.is_current(third));
+    }
+
+    #[test]
+    fn an_upsert_is_another_clients_pick_unless_this_client_or_a_run_moved_the_model() {
+        use cookie_agent_protocol::{JobModel, RunSelection, SessionModelSettings};
+        let selection = |model: &str| -> RunSelection {
+            serde_json::from_value(serde_json::json!({
+                "agent": "default",
+                "model": {"model": model, "variant": null},
+            }))
+            .unwrap()
+        };
+        let picked = |model: &str| SessionModelSettings {
+            selection: selection(model),
+            choice: None,
+            settled_fallback: false,
+        };
+        let mut publish = DraftPublish::default();
+        assert!(publish.is_foreign_pick(Some(&picked("openai/a"))));
+        publish.sent(selection("openai/a"));
+        assert!(
+            !publish.is_foreign_pick(Some(&picked("openai/a"))),
+            "its own"
+        );
+        assert!(publish.is_foreign_pick(Some(&picked("openai/b"))));
+        let settled = SessionModelSettings {
+            settled_fallback: true,
+            ..picked("openai/b")
+        };
+        assert!(!publish.is_foreign_pick(Some(&settled)), "a run settled");
+        let kept = SessionModelSettings {
+            choice: Some(JobModel {
+                model: Some("small_model".into()),
+                effort: None,
+            }),
+            ..picked("openai/b")
+        };
+        assert!(!publish.is_foreign_pick(Some(&kept)), "a run kept a choice");
+        assert!(!publish.is_foreign_pick(None), "a revert");
     }
 }

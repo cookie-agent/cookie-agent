@@ -179,7 +179,6 @@ async fn session_permission_overlay_is_durable_and_evaluated_after_restart() {
             None,
             WildcardPattern::new("*").expect("wildcard"),
             PermissionEffect::Deny,
-            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
         )
         .await
         .expect("set overlay");
@@ -253,7 +252,6 @@ async fn an_overlay_rule_takes_a_runtime_selector_only_where_agent_documents_do(
                     Some(labpc),
                     WildcardPattern::new("*").expect("wildcard"),
                     PermissionEffect::Ask,
-                    cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
                 )
                 .await
         }
@@ -295,7 +293,6 @@ async fn tightening_overlay_invalidates_tree_grants_durably() {
             None,
             WildcardPattern::new("*").unwrap(),
             PermissionEffect::Ask,
-            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
         )
         .await
         .expect("explicit ask before tightening");
@@ -345,7 +342,6 @@ async fn tightening_overlay_invalidates_tree_grants_durably() {
             None,
             WildcardPattern::new("*").expect("wildcard"),
             PermissionEffect::Deny,
-            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
         )
         .await
         .expect("tighten overlay");
@@ -395,7 +391,6 @@ async fn clearing_allow_overlay_to_default_ask_invalidates_tree_grants() {
             None,
             wildcard.clone(),
             PermissionEffect::Allow,
-            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
         )
         .await
         .expect("allow overlay");
@@ -439,13 +434,7 @@ async fn clearing_allow_overlay_to_default_ask_invalidates_tree_grants() {
 
     fixture
         .engine
-        .clear_session_permission(
-            session.session_id,
-            &PermissionAction::BASH,
-            None,
-            &wildcard,
-            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
-        )
+        .clear_session_permission(session.session_id, &PermissionAction::BASH, None, &wildcard)
         .await
         .expect("clear allow overlay");
 

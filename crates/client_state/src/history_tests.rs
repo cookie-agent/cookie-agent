@@ -201,7 +201,7 @@ fn settings(state: &SessionState) -> String {
         state.run_agent,
         state.active_run,
         state.model_tools,
-        state.model_selection,
+        state.settings,
         state.runtime_attachments,
         state.goal,
         state.acp.commands,
@@ -225,6 +225,72 @@ fn a_window_folds_to_the_settings_a_full_replay_reaches() {
             assert_eq!(state.last_seq, events.last().unwrap().seq);
         }
     }
+}
+
+/// `events`' session as its listing gives it, with `model` its settings'
+/// model.
+fn listed(events: &[Arc<StoredEvent>], model: &str) -> cookie_agent_protocol::SessionMeta {
+    let selection = |model: &str| serde_json::json!({"agent": "primary", "model": {"model": model, "variant": null}});
+    serde_json::from_value(serde_json::json!({
+        "session_id": events[0].session_id,
+        "origin": {"type": "root"},
+        "short_id": "listed",
+        "cwd_identity": "/w",
+        "title": null,
+        "last_agent_activity": null,
+        "creation_selection": selection("custom.local/created"),
+        "settings": {
+            "model": {"selection": selection(model)},
+            "tool_exposure": {"tool_groups": [{"selector": "mcp:docs", "state": "off"}]},
+        },
+        "runtime_revision": format!("sha256:{}", "1".repeat(64)),
+        "catalog_revision": format!("sha256:{}", "2".repeat(64)),
+        "provider_state_revision": format!("sha256:{}", "3".repeat(64)),
+        "model_revision": format!("sha256:{}", "4".repeat(64)),
+        "agent_revision": format!("sha256:{}", "5".repeat(64)),
+        "recipe_registry_revision": format!("sha256:{}", "6".repeat(64)),
+        "manifest_revision": format!("sha256:{}", "7".repeat(64)),
+        "title_updated_seq": 0,
+        "last_event_seq": 1,
+        "last_activity": "2026-12-22T00:00:00Z",
+        "status": "idle",
+        "skipped_events": [],
+    }))
+    .expect("session meta")
+}
+
+/// A session's model and tool exposure come from its listing, not its
+/// events: a projection built anew by a replay or an older page keeps them,
+/// and a listing that moves the model says so (`docs/site/specs/session-setup.md`
+/// phase 4).
+#[test]
+fn a_projection_shows_its_listings_settings_through_replays_and_pages() {
+    let events = log(CODING);
+    let mut store = StateStore::default();
+    assert!(
+        !store.note_session_meta(&listed(&events, "custom.local/picked")),
+        "the first listing moves nothing"
+    );
+    let window = display_view::tail_window(&events, EventsView::Display, 8 * 1024);
+    let session_id = open(&mut store, &events, window);
+    let model = |store: &StateStore| {
+        let state = &store.sessions[&session_id];
+        (
+            state.current_model().map(|model| model.model.to_string()),
+            crate::exposure::groups_off(&state.settings.tool_exposure),
+        )
+    };
+    assert_eq!(model(&store), (Some("custom.local/picked".into()), 1));
+    load_all(&mut store, &events, session_id, 8 * 1024);
+    assert_eq!(model(&store), (Some("custom.local/picked".into()), 1));
+    assert!(!store.note_session_meta(&listed(&events, "custom.local/picked")));
+    assert!(store.note_session_meta(&listed(&events, "custom.local/other")));
+    assert_eq!(model(&store), (Some("custom.local/other".into()), 1));
+    // With no model of its own the session runs on its creation selection.
+    let mut created = listed(&events, "custom.local/other");
+    created.settings.model = None;
+    assert!(store.note_session_meta(&created));
+    assert_eq!(model(&store).0.as_deref(), Some("custom.local/created"));
 }
 
 #[test]

@@ -1222,7 +1222,6 @@ async fn webfetch_admission_visibility_and_fail_closed_permission_pipeline() {
                 cookie_agent_protocol::WildcardPattern::new("http://127.0.0.1:1/allowed?key=given")
                     .unwrap(),
                 effect,
-                cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
             )
             .await
             .unwrap();

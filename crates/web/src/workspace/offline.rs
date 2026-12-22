@@ -110,6 +110,7 @@ impl Workspace {
                 .map(|tree| (tree.session.session_id, tree))
                 .collect(),
         );
+        self.note_metas(&sessions);
         self.sessions.set(sessions);
         let target = pending
             .or(record.last_open.as_deref())

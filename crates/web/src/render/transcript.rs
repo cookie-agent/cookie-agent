@@ -5138,10 +5138,11 @@ mod tests {
             serde_json::json!({"agent": "build", "model": {"model": "openai/gpt-5.2", "variant": null}}),
         )
         .unwrap();
-        state.model_selection.apply(
-            None,
-            &cookie_agent_protocol::EventPayload::SessionModelSelected { selection },
-        );
+        state.settings.model = Some(cookie_agent_protocol::SessionModelSettings {
+            selection,
+            choice: None,
+            settled_fallback: false,
+        });
         assert_ne!(key(&state, &compaction), before.0);
         assert_eq!(key(&state, &failed), before.1);
         state.active_run = Some(cookie_agent_protocol::RunId::new_v7());

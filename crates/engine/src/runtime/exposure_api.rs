@@ -6,8 +6,8 @@
 use std::collections::HashMap;
 
 use cookie_agent_protocol::{
-    EventOrigin, SessionId, SessionSkill, SessionToolGroup, SessionToolsGetResult, SkillState,
-    ToolExposure, ToolGroupState,
+    SessionId, SessionSkill, SessionToolGroup, SessionToolsGetResult, SkillState, ToolExposure,
+    ToolGroupState,
 };
 
 use super::{Engine, EngineError};
@@ -158,7 +158,6 @@ impl Engine {
         &self,
         session_id: SessionId,
         exposure: ToolExposure,
-        _origin: EventOrigin,
     ) -> Result<SessionToolsGetResult, EngineError> {
         exposure
             .validate_exact()

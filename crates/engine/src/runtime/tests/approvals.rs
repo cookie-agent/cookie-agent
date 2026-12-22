@@ -485,7 +485,6 @@ async fn overlay_epoch_change_rejects_pending_tree_grant_commit() {
             None,
             WildcardPattern::new("*").expect("wildcard"),
             PermissionEffect::Deny,
-            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
         )
         .await
         .expect("tighten overlay");
@@ -3006,7 +3005,6 @@ async fn approve_once_saves_an_edited_suggested_rule_once() {
                 suggestion("results/nested/input.txt", false),
                 suggestion("unrelated/*", true),
             ],
-            origin.clone(),
         )
         .await
         .unwrap();
@@ -3220,7 +3218,6 @@ async fn reviewer_session_rule_is_discarded_after_a_permission_change() {
                     None,
                     WildcardPattern::new("*").unwrap(),
                     PermissionEffect::Deny,
-                    origin,
                 )
                 .await
                 .unwrap();

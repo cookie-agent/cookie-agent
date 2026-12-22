@@ -845,28 +845,33 @@ fn the_divider_says_what_the_current_model_continues_from() {
 }
 
 #[test]
-fn the_session_s_current_model_follows_its_picks() {
+fn the_session_s_current_model_follows_its_settings() {
     let mut session = Session::new();
     assert!(session.state.current_model().is_none());
-    let run = RunId::new_v7();
-    session.apply(Some(run), 1, run_started());
-    let started = session
-        .state
-        .current_model()
-        .cloned()
-        .expect("the run's model");
+    let created = cookie_agent_protocol::RunSelection {
+        agent: cookie_agent_protocol::AgentId::new("primary").unwrap(),
+        model: selection("openai/gpt-5.2", None),
+        preset: None,
+        acp_runtime: None,
+    };
+    session.state.creation_selection = Some(created.clone());
+    assert_eq!(
+        session.state.current_model(),
+        Some(&selection("openai/gpt-5.2", None))
+    );
     let picked = cookie_agent_protocol::RunSelection {
         model: selection("anthropic/claude-sonnet-5.5", None),
-        ..session.state.model_selection.selection.clone().unwrap()
+        ..created
     };
-    session.apply(
-        None,
-        2,
-        EventPayload::SessionModelSelected { selection: picked },
+    session.state.settings.model = Some(cookie_agent_protocol::SessionModelSettings {
+        selection: picked,
+        choice: None,
+        settled_fallback: false,
+    });
+    assert_eq!(
+        session.state.current_model(),
+        Some(&selection("anthropic/claude-sonnet-5.5", None))
     );
-    let current = session.state.current_model().expect("the pick");
-    assert_ne!(*current, started);
-    assert_eq!(*current, selection("anthropic/claude-sonnet-5.5", None));
 }
 
 /// A checkpoint whose summary carries memory takes the memory turn out of the

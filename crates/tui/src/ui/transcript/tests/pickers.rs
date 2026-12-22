@@ -703,7 +703,18 @@ async fn committed_fallback_updates_next_draft_but_preserves_explicit_picker_res
         catalog_model("gateway/fallback-model", &[], None),
     ];
     app.sessions = vec![session_meta(session)];
+    app.store.note_session_meta(&session_meta(session));
     app.set_selected_session(session);
+    // The daemon's settings once the turn committed on the fallback.
+    let mut settled = session_meta(session);
+    settled.settings.model = Some(cookie_agent_protocol::SessionModelSettings {
+        selection: RunSelection {
+            model: b.selection.clone(),
+            ..settled.creation_selection.clone()
+        },
+        choice: None,
+        settled_fallback: true,
+    });
     let start = run_started_with_suffix(session, 2, run, vec![a.clone(), b.clone()]);
     let mut committed = turn_committed(
         session,
@@ -732,6 +743,12 @@ async fn committed_fallback_updates_next_draft_but_preserves_explicit_picker_res
         })
         .await;
     }
+    app.apply_sessions_change(
+        cookie_agent_protocol::SessionsChangedNotification::Upserted {
+            session: Box::new(settled.clone()),
+        },
+    )
+    .await;
     assert_eq!(app.draft.as_ref().unwrap().model, b.selection);
     app.set_draft_model(a.selection.model.clone());
     assert!(app.draft_reset_fallback);
@@ -750,7 +767,8 @@ async fn committed_fallback_updates_next_draft_but_preserves_explicit_picker_res
     );
     let mut restarted = test_app().await;
     restarted.models = app.models.clone();
-    restarted.sessions = vec![session_meta(session)];
+    restarted.sessions = vec![settled.clone()];
+    restarted.store.note_session_meta(&settled);
     for event in events {
         restarted.store.apply_event(event);
     }

@@ -145,7 +145,6 @@ impl Engine {
         runtime: Option<RuntimeId>,
         resource: WildcardPattern,
         effect: PermissionEffect,
-        _origin: cookie_agent_protocol::EventOrigin,
     ) -> Result<SessionPermissionMutationResult, EngineError> {
         let key = PermissionRuleKey {
             action: action.clone(),
@@ -164,7 +163,6 @@ impl Engine {
         action: &PermissionAction,
         runtime: Option<RuntimeId>,
         resource: &WildcardPattern,
-        _origin: EventOrigin,
     ) -> Result<SessionPermissionMutationResult, EngineError> {
         let key = PermissionRuleKey {
             action: action.clone(),
@@ -296,7 +294,6 @@ impl Engine {
         &self,
         session_id: SessionId,
         suggestions: Vec<PermissionRuleSuggestion>,
-        _origin: EventOrigin,
     ) -> Result<SessionPermissionGetResult, EngineError> {
         for suggestion in &suggestions {
             check_rule_key(&suggestion.key).map_err(EngineError::Permission)?;

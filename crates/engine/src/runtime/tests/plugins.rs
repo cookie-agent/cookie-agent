@@ -21,7 +21,6 @@ async fn plugin_publication_streams_bus_but_rejects_unregistered_model_emission(
             None,
             WildcardPattern::new("*").expect("wildcard"),
             PermissionEffect::Allow,
-            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
         )
         .await
         .expect("persist session");
@@ -248,7 +247,6 @@ async fn interleaved_plugin_emit_uses_its_correlated_session_context() {
                 None,
                 WildcardPattern::new("*").expect("wildcard"),
                 PermissionEffect::Allow,
-                cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
             )
             .await
             .expect("persist session");
@@ -388,7 +386,6 @@ async fn plugin_diagnostic_coalescing_is_exact_and_shutdown_drains() {
             None,
             WildcardPattern::new("*").expect("wildcard"),
             PermissionEffect::Allow,
-            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
         )
         .await
         .expect("persist session");
@@ -514,7 +511,6 @@ async fn plugin_diagnostic_wedge_does_not_block_shutdown() {
             None,
             WildcardPattern::new("*").expect("wildcard"),
             PermissionEffect::Allow,
-            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
         )
         .await
         .expect("persist session");

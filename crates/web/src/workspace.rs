@@ -12,9 +12,7 @@ use std::{
 
 use cookie_agent_client_state::{
     ComposerInput, DeliveryOutcome, EventLevel, FullContentState, RuntimeState, StateStore,
-    model_draft::{
-        DRAFT_PUBLISH_DELAY, DraftPublish, draft_to_show, is_foreign_model_pick, is_own_model_pick,
-    },
+    model_draft::{DRAFT_PUBLISH_DELAY, DraftPublish, draft_to_show},
     outbox::Message,
     ownership::{SessionOwnershipOutcome, classify_session},
     queue_box::{QueueRow, QueueRowAction, queue_rows},
@@ -1354,7 +1352,10 @@ impl Workspace {
                 session: guest.session,
             };
             match client.get_session(params).await {
-                Ok(result) => self.sessions.set(vec![result.session]),
+                Ok(result) => {
+                    self.note_metas([&result.session]);
+                    self.sessions.set(vec![result.session]);
+                }
                 Err(error) => self.status.set(crate::errors::describe(&error)),
             }
             return;
@@ -1400,6 +1401,7 @@ impl Workspace {
                         .flatten()
                         && self.sessions.with_untracked(|shown| *shown != sessions)
                     {
+                        self.note_metas(&sessions);
                         self.sessions.set(sessions);
                     }
                     self.cache_list_read();
@@ -1527,10 +1529,7 @@ impl Workspace {
             ClientDelivery::Disconnected { .. } | ClientDelivery::Diagnostic { .. } => return,
             _ => {}
         }
-        let own_origin = self.client().and_then(|client| client.origin());
         let selected = self.selected.get_untracked();
-        let foreign_pick = is_foreign_model_pick(&delivery, selected, own_origin.as_ref());
-        let own_pick = is_own_model_pick(&delivery, selected, own_origin.as_ref());
         // What the rest needs to know of the event, read before the store
         // takes it: the store reduces the event it is handed without a copy.
         let event = match &delivery {
@@ -1602,18 +1601,6 @@ impl Workspace {
                 self.syncing.set(None);
             }
         }
-        // The daemon took this client's pick: the draft follows the
-        // session's selection again, as the daemon recorded it.
-        if own_pick {
-            self.draft_publish.update_value(DraftPublish::release);
-        }
-        if foreign_pick {
-            self.draft_publish
-                .update_value(DraftPublish::yield_to_foreign_pick);
-            self.sync_draft();
-            self.status
-                .set("the model was picked by another client".into());
-        }
         if let Some(session_id) = run_ended {
             self.release_if_left(session_id);
         }
@@ -1662,9 +1649,50 @@ impl Workspace {
         }
     }
 
+    /// Hands the store `sessions`' listings: their settings are what a
+    /// session's model and tool exposure show. The draft follows the viewed
+    /// session's.
+    fn note_metas<'a>(self, sessions: impl IntoIterator<Item = &'a SessionMeta>) {
+        self.update_store(|store| {
+            for session in sessions {
+                store.note_session_meta(session);
+            }
+        });
+        self.sync_draft();
+    }
+
+    /// [`Self::note_metas`] for every session of `tree`.
+    fn note_tree(self, tree: &cookie_agent_protocol::SessionTree) {
+        self.update_store(|store| store.note_session_tree(tree));
+        self.sync_draft();
+    }
+
     fn apply_sessions_change(self, change: SessionsChangedNotification) {
         // A `session.list` answer on its way may predate this change.
         self.session_list.update_value(|list| list.note(&change));
+        // The viewed session's model moved: another client's pick wins over
+        // this one's unsent pick, and the draft follows the session.
+        if let SessionsChangedNotification::Upserted { session } = &change {
+            let moved = self.update_store(|store| store.note_session_meta(session));
+            if moved && self.selected.get_untracked() == Some(session.session_id) {
+                let model = session.settings.model.as_ref();
+                let foreign = self
+                    .draft_publish
+                    .try_update_value(|publish| {
+                        let foreign = publish.is_foreign_pick(model);
+                        if foreign {
+                            publish.yield_to_foreign_pick();
+                        }
+                        foreign
+                    })
+                    .unwrap_or_default();
+                if foreign {
+                    self.status
+                        .set("the model was picked by another client".into());
+                }
+            }
+            self.sync_draft();
+        }
         // A child that joined the shown tree with no event of its parent's,
         // as an ACP agent's own subagent does, shows once the tree is read
         // again.
@@ -1993,7 +2021,7 @@ impl Workspace {
             store
                 .sessions
                 .get(&session_id)
-                .and_then(|state| state.model_selection.selection.clone())
+                .and_then(|state| state.selection().cloned())
         });
         // A pick still on its way stays (UX review #7).
         let draft = self.draft.get_untracked();
@@ -2115,21 +2143,34 @@ impl Workspace {
                         .update_value(|publish| publish.failed(generation));
                     return;
                 };
+                self.draft_publish
+                    .update_value(|publish| publish.sent(selection.clone()));
                 spawn_local(async move {
-                    if let Err(error) = client
+                    match client
                         .select_model(SessionSelectModelParams {
                             session: session_id,
                             selection,
                         })
                         .await
                     {
-                        self.status.set(format!(
-                            "model selection not shared with other clients: {}",
-                            crate::errors::describe(&error)
-                        ));
-                        self.draft_publish
-                            .update_value(|publish| publish.failed(generation));
-                        self.sync_draft();
+                        // The session already had it: no upsert confirms it.
+                        Ok(result) if !result.changed => {
+                            self.draft_publish
+                                .update_value(|publish| publish.failed(generation));
+                            self.sync_draft();
+                        }
+                        // The upsert that moves the session's settings to it
+                        // confirms it (`sync_draft`).
+                        Ok(_) => {}
+                        Err(error) => {
+                            self.status.set(format!(
+                                "model selection not shared with other clients: {}",
+                                crate::errors::describe(&error)
+                            ));
+                            self.draft_publish
+                                .update_value(|publish| publish.failed(generation));
+                            self.sync_draft();
+                        }
                     }
                 });
             },
@@ -2994,6 +3035,7 @@ impl Workspace {
         self.owned.update_value(|owned| {
             owned.insert(session_id);
         });
+        self.note_metas([&created.session]);
         self.sessions.update(|sessions| {
             if !sessions
                 .iter()

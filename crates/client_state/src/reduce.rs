@@ -236,7 +236,6 @@ pub(super) fn reduce_event_from(
     {
         drop_landed_compaction(state);
     }
-    state.model_selection.apply(run_id, &payload);
     state.runtime_attachments.observe(&payload);
     note_reply_boundary(state, sequence, &payload);
     match payload {

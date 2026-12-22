@@ -1874,7 +1874,6 @@ async fn the_bridge_tells_the_agent_once_when_its_tool_list_changes() {
                 None,
                 cookie_agent_protocol::WildcardPattern::new("*").unwrap(),
                 cookie_agent_protocol::PermissionEffect::Deny,
-                origin(),
             )
             .await
             .unwrap();
@@ -1910,7 +1909,6 @@ async fn the_bridge_tells_the_agent_once_when_its_tool_list_changes() {
                 }],
                 skills: Vec::new(),
             },
-            origin(),
         )
         .await
         .unwrap();

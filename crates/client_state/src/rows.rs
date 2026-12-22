@@ -1228,7 +1228,7 @@ pub fn system_prompt_summary(
 /// bridge offers beside the agent's own.
 pub fn model_tools_summary(state: &SessionState, tools: &[String]) -> String {
     let summary = model_tools_counts(state, tools);
-    match crate::exposure::groups_off(&state.tool_exposure) {
+    match crate::exposure::groups_off(&state.settings.tool_exposure) {
         0 => summary,
         1 => format!("{summary} · 1 group off"),
         off => format!("{summary} · {off} groups off"),

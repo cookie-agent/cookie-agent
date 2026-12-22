@@ -169,6 +169,9 @@ impl Workspace {
         self.tree_root.set(Some(session_id));
         // Another tree's subagents' metadata is of no use here.
         self.live_metas.set(std::collections::HashMap::new());
+        if let Some(tree) = &from_row {
+            self.note_tree(tree);
+        }
         self.tree.set(from_row);
         self.refresh_tree();
     }
@@ -313,6 +316,7 @@ impl Workspace {
             match result {
                 Ok(result) => {
                     self.follow_live_sessions(&result.tree);
+                    self.note_tree(&result.tree);
                     self.tree.set(Some(result.tree));
                 }
                 Err(error) => self.status.set(format!(

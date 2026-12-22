@@ -3,15 +3,10 @@
 //! the tool list, `session.tools.get`, and the skill listing see them.
 
 use cookie_agent_protocol::{
-    EventOrigin, ExposureLayer, SkillPattern, SkillRule, SkillState, ToolExposure, ToolGroupRule,
-    ToolGroupState,
+    ExposureLayer, SkillPattern, SkillRule, SkillState, ToolExposure, ToolGroupRule, ToolGroupState,
 };
 
 use super::support::*;
-
-fn origin() -> EventOrigin {
-    EventOrigin::new("client:exposure-test").unwrap()
-}
 
 fn groups(rules: &[(&str, ToolGroupState)]) -> ToolExposure {
     ToolExposure {
@@ -63,11 +58,7 @@ async fn a_session_choice_turns_a_group_off_and_reset_brings_it_back() {
 
     let changed = fixture
         .engine
-        .set_session_tools(
-            session,
-            groups(&[("memory", ToolGroupState::Off)]),
-            origin(),
-        )
+        .set_session_tools(session, groups(&[("memory", ToolGroupState::Off)]))
         .await
         .unwrap();
     let memory = changed
@@ -87,7 +78,7 @@ async fn a_session_choice_turns_a_group_off_and_reset_brings_it_back() {
 
     fixture
         .engine
-        .set_session_tools(session, ToolExposure::default(), origin())
+        .set_session_tools(session, ToolExposure::default())
         .await
         .unwrap();
     assert!(tool_names(&fixture, session, &selection).contains(&"memory_read".to_owned()));
@@ -103,7 +94,7 @@ async fn a_session_refuses_patterns_and_fixed_groups() {
     ] {
         let error = fixture
             .engine
-            .set_session_tools(session, rules, origin())
+            .set_session_tools(session, rules)
             .await
             .expect_err("refused");
         assert!(
@@ -148,11 +139,7 @@ async fn any_session_choice_beats_the_agents_rule_and_deferred_forces_deferral()
     );
     fixture
         .engine
-        .set_session_tools(
-            session,
-            groups(&[("memory", ToolGroupState::Off)]),
-            origin(),
-        )
+        .set_session_tools(session, groups(&[("memory", ToolGroupState::Off)]))
         .await
         .unwrap();
     assert_eq!(
@@ -189,7 +176,6 @@ async fn an_off_skill_is_refused_to_the_model_but_not_to_the_user() {
                     from_project: false,
                 }],
             },
-            origin(),
         )
         .await
         .unwrap();

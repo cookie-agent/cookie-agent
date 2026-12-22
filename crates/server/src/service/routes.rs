@@ -301,14 +301,10 @@ impl ServerProtocol for Server {
     async fn set_session_permission_suggestions(
         &self,
         params: SessionPermissionSuggestionsSetParams,
-        context: &ServerContext,
+        _context: &ServerContext,
     ) -> Result<SessionPermissionGetResult> {
         self.engine
-            .set_session_permission_suggestions(
-                params.session,
-                params.suggestions,
-                context.client_origin(),
-            )
+            .set_session_permission_suggestions(params.session, params.suggestions)
             .await
             .map_err(protocol_fault)
     }
@@ -332,10 +328,10 @@ impl ServerProtocol for Server {
     async fn set_session_tools(
         &self,
         params: cookie_agent_protocol::SessionToolsSetParams,
-        context: &ServerContext,
+        _context: &ServerContext,
     ) -> Result<cookie_agent_protocol::SessionToolsGetResult> {
         self.engine
-            .set_session_tools(params.session, params.exposure, context.client_origin())
+            .set_session_tools(params.session, params.exposure)
             .await
             .map_err(protocol_fault)
     }
@@ -343,7 +339,7 @@ impl ServerProtocol for Server {
     async fn set_session_permission(
         &self,
         params: SessionPermissionSetParams,
-        context: &ServerContext,
+        _context: &ServerContext,
     ) -> Result<SessionPermissionMutationResult> {
         self.engine
             .set_session_permission(
@@ -352,7 +348,6 @@ impl ServerProtocol for Server {
                 params.runtime,
                 params.resource,
                 params.effect,
-                context.client_origin(),
             )
             .await
             .map_err(protocol_fault)
@@ -361,7 +356,7 @@ impl ServerProtocol for Server {
     async fn clear_session_permission(
         &self,
         params: SessionPermissionClearParams,
-        context: &ServerContext,
+        _context: &ServerContext,
     ) -> Result<SessionPermissionMutationResult> {
         self.engine
             .clear_session_permission(
@@ -369,7 +364,6 @@ impl ServerProtocol for Server {
                 &params.action,
                 params.runtime,
                 &params.resource,
-                context.client_origin(),
             )
             .await
             .map_err(protocol_fault)

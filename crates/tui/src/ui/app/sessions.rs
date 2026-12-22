@@ -364,7 +364,7 @@ impl App {
     }
 
     /// Rebind the draft to the newly watched session. A root session drafts
-    /// its own current creation selection when still valid against the
+    /// its own current selection when still valid against the
     /// coherent descriptors, otherwise the root default; a delegated session
     /// is pinned to its frozen child agent with the valid chain model/variant
     /// — a previous root draft is never carried into a child.
@@ -399,8 +399,13 @@ impl App {
                 }
             }
             cookie_agent_protocol::SessionOrigin::Root => {
-                let creation = meta.creation_selection.clone();
-                self.draft = Some(creation);
+                // Its settings' selection, before its events are read.
+                let current = meta
+                    .settings
+                    .model
+                    .as_ref()
+                    .map_or(&meta.creation_selection, |model| &model.selection);
+                self.draft = Some(current.clone());
                 self.revalidate_draft();
             }
         }
@@ -473,6 +478,27 @@ impl App {
         }
     }
 
+    /// The viewed session's model moved to `model` (an upsert): another
+    /// client's pick wins over this view's unsent one, and the draft
+    /// follows the session.
+    pub(super) fn follow_session_model(
+        &mut self,
+        model: Option<&cookie_agent_protocol::SessionModelSettings>,
+    ) {
+        let foreign = self.draft_publish.is_foreign_pick(model);
+        if foreign {
+            self.set_draft_reset_intent(false);
+            self.draft_publish.yield_to_foreign_pick();
+        }
+        self.sync_session_model_draft();
+        if foreign && let Some(draft) = &self.draft {
+            self.status = format!(
+                "Model: {} — picked by another client",
+                super::pickers::draft_title(draft)
+            );
+        }
+    }
+
     pub(super) fn sync_session_model_draft(&mut self) {
         if self.draft_reset_fallback
             || self.pending_fallback_resets.values().any(|pending| {
@@ -486,7 +512,7 @@ impl App {
         let selection = self
             .selected
             .and_then(|session| self.store.sessions.get(&session))
-            .and_then(|state| state.model_selection.selection.clone());
+            .and_then(|state| state.selection().cloned());
         if let Some(selection) = selection
             && (self.selection_is_live(&selection.model)
                 || self

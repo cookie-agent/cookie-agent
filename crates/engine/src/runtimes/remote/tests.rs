@@ -3842,13 +3842,12 @@ async fn a_global_server_connects_on_demand_and_stops_after_the_idle_delay() {
     let session = open_wanting_session(&engine, &selection).await;
     assert_eq!(state(&engine), State::Connected);
 
-    let origin = cookie_agent_protocol::EventOrigin::new("user").unwrap();
     let off: cookie_agent_protocol::ToolExposure = serde_json::from_value(serde_json::json!({
         "tool_groups": [{"selector": "mcp:docs", "state": "off"}]
     }))
     .unwrap();
     engine
-        .set_session_tools(session, off, origin.clone())
+        .set_session_tools(session, off)
         .await
         .expect("docs off");
     // Kept for the idle delay.
@@ -3857,7 +3856,7 @@ async fn a_global_server_connects_on_demand_and_stops_after_the_idle_delay() {
     eventually(WAIT, "docs stops", || state(&engine) == State::Stopped).await;
 
     engine
-        .set_session_tools(session, Default::default(), origin)
+        .set_session_tools(session, Default::default())
         .await
         .expect("docs on again");
     engine.inner.mcp.await_eager_ready().await;

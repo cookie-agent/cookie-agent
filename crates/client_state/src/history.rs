@@ -598,7 +598,6 @@ impl SessionState {
             model_deferred_tools: seed.model_deferred_tools,
             deferred_announcements: seed.deferred_announcements,
             deferred_tool_groups: seed.deferred_tool_groups,
-            model_selection: seed.model_selection,
             runtime_attachments: seed.runtime_attachments,
             goal: seed.goal,
             goal_revisions: seed.goal_revisions,
@@ -911,8 +910,8 @@ impl StateStore {
 
     /// Folds `session_id`'s held history again and puts the result in place
     /// of its projection, keeping what no event holds: the background
-    /// calls, the input owed to the composer, approvals a list added, and
-    /// the cursor.
+    /// calls, the input owed to the composer, approvals a list added, the
+    /// cursor, and the settings.
     pub(crate) fn refold(&mut self, session_id: SessionId) {
         let (Some(held), Some(previous)) = (
             self.histories.get_mut(&session_id),
@@ -945,6 +944,7 @@ impl StateStore {
         }
         state.version = previous.version.max(state.version).wrapping_add(1);
         *previous = state;
+        self.seed_settings(session_id);
     }
 }
 

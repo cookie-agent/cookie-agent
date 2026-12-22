@@ -784,7 +784,6 @@ async fn combined_artifact_transfer_never_publishes_a_tree_blob() {
             None,
             "*".parse().unwrap(),
             PermissionEffect::Ask,
-            origin.clone(),
         )
         .await
         .unwrap();
@@ -1921,7 +1920,6 @@ async fn assets_are_saved_from_a_machine_shown_listed_replaced_and_deleted() {
             None,
             cookie_agent_protocol::WildcardPattern::new("secret.txt").unwrap(),
             cookie_agent_protocol::PermissionEffect::Ask,
-            EventOrigin::new("client:test").unwrap(),
         )
         .await
         .unwrap();

@@ -1827,7 +1827,6 @@ async fn mcp_tools_are_offered_by_the_merged_rules_for_their_names() {
             None,
             WildcardPattern::new("github_*").expect("pattern"),
             PermissionEffect::Deny,
-            origin(),
         )
         .await
         .expect("session override");
@@ -2217,7 +2216,6 @@ mod unpublished_tools {
                     }],
                     skills: Vec::new(),
                 },
-                origin(),
             )
             .await
             .expect("turn the group off");

@@ -542,6 +542,7 @@ impl App {
             if self.tree_root == Some(root)
                 && let Some(tree) = cached
             {
+                self.store.note_session_tree(&tree);
                 self.tree = Some(tree);
             }
         }

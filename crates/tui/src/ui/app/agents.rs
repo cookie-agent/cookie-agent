@@ -535,7 +535,7 @@ impl App {
             return None;
         }
         let state = self.store.sessions.get(&self.selected?)?;
-        let selection = state.model_selection.selection.as_ref().or_else(|| {
+        let selection = state.selection().or_else(|| {
             self.selected_session_meta()
                 .map(|meta| &meta.creation_selection)
         })?;
@@ -777,6 +777,7 @@ impl App {
         {
             return;
         }
+        self.draft_publish.sent(selection.clone());
         let client = self.client.clone();
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {

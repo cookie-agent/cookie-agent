@@ -1284,7 +1284,6 @@ async fn an_eager_group_turned_off_mid_round_is_announced_once() {
                 }],
                 skills: Vec::new(),
             },
-            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
         )
         .await
         .unwrap();

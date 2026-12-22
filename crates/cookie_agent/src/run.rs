@@ -832,7 +832,6 @@ async fn apply_allowed_tools(
                 None,
                 WildcardPattern::new(resource).context("parse allowed-tools resource")?,
                 PermissionEffect::Allow,
-                headless_origin(),
             )
             .await
             .context("apply headless allowed-tools policy")?;
@@ -875,7 +874,7 @@ async fn apply_exposure(
         });
     }
     engine
-        .set_session_tools(session_id, exposure, headless_origin())
+        .set_session_tools(session_id, exposure)
         .await
         .context("apply --tool-group and --skill-state")?;
     Ok(())

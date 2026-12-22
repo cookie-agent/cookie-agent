@@ -644,9 +644,19 @@ own.
    `SessionMeta` carries its settings. The clients' model draft and tool
    exposure then read `SessionMeta.settings` alone, without the event
    folds they fall back to in phase 3, and the draft's pick detection moves
-   with them: this client's pick is confirmed by the `session.select_model`
-   result, another client's arrives as a `sessions.changed` upsert, since
-   no `session_model_selected` is written.
+   with them: this client's pick is confirmed once the settings hold it (or
+   by a `session.select_model` result that changed nothing, when no upsert
+   follows), another client's arrives as a `sessions.changed` upsert, since
+   no `session_model_selected` is written. Landed as five commits: 4a, 4b in
+   three, and 4c, the clients. In 4c each client hands every
+   `SessionMeta` it lists, reads in a tree, or receives in an upsert to its
+   store (`StateStore::note_session_meta`), and a session's projection,
+   even one a replay or an older page builds anew, shows those settings.
+   An upsert that moves the viewed session's model counts as another
+   client's pick unless it holds the selection this client last sent, a
+   fallback a run settled on, or a job's choice a run kept; a run that
+   starts on another selection than the settings' with no choice (its
+   model was gone) reads as one too.
 5. **The lean records.** `run_started` of 5.1, `system_prompt_composed` at
    refresh points, `session_created` and `delegation_reserved` of 5.3, the
    validator of 5.5, `blobs.rs` writing no `run_started` blobs.
