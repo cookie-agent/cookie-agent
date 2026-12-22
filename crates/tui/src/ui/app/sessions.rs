@@ -377,12 +377,11 @@ impl App {
         };
         match &meta.origin {
             cookie_agent_protocol::SessionOrigin::Delegated { .. } => {
-                // The pinned child draft derives only from the persisted
-                // frozen chain: the exact creation selection when it is a
-                // chain member, otherwise the chain head (the inherited
-                // frozen suffix head for empty-chain children).
+                // The child draft derives only from the session's list: the
+                // exact creation selection when it is a member, otherwise
+                // the list's head, the session's current model.
                 let creation = meta.creation_selection.clone();
-                if let Some(chain) = self.persisted_chain() {
+                if let Some(chain) = self.delegated_models() {
                     let model = chain
                         .iter()
                         .find(|selection| **selection == creation.model)
@@ -491,7 +490,7 @@ impl App {
         if let Some(selection) = selection
             && (self.selection_is_live(&selection.model)
                 || self
-                    .persisted_chain()
+                    .delegated_models()
                     .is_some_and(|chain| chain.contains(&selection.model)))
         {
             self.draft = Some(selection);

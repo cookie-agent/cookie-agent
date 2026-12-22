@@ -4,10 +4,10 @@
 //! bounds every client shows an opened row's body within.
 
 use cookie_agent_protocol::{
-    AgentId, AgentSnapshot, GoalStatus, ProducerDeliveryMode, ProducerOwner, SessionMeta,
+    AgentId, GoalStatus, ProducerDeliveryMode, ProducerOwner, SessionMeta,
 };
 
-use crate::SessionState;
+use crate::{SessionState, SystemPrompt};
 
 /// The most lines an opened row shows of its body (the tools row's list
 /// included).
@@ -1141,19 +1141,22 @@ pub fn order_tree_with_hold(
     }
 }
 
-/// The agent snapshot the system prompt row shows: the latest run's, else
-/// the one the session was created with; and whether it is the run's.
-pub fn system_prompt_source(state: &SessionState) -> Option<(&AgentSnapshot, bool)> {
+/// The system prompt the row shows, the one in force; and whether it is a
+/// run's rather than the one the session was created with.
+pub fn system_prompt_source(state: &SessionState) -> Option<(&SystemPrompt, bool)> {
     state
-        .run_snapshot
+        .system_prompt
         .as_deref()
-        .map(|snapshot| (snapshot, true))
-        .or_else(|| {
-            state
-                .creation_agent
-                .as_deref()
-                .map(|snapshot| (snapshot, false))
-        })
+        .map(|prompt| (prompt, prompt.from_run))
+}
+
+/// The system prompt in force once a run has started: the one the TUI's
+/// row shows.
+pub fn run_system_prompt(state: &SessionState) -> Option<&SystemPrompt> {
+    state
+        .system_prompt
+        .as_deref()
+        .filter(|prompt| prompt.from_run)
 }
 
 /// Whether the session shows the system prompt row: not for an ACP agent's
@@ -1166,11 +1169,11 @@ pub fn shows_system_prompt(state: &SessionState) -> bool {
 
 /// What cookie gave `snapshot`'s ACP agent when it started the agent's
 /// latest session, which its system prompt row shows: its document's body
-/// is only part of it. `None` for a model's snapshot, and before cookie has
+/// is only part of it. `None` for a model's prompt, and before cookie has
 /// given the agent any.
 pub fn acp_system_prompt<'a>(
     state: &'a SessionState,
-    snapshot: &AgentSnapshot,
+    snapshot: &SystemPrompt,
 ) -> Option<&'a crate::AcpSystemPrompt> {
     state
         .acp
@@ -1180,7 +1183,7 @@ pub fn acp_system_prompt<'a>(
 }
 
 /// The text the system prompt row shows for `snapshot`.
-pub fn system_prompt_text<'a>(state: &'a SessionState, snapshot: &'a AgentSnapshot) -> &'a str {
+pub fn system_prompt_text<'a>(state: &'a SessionState, snapshot: &'a SystemPrompt) -> &'a str {
     acp_system_prompt(state, snapshot).map_or(&snapshot.composed_prompt, |prompt| &prompt.text)
 }
 
@@ -1192,7 +1195,7 @@ pub fn system_prompt_text<'a>(state: &'a SessionState, snapshot: &'a AgentSnapsh
 /// the snapshot's.
 pub fn system_prompt_summary(
     state: &SessionState,
-    snapshot: &AgentSnapshot,
+    snapshot: &SystemPrompt,
     from_run: bool,
     draft_agent: Option<&AgentId>,
 ) -> String {
@@ -1294,8 +1297,7 @@ pub fn model_tool_groups<'a>(
 /// Whether the session's tools row lists what cookie offers an ACP agent
 /// over its MCP bridge: its latest run is of the agent of its ACP session.
 fn bridged_tools(state: &SessionState) -> bool {
-    state.acp.agent.is_some()
-        && state.run_snapshot.as_ref().map(|snapshot| &snapshot.agent) == state.acp.agent.as_ref()
+    state.acp.agent.is_some() && state.run_agent.as_ref() == state.acp.agent.as_ref()
 }
 
 /// A body cut to the bounds an opened row shows: its lines, control
@@ -1449,28 +1451,19 @@ mod tests {
         // An ACP agent's run lists the tools cookie's bridge offers it.
         let claude = AgentId::new("claude").unwrap();
         state.acp.agent = Some(claude.clone());
-        state.run_snapshot = Some(Box::new(snapshot_of(claude)));
+        state.run_agent = Some(claude);
         assert_eq!(
             model_tools_summary(&state, &tools),
             "cookie tools · 2 offered to the agent"
         );
     }
 
-    fn snapshot_of(agent: AgentId) -> AgentSnapshot {
-        AgentSnapshot {
+    fn snapshot_of(agent: AgentId) -> crate::SystemPrompt {
+        crate::SystemPrompt {
             agent,
-            mode: cookie_agent_protocol::AgentMode::Primary,
-            description: "Test primary agent".into(),
-            document_source: cookie_agent_protocol::AgentDocumentSource::User,
-            document_fingerprint: cookie_agent_protocol::Sha256Digest::of_bytes(b"document"),
             composed_prompt: "one\ntwo".into(),
             prompt_fingerprint: cookie_agent_protocol::Sha256Digest::of_bytes(b"prompt"),
-            max_output_tokens: 0,
-            permissions: Vec::new(),
-            delegation: None,
-            fallback_chain: Vec::new(),
-            selected_suffix_start: 0,
-            exposure: Default::default(),
+            from_run: true,
         }
     }
 

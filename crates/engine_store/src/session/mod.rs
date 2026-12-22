@@ -387,8 +387,8 @@ impl SessionProjection {
             permission_mode: matches!(self.meta.origin, SessionOrigin::Root)
                 .then(|| self.permission_mode.unwrap_or_default()),
         };
-        let changed = self.meta.settings != settings;
-        self.folds.meta.settings = settings;
+        let changed = *self.meta.settings != settings;
+        *self.folds.meta.settings = settings;
         changed
     }
 }

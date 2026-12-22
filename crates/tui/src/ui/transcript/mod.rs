@@ -1474,10 +1474,8 @@ pub(super) fn ensure_cached_transcript_layout_in(
         cache.system_prompt = None;
     }
 
-    let prompt_key = state
-        .run_snapshot
-        .as_deref()
-        .map(|snapshot| SystemPromptLayoutKey {
+    let prompt_key = cookie_agent_client_state::rows::run_system_prompt(state).map(|snapshot| {
+        SystemPromptLayoutKey {
             fingerprint: snapshot.prompt_fingerprint.clone(),
             snapshot_agent: snapshot.agent.clone(),
             draft_agent: draft_agent.cloned(),
@@ -1488,15 +1486,17 @@ pub(super) fn ensure_cached_transcript_layout_in(
                 .is_some_and(|blocks| blocks.contains(&BlockId::ModelTools)),
             acp_agent: state.acp.agent.clone(),
             acp_system_prompt: state.acp.system_prompt.clone(),
-        });
+        }
+    });
     let system_prompt_changed =
         cache.system_prompt.as_ref().map(|cached| &cached.key) != prompt_key.as_ref();
     if system_prompt_changed {
         cache.layout = ChunkedLayout::default();
         cache.item_offsets.clear();
-        cache.system_prompt = if let (Some(snapshot), Some(prompt_key)) =
-            (state.run_snapshot.as_deref(), prompt_key)
-        {
+        cache.system_prompt = if let (Some(snapshot), Some(prompt_key)) = (
+            cookie_agent_client_state::rows::run_system_prompt(state),
+            prompt_key,
+        ) {
             if cookie_agent_client_state::rows::shows_system_prompt(state) {
                 let layout =
                     system_prompt_layout(state, snapshot, draft_agent, expanded, width, theme);
@@ -2288,8 +2288,10 @@ impl App {
             return EmptyConversation::NoSession;
         };
         let state = self.store.sessions.get(&viewed);
-        let shown =
-            state.is_some_and(|state| !state.transcript.is_empty() || state.run_snapshot.is_some());
+        let shown = state.is_some_and(|state| {
+            !state.transcript.is_empty()
+                || cookie_agent_client_state::rows::run_system_prompt(state).is_some()
+        });
         match self.store.session_loading(viewed) {
             Some(loading) if !shown => EmptyConversation::Loading(loading, self.clock_bucket()),
             _ if state.is_some() => EmptyConversation::Fresh,
@@ -2311,7 +2313,10 @@ impl App {
             || viewed.is_some_and(|session_id| self.store.sessions.contains_key(&session_id));
         let transcript_empty = viewed
             .and_then(|session_id| self.store.sessions.get(&session_id))
-            .is_none_or(|state| state.transcript.is_empty() && state.run_snapshot.is_none());
+            .is_none_or(|state| {
+                state.transcript.is_empty()
+                    && cookie_agent_client_state::rows::run_system_prompt(state).is_none()
+            });
         let descendant_events = self.viewed_descendant_events();
         let empty;
         let base: &dyn LineSource = if session_present && !transcript_empty {
@@ -2804,7 +2809,8 @@ impl App {
         // its own rows, empty-looking or not.
         Some((
             changed,
-            !(state.transcript.is_empty() && state.run_snapshot.is_none()),
+            !(state.transcript.is_empty()
+                && cookie_agent_client_state::rows::run_system_prompt(state).is_none()),
         ))
     }
 
@@ -3493,7 +3499,7 @@ pub(super) fn transcript_layout_viewed(
     let mut tool_rows = HashMap::new();
     let mut assistant_part_layout_passes = 0;
     let model_names = ModelDisplayNames::default();
-    if let Some(snapshot) = state.run_snapshot.as_deref() {
+    if let Some(snapshot) = cookie_agent_client_state::rows::run_system_prompt(state) {
         if cookie_agent_client_state::rows::shows_system_prompt(state) {
             append_item_layout(
                 &mut layout,

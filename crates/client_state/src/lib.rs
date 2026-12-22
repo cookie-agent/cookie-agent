@@ -1349,6 +1349,19 @@ pub struct AcpSessionView {
     pub system_prompt: Option<AcpSystemPrompt>,
 }
 
+/// The system prompt in force (`docs/site/specs/session-setup.md` section
+/// 5.2): the latest `system_prompt_composed` of any run, or a format-8
+/// `run_started.agent`'s if that is later, else the creation snapshot's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SystemPrompt {
+    /// The agent it was composed for: the run's `selection.agent`.
+    pub agent: AgentId,
+    pub composed_prompt: String,
+    pub prompt_fingerprint: cookie_agent_protocol::Sha256Digest,
+    /// A run's, rather than the one the session was created with.
+    pub from_run: bool,
+}
+
 /// The context cookie gave an ACP session, as the system prompt row shows
 /// it.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -1551,18 +1564,19 @@ pub struct SessionState {
     /// `None` covers both not-yet-fetched and unpriced usage; both hide the
     /// bottom-bar segment.
     pub estimated_cost_usd: Option<f64>,
-    /// Frozen producing agent of the latest accepted `RunStarted`.
+    /// The agent of the latest accepted `RunStarted` (`selection.agent`),
+    /// else the session's creation agent.
     pub run_agent: Option<AgentId>,
-    /// The complete frozen creation snapshot from `SessionCreated`,
-    /// including the exact frozen fallback chain. Delegated draft
-    /// projections derive only from this, never from live descriptors.
-    pub creation_agent: Option<Box<cookie_agent_protocol::AgentSnapshot>>,
+    /// The parent's models a delegated session inherited because its agent
+    /// names none: `session_created.inherited_models`, or in a format-8 log
+    /// the creation snapshot's chain, which admission reads the same way.
+    pub inherited_models: Vec<cookie_agent_protocol::ModelSelection>,
     /// The session this one was delegated from, from `SessionCreated`:
     /// its messages show as user messages sent via the parent agent
     /// ([`rows::producer_bubble`]).
     pub parent_session: Option<cookie_agent_protocol::SessionId>,
-    /// The complete frozen snapshot of the latest accepted `RunStarted`.
-    pub run_snapshot: Option<Box<cookie_agent_protocol::AgentSnapshot>>,
+    /// The system prompt in force.
+    pub system_prompt: Option<Box<SystemPrompt>>,
     /// Tool names of the latest `ModelToolsPublished`: what the model was
     /// last offered.
     pub model_tools: Option<std::sync::Arc<[String]>>,

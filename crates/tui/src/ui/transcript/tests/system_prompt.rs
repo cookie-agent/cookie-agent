@@ -101,7 +101,7 @@ async fn system_prompt_hover_covers_wrapped_item_rows_but_not_expanded_body() {
         .sessions
         .get_mut(&session)
         .unwrap()
-        .run_snapshot
+        .system_prompt
         .as_mut()
         .unwrap()
         .composed_prompt = "expanded body\n".repeat(40);
@@ -357,23 +357,22 @@ fn expanded_new_blocks_cap_rendering_and_keep_full_state() {
     let created = session_created(SessionId::new_v7(), 1);
     let EventPayload::SessionCreated {
         history_format: cookie_agent_protocol::HISTORY_FORMAT,
-        mut creation_agent,
+        creation_agent,
         ..
     } = created.payload
     else {
         unreachable!()
     };
-    creation_agent
-        .as_deref_mut()
-        .expect("a format-8 snapshot")
-        .composed_prompt = system_prompt.clone();
-    creation_agent
-        .as_deref_mut()
-        .expect("a format-8 snapshot")
-        .prompt_fingerprint = Sha256Digest::of_bytes(system_prompt.as_bytes());
+    let creation_agent = creation_agent.expect("a format-8 snapshot");
+    let shown = cookie_agent_client_state::SystemPrompt {
+        agent: creation_agent.agent.clone(),
+        composed_prompt: system_prompt.clone(),
+        prompt_fingerprint: Sha256Digest::of_bytes(system_prompt.as_bytes()),
+        from_run: true,
+    };
     let media_url = "x".repeat(MAX_EXPANDED_BODY_BYTES + 128);
     let state = SessionState {
-        run_snapshot: creation_agent,
+        system_prompt: Some(Box::new(shown)),
         transcript: vec![
             TranscriptItem::Compaction {
                 failed_native: None,
@@ -475,9 +474,9 @@ fn expanded_new_blocks_cap_rendering_and_keep_full_state() {
     assert!(system_control_bytes <= MAX_SYSTEM_PROMPT_BODY_BYTES);
     assert_eq!(
         state
-            .run_snapshot
+            .system_prompt
             .as_ref()
-            .expect("run snapshot")
+            .expect("the prompt in force")
             .composed_prompt,
         system_prompt
     );

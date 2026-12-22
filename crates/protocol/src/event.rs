@@ -413,8 +413,9 @@ pub struct SessionMeta {
     /// and, for a root, permission mode (client protocol 6.0.0). Empty from
     /// a session whose metadata an older build wrote and that has recorded
     /// nothing since.
+    // Boxed: clients hold `SessionMeta` by value in many places.
     #[serde(default, skip_serializing_if = "crate::SessionMetaSettings::is_empty")]
-    pub settings: crate::SessionMetaSettings,
+    pub settings: Box<crate::SessionMetaSettings>,
     /// Whether the root session has a finished turn, an approval, or a
     /// question the user has not seen
     /// (`docs/site/specs/unread-sessions.md`, client protocol 1.51.0): it
@@ -585,7 +586,7 @@ impl<'de> Deserialize<'de> for SessionMeta {
             cron: w.cron,
             webhook: w.webhook,
             held: w.held,
-            settings: w.settings,
+            settings: Box::new(w.settings),
             unread: w.unread,
             pinned: w.pinned,
             archived_at: w.archived_at,

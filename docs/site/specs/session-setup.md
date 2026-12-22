@@ -578,7 +578,11 @@ own.
    daemon (`SessionMeta.settings` worked out from the folds whenever they
    change and never stored in the state file, so `STATE_VERSION` stays;
    run selections and snapshots read from the projection's runs), and 3b,
-   the clients, with no wire change.
+   the clients, with no wire change. A session not written since the
+   upgrade lists with empty `settings` until its next write, so in phase 3
+   the clients keep the model draft and tool exposure on the event folds,
+   which the daemon still writes; 3b moves the system prompt row, run
+   attribution, and the delegated picker.
 4. **The settings file and format 9.** `SessionSettings` in the store
    (read, synced replace, fork copy, revert's model write, derivation on
    conversion and read-only open); the engine writes it instead of the
@@ -591,6 +595,13 @@ own.
    upgrade. A new root's file records the permission mode it was created
    with (the configured default when its creator picks none); a format-8
    tree that recorded no mode reads as `auto_approve`, as it always has.
+   Conversion also refreshes each session's `metadata` cache, so every
+   `SessionMeta` carries its settings. The clients' model draft and tool
+   exposure then read `SessionMeta.settings` alone, without the event
+   folds they fall back to in phase 3, and the draft's pick detection moves
+   with them: this client's pick is confirmed by the `session.select_model`
+   result, another client's arrives as a `sessions.changed` upsert, since
+   no `session_model_selected` is written.
 5. **The lean records.** `run_started` of 5.1, `system_prompt_composed` at
    refresh points, `session_created` and `delegation_reserved` of 5.3, the
    validator of 5.5, `blobs.rs` writing no `run_started` blobs.

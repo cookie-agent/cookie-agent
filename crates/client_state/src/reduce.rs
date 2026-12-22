@@ -572,25 +572,37 @@ pub(super) fn reduce_event_from(
             state.active_run = run_id;
             state.run_input_rows.clear();
             state.run_turns = 0;
+            // A format-8 run carries its composed prompt; a later one keeps
+            // the prompt in force.
+            if let Some(agent) = agent {
+                state.system_prompt = Some(Box::new(crate::SystemPrompt {
+                    agent: selection.agent.clone(),
+                    composed_prompt: agent.composed_prompt,
+                    prompt_fingerprint: agent.prompt_fingerprint,
+                    from_run: true,
+                }));
+            }
             state.run_agent = Some(selection.agent);
-            state.run_snapshot = agent;
             state.agent_md_previous_run = std::mem::take(&mut state.agent_md_latest_run);
             state.agent_md_sources.clear();
             state.agent_md_row = None;
         }
-        // A checkpoint inside the run composed its system prompt afresh: the
-        // system prompt row shows the one its requests now carry.
+        // A run composed its system prompt afresh: it is in force until the
+        // next one, whatever run wrote it.
         EventPayload::SystemPromptComposed {
             composed_prompt,
             prompt_fingerprint,
             ..
         } => {
             if run_id.is_some()
-                && state.active_run == run_id
-                && let Some(snapshot) = state.run_snapshot.as_mut()
+                && let Some(agent) = state.run_agent.clone()
             {
-                snapshot.composed_prompt = composed_prompt;
-                snapshot.prompt_fingerprint = prompt_fingerprint;
+                state.system_prompt = Some(Box::new(crate::SystemPrompt {
+                    agent,
+                    composed_prompt,
+                    prompt_fingerprint,
+                    from_run: true,
+                }));
             }
         }
         EventPayload::UserInputAdmitted { content, .. } => {
@@ -2003,7 +2015,9 @@ pub(super) fn reduce_event_from(
         }
         EventPayload::SessionCreated {
             cwd_identity,
+            creation_selection,
             creation_agent,
+            inherited_models,
             origin,
             ..
         } => {
@@ -2014,12 +2028,29 @@ pub(super) fn reduce_event_from(
                 cookie_agent_protocol::SessionOrigin::Root => None,
             };
             // Before any run starts, attempts (for example title generation)
-            // attribute to the creation agent's frozen identity.
+            // attribute to the creation agent.
             if state.run_agent.is_none() {
-                state.run_agent = creation_agent.as_ref().map(|agent| agent.agent.clone());
+                state.run_agent = Some(creation_selection.agent.clone());
+            }
+            state.inherited_models = match &creation_agent {
+                Some(agent) if inherited_models.is_empty() => agent
+                    .fallback_chain
+                    .iter()
+                    .map(|binding| binding.selection.clone())
+                    .collect(),
+                _ => inherited_models,
+            };
+            if state.system_prompt.is_none()
+                && let Some(agent) = creation_agent
+            {
+                state.system_prompt = Some(Box::new(crate::SystemPrompt {
+                    agent: creation_selection.agent,
+                    composed_prompt: agent.composed_prompt,
+                    prompt_fingerprint: agent.prompt_fingerprint,
+                    from_run: false,
+                }));
             }
             state.cwd_identity = Some(cwd_identity);
-            state.creation_agent = creation_agent;
             state.created_at = Some(timestamp);
         }
         EventPayload::ModelRequestPrepared { .. } => {

@@ -197,7 +197,7 @@ fn settings(state: &SessionState) -> String {
     format!(
         "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}",
         state.created_at,
-        state.creation_agent.as_ref().map(|agent| &agent.agent),
+        state.system_prompt,
         state.run_agent,
         state.active_run,
         state.model_tools,
@@ -1201,11 +1201,11 @@ fn a_reply_has_its_cut_once_its_run_finishes_and_keeps_later_settings() {
     assert_eq!(store.sessions[&session_id].reply_cut(item), Some(51));
 }
 
-/// A prompt a checkpoint inside the running run composed replaces the one the
-/// system prompt row shows, and the row's fingerprint, which keys its cache,
-/// with it; a record of another run changes nothing.
+/// A composed prompt is the one the system prompt row shows, with the
+/// fingerprint that keys its cache, and stays in force through a later run
+/// that composes none (`docs/site/specs/session-setup.md` section 5.2).
 #[test]
-fn a_prompt_composed_inside_a_run_is_the_one_its_row_shows() {
+fn a_composed_prompt_stays_in_force_until_the_next() {
     let events = log(CODING);
     let end = events
         .iter()
@@ -1214,43 +1214,42 @@ fn a_prompt_composed_inside_a_run_is_the_one_its_row_shows() {
     let run = events[end].run_id;
     let mut running = events[..end].to_vec();
     let template = (*running[end - 1]).clone();
-    let composed = |seq: u64, run_id, text: &str| {
-        Arc::new(StoredEvent {
-            seq,
-            run_id,
-            payload: EventPayload::SystemPromptComposed {
-                composed_prompt: text.into(),
-                prompt_fingerprint: cookie_agent_protocol::Sha256Digest::of_bytes(text.as_bytes()),
-                blocks: None,
-            },
-            ..template.clone()
-        })
-    };
-    running.push(composed(
-        running.last().unwrap().seq + 1,
-        Some(cookie_agent_protocol::RunId::new_v7()),
-        "another run's",
-    ));
-    let before = reduce_session_events(running[0].session_id, 0, &running);
-    let shown = before.run_snapshot.as_deref().unwrap();
-    assert_ne!(shown.composed_prompt, "another run's");
-    running.push(composed(
-        running.last().unwrap().seq + 1,
-        run,
-        "composed afresh",
-    ));
+    running.push(Arc::new(StoredEvent {
+        seq: running.last().unwrap().seq + 1,
+        run_id: run,
+        payload: EventPayload::SystemPromptComposed {
+            composed_prompt: "composed afresh".into(),
+            prompt_fingerprint: cookie_agent_protocol::Sha256Digest::of_bytes(b"composed afresh"),
+            blocks: None,
+        },
+        ..template
+    }));
     let after = reduce_session_events(running[0].session_id, 0, &running);
-    let shown = after.run_snapshot.as_deref().unwrap();
+    let shown = after.system_prompt.as_ref().unwrap();
     assert_eq!(shown.composed_prompt, "composed afresh");
     assert_eq!(
         shown.prompt_fingerprint,
         cookie_agent_protocol::Sha256Digest::of_bytes(b"composed afresh")
     );
-    assert_eq!(
-        shown.agent,
-        before.run_snapshot.as_deref().unwrap().agent,
-        "the rest of the run's agent stays"
-    );
+    assert_eq!(Some(&shown.agent), after.run_agent.as_ref());
+    assert!(shown.from_run);
+    // The run ends, and a later run starts with no snapshot and no prompt of
+    // its own: the prompt stays.
+    running.push(events[end].clone());
+    let started = events
+        .iter()
+        .find(|event| matches!(event.payload, EventPayload::RunStarted { .. }))
+        .unwrap();
+    let mut next = (**started).clone();
+    next.seq = running.last().unwrap().seq + 1;
+    next.run_id = Some(cookie_agent_protocol::RunId::new_v7());
+    let EventPayload::RunStarted { agent, .. } = &mut next.payload else {
+        unreachable!()
+    };
+    *agent = None;
+    running.push(Arc::new(next));
+    let later = reduce_session_events(running[0].session_id, 0, &running);
+    assert_eq!(later.system_prompt, after.system_prompt);
 }
 
 /// What a recorder keeps of a tail answer and what arrives after it, folded

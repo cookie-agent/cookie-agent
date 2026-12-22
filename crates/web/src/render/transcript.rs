@@ -5285,20 +5285,11 @@ mod tests {
         // Nothing to pin before the session's agent is known.
         assert!(pinned_rows(&state, &expanded, None).is_none());
         let primary = cookie_agent_protocol::AgentId::new("primary").unwrap();
-        state.run_snapshot = Some(Box::new(cookie_agent_protocol::AgentSnapshot {
+        state.system_prompt = Some(Box::new(cookie_agent_client_state::SystemPrompt {
             agent: primary.clone(),
-            mode: cookie_agent_protocol::AgentMode::Primary,
-            description: "Test primary agent".into(),
-            document_source: cookie_agent_protocol::AgentDocumentSource::User,
-            document_fingerprint: cookie_agent_protocol::Sha256Digest::of_bytes(b"document"),
             composed_prompt: "You help.\n  Indented <b>line</b>".into(),
             prompt_fingerprint: cookie_agent_protocol::Sha256Digest::of_bytes(b"prompt"),
-            max_output_tokens: 0,
-            permissions: Vec::new(),
-            delegation: None,
-            fallback_chain: Vec::new(),
-            selected_suffix_start: 0,
-            exposure: Default::default(),
+            from_run: true,
         }));
         state.model_tools = Some(std::sync::Arc::from(vec![
             "read".to_owned(),

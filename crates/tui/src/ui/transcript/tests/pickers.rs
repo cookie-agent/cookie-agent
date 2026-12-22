@@ -733,16 +733,6 @@ async fn committed_fallback_updates_next_draft_but_preserves_explicit_picker_res
         .await;
     }
     assert_eq!(app.draft.as_ref().unwrap().model, b.selection);
-    assert_eq!(
-        app.store.sessions[&session]
-            .run_snapshot
-            .as_ref()
-            .unwrap()
-            .selected_suffix()[0]
-            .selection,
-        a.selection,
-        "frozen run history is unchanged"
-    );
     app.set_draft_model(a.selection.model.clone());
     assert!(app.draft_reset_fallback);
     committed.seq = 4;

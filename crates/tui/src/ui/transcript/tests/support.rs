@@ -2227,18 +2227,20 @@ pub(crate) async fn expansion_scroll_app(kind: &str) -> (App, SessionId, BlockId
                     commit: checkpoint_commit(&body),
                 },
                 "system" => {
-                    let EventPayload::RunStarted { mut agent, .. } =
+                    let EventPayload::RunStarted { agent, .. } =
                         run_started_with_suffix(session, 1, run_id(), vec![resolved_model(None)])
                             .payload
                     else {
                         unreachable!()
                     };
-                    agent
-                        .as_deref_mut()
-                        .expect("a format-8 snapshot")
-                        .composed_prompt = body.clone();
+                    let agent = agent.expect("a format-8 snapshot");
                     let state = SessionState {
-                        run_snapshot: agent,
+                        system_prompt: Some(Box::new(cookie_agent_client_state::SystemPrompt {
+                            agent: agent.agent,
+                            composed_prompt: body.clone(),
+                            prompt_fingerprint: agent.prompt_fingerprint,
+                            from_run: true,
+                        })),
                         ..SessionState::default()
                     };
                     app.store.sessions.insert(session, state);

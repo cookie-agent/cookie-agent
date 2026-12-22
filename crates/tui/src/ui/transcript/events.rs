@@ -233,7 +233,7 @@ pub(super) fn discarded_producer_message_layout(
 
 pub(super) fn system_prompt_layout(
     state: &cookie_agent_client_state::SessionState,
-    snapshot: &cookie_agent_protocol::AgentSnapshot,
+    snapshot: &cookie_agent_client_state::SystemPrompt,
     draft_agent: Option<&AgentId>,
     expanded: Option<&HashSet<BlockId>>,
     width: u16,

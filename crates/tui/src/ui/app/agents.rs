@@ -526,35 +526,35 @@ impl App {
             })
     }
 
-    /// The authoritative exact selections for the watched delegated
-    /// session: the selected suffix of the latest `RunStarted` snapshot
-    /// (after any run-selection head-variant override), falling back to the
-    /// creation snapshot's suffix only before any run. Empty-chain inherited
-    /// children carry the inherited exact suffix frozen at delegation
-    /// admission. Live descriptors are never consulted.
-    pub(super) fn persisted_chain(&self) -> Option<Vec<ModelSelection>> {
+    /// The models the watched delegated session may run on, in the order
+    /// its next run falls back along them: its current model, then its
+    /// agent's current list; or, when its agent names none, the models it
+    /// inherited (`docs/site/specs/session-setup.md` decision 4).
+    pub(super) fn delegated_models(&self) -> Option<Vec<ModelSelection>> {
         if self.watching_root_session() {
             return None;
         }
-        let session_id = self.selected?;
-        let state = self.store.sessions.get(&session_id)?;
-        let snapshot = state
-            .run_snapshot
-            .as_ref()
-            .or(state.creation_agent.as_ref())?;
-        Some(
-            snapshot
-                .selected_suffix()
-                .iter()
-                .map(|binding| binding.selection.clone())
-                .collect(),
-        )
+        let state = self.store.sessions.get(&self.selected?)?;
+        let selection = state.model_selection.selection.as_ref().or_else(|| {
+            self.selected_session_meta()
+                .map(|meta| &meta.creation_selection)
+        })?;
+        let list = self
+            .agents
+            .iter()
+            .find(|agent| agent.id == selection.agent)
+            .map(|agent| agent.resolved_fallback.clone())
+            .filter(|list| !list.is_empty());
+        Some(match list {
+            Some(list) => cookie_agent_protocol::model_first(&selection.model, list),
+            None => state.inherited_models.clone(),
+        })
     }
 
-    /// The exact frozen variant selection for a model in the persisted
-    /// delegated chain.
-    pub(super) fn persisted_chain_selection(&self, model: &ModelKey) -> Option<ModelSelection> {
-        self.persisted_chain().and_then(|chain| {
+    /// The exact variant selection for a model of the delegated session's
+    /// list.
+    pub(super) fn delegated_model_selection(&self, model: &ModelKey) -> Option<ModelSelection> {
+        self.delegated_models().and_then(|chain| {
             chain
                 .into_iter()
                 .find(|selection| &selection.model == model)
@@ -562,7 +562,8 @@ impl App {
     }
 
     /// Models listed for the draft: every coherent global descriptor for root
-    /// sessions; the persisted frozen suffix for delegated sessions.
+    /// sessions; the session's list ([`Self::delegated_models`]) for
+    /// delegated sessions.
     pub(in crate::ui) fn draft_models(&self) -> Vec<ModelSelection> {
         // Onboarding chooses among every available model, whatever the
         // session on screen.
@@ -574,7 +575,7 @@ impl App {
                 .collect();
         }
         if self.new_session_draft.is_none() && !self.watching_root_session() {
-            return self.persisted_chain().unwrap_or_default();
+            return self.delegated_models().unwrap_or_default();
         }
         let draft = self.new_session_draft.as_ref().or(self.draft.as_ref());
         self.models
@@ -592,7 +593,7 @@ impl App {
 
     /// Configured providers' unavailable models matching the model search,
     /// listed after the selectable models but never selectable. Delegated
-    /// sessions only ever offer their frozen suffix, so they list none.
+    /// sessions only ever offer their own list, so they list none.
     pub(in crate::ui) fn filtered_unavailable_models(
         &self,
     ) -> Vec<(
@@ -656,7 +657,7 @@ impl App {
             && !self.watching_root_session()
         {
             return self
-                .persisted_chain_selection(model)
+                .delegated_model_selection(model)
                 .map(|selection| vec![selection.variant])
                 .unwrap_or_default();
         }
@@ -829,13 +830,13 @@ impl App {
             self.publish_draft_selection();
             return;
         }
-        // Delegated sessions resolve only against the persisted frozen
-        // suffix; root sessions use the complete live catalog and select the
-        // chosen model's resolved default variant.
+        // Delegated sessions resolve only against their list; root sessions
+        // use the complete live catalog and select the chosen model's
+        // resolved default variant.
         let selection = if targets_new_session
             || self.watching_root_session()
             || self.selected.is_none()
-            || self.persisted_chain_selection(&draft.model.model).is_none()
+            || self.delegated_model_selection(&draft.model.model).is_none()
             || self
                 .agents
                 .iter()
@@ -849,7 +850,7 @@ impl App {
             self.model_descriptor(&model)
                 .map(Self::default_model_selection)
         } else {
-            self.persisted_chain_selection(&model)
+            self.delegated_model_selection(&model)
         };
         let Some(selection) = selection else {
             self.status = format!("model {model} is not available for agent {}", draft.agent);
@@ -886,7 +887,7 @@ impl App {
         if !targets_new_session
             && !self.watching_root_session()
             && self
-                .persisted_chain_selection(&draft.model.model)
+                .delegated_model_selection(&draft.model.model)
                 .is_none_or(|selection| selection.variant != variant)
         {
             return;

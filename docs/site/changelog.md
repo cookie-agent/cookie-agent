@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Changed: a subagent's model picker in the [terminal client](clients/tui.md) lists its agent's current models, its own model first, instead of the ones the subagent was created with.
 - Upgrading: client protocol 6.0.0 and plugin protocol 5.0.0 make a run's frozen agent snapshot optional and report a session's model, tool exposure, and permission mode in its `settings`; update clients and plugins of your own along with the daemon ([protocol changelog](reference/protocol-changelog.md#600)).
 - Fixed: when you switch machines in Files, the [web app](clients/web.md#files) and [TUI](clients/tui.md#files) show the new machine even if the previous runtime is still connecting.
 - Changed: a new session tree starts in [`auto-approve-y`](concepts/permissions.md#modes-and-approvals) unless `[approval] default_mode` says otherwise; existing sessions keep their mode.

@@ -65,14 +65,7 @@ async fn goal_activation_keeps_run_a_frozen_until_modeled_run_b_events_arrive() 
         run_a_projection[0].0,
         attribution(None).header(&crate::state::ModelDisplayNames::default())
     );
-    assert_eq!(
-        app.store.sessions[&session]
-            .run_snapshot
-            .as_ref()
-            .expect("run A snapshot")
-            .agent,
-        agent_id()
-    );
+    assert_eq!(app.store.sessions[&session].run_agent, Some(agent_id()));
 
     app.run_command(SlashCommand::Preset).await;
     app.choose_picker_entry(1).await;
@@ -141,15 +134,6 @@ async fn goal_activation_keeps_run_a_frozen_until_modeled_run_b_events_arrive() 
         after_goal_result.contains("primary • Catalog other/model-b[high]"),
         "{after_goal_result}"
     );
-    assert_eq!(
-        app.store.sessions[&session]
-            .run_snapshot
-            .as_ref()
-            .expect("still run A snapshot")
-            .fallback_chain[0]
-            .selection,
-        resolved_model(None).selection
-    );
 
     let mut resolved_b = resolved_model(Some("high"));
     resolved_b.provider_id = model_b.key.provider_id();
@@ -199,24 +183,6 @@ async fn goal_activation_keeps_run_a_frozen_until_modeled_run_b_events_arrive() 
     let state = &app.store.sessions[&session];
     assert_eq!(assistant_projection(state), run_a_projection);
     assert_eq!(state.active_run, Some(run_b));
-    assert_eq!(
-        state
-            .run_snapshot
-            .as_ref()
-            .expect("run B snapshot")
-            .fallback_chain[0]
-            .selection,
-        resolved_b.selection
-    );
-    assert_eq!(
-        state
-            .run_snapshot
-            .as_ref()
-            .expect("run B snapshot")
-            .selected_suffix()[0]
-            .selection,
-        resolved_b.selection
-    );
 
     assert!(app.store.apply_event(attempt_b_started));
     let expected_b_header = FrozenAssistantAttribution {
@@ -670,7 +636,7 @@ async fn watched_session_change_rebinds_the_draft_without_carrying_root_into_chi
 }
 
 #[tokio::test]
-async fn empty_chain_inherited_child_uses_the_persisted_frozen_suffix() {
+async fn empty_chain_child_offers_the_models_it_inherited() {
     let mut app = test_app().await;
     app.agents = vec![descriptor("primary", true)];
     app.models = vec![model_descriptor()];
@@ -683,75 +649,69 @@ async fn empty_chain_inherited_child_uses_the_persisted_frozen_suffix() {
             children: Vec::new(),
         }],
     });
-    // An empty-chain child inherits the invoking parent's active frozen
-    // suffix at admission: here the suffix begins at the second chain
-    // entry, so only the suffix head is selectable.
-    let inherited_head = resolved_model(Some("high"));
-    let inherited_next = resolved_model(Some("fast"));
+    // The child's agent names no models: it runs on the parent's models it
+    // inherited, here those of a format-8 creation snapshot.
     assert!(app.store.apply_event(session_created_with(
         child,
         1,
         "worker",
-        vec![resolved_model(None), inherited_head, inherited_next],
-        1,
+        vec![resolved_model(Some("high")), resolved_model(Some("fast"))],
+        0,
     )));
     app.set_selected_session(child);
-    let models = app.draft_models();
-    assert_eq!(models.len(), 2, "only the inherited frozen suffix");
+    let variants = |models: Vec<ModelSelection>| {
+        models
+            .into_iter()
+            .map(|model| model.variant.map(|variant| variant.as_str().to_owned()))
+            .collect::<Vec<_>>()
+    };
     assert_eq!(
-        models[0].variant.as_ref().map(|variant| variant.as_str()),
-        Some("high")
+        variants(app.draft_models()),
+        vec![Some("high".to_owned()), Some("fast".to_owned())]
     );
-    assert_eq!(
-        models[1].variant.as_ref().map(|variant| variant.as_str()),
-        Some("fast")
-    );
-    // The draft is pinned to the suffix head even though the creation
-    // selection names an earlier chain entry.
     let draft = app.draft.as_ref().expect("delegated draft");
     assert_eq!(draft.agent.as_str(), "worker");
     assert_eq!(
         draft.model.variant.as_ref().map(|variant| variant.as_str()),
         Some("high")
     );
-    // Model picking stays within the persisted chain: an out-of-chain
-    // model is rejected, a chain member is accepted exactly.
-    app.set_draft_model(model_key());
-    assert!(
-        app.status.contains("not in agent worker's fallback chain")
-            || app
-                .draft
-                .as_ref()
-                .is_some_and(|draft| draft.model.variant.is_some())
-    );
-    // Live descriptor changes never reinterpret the persisted chain.
-    app.agents.clear();
-    let models = app.draft_models();
-    assert_eq!(models.len(), 2);
-    // A full replay keeps the persisted projection authoritative.
+    // A format-9 creation records the inherited models and no snapshot.
     let mut store = StateStore::default();
-    assert!(store.apply_event(session_created_with(
-        child,
-        1,
-        "worker",
-        vec![resolved_model(None)],
-        0,
-    )));
-    let state = &store.sessions[&child];
+    let mut created = session_created_with(child, 1, "worker", vec![resolved_model(None)], 0);
+    let EventPayload::SessionCreated {
+        creation_agent,
+        inherited_models,
+        ..
+    } = &mut created.payload
+    else {
+        unreachable!()
+    };
+    *creation_agent = None;
+    *inherited_models = vec![resolved_model(Some("fast")).selection];
+    assert!(store.apply_event(created));
     assert_eq!(
-        state
-            .creation_agent
-            .as_ref()
-            .map(|snapshot| snapshot.fallback_chain.len()),
-        Some(1)
+        store.sessions[&child].inherited_models,
+        vec![resolved_model(Some("fast")).selection]
     );
 }
 
 #[tokio::test]
-async fn selected_suffix_head_variant_override_persists_through_replay() {
+async fn a_delegated_session_offers_its_agents_current_models_with_its_own_first() {
     let mut app = test_app().await;
-    app.agents = vec![descriptor("primary", true)];
-    app.models = vec![model_descriptor()];
+    let other = catalog_model("other/model-b", &[], None);
+    let mut worker = descriptor("worker", false);
+    worker.resolved_fallback = vec![
+        ModelSelection {
+            model: model_key(),
+            variant: None,
+        },
+        ModelSelection {
+            model: other.key.clone(),
+            variant: None,
+        },
+    ];
+    app.agents = vec![descriptor("primary", true), worker];
+    app.models = vec![model_descriptor(), other.clone()];
     let root = SessionId::new_v7();
     let child = SessionId::new_v7();
     app.tree = Some(SessionTree {
@@ -761,74 +721,29 @@ async fn selected_suffix_head_variant_override_persists_through_replay() {
             children: Vec::new(),
         }],
     });
-    let run = run_id();
-    // The creation chain resolves the head to base; the run selection
-    // overrode the head to the exact `high` variant. The authoritative
-    // suffix carries the override directly.
-    assert!(app.store.apply_event(session_created_with(
-        child,
-        1,
-        "worker",
-        vec![resolved_model(None), resolved_model(Some("fast"))],
-        0,
-    )));
-    assert!(app.store.apply_event(run_started_with_suffix(
-        child,
-        2,
-        run,
-        vec![resolved_model(Some("high")), resolved_model(Some("fast"))],
-    )));
+    // The child was created on the second model of the list, with the list
+    // the agent had then frozen in its snapshot.
+    let mut on_other = resolved_model(None);
+    on_other.selection.model = other.key.clone();
+    assert!(
+        app.store
+            .apply_event(session_created_with(child, 1, "worker", vec![on_other], 0,))
+    );
     app.set_selected_session(child);
-    // The delegated pickers derive from the exact persisted suffix: the
-    // overridden head variant, never the reconstructed base.
-    let models = app.draft_models();
-    assert_eq!(models.len(), 2);
-    assert_eq!(
-        models[0].variant.as_ref().map(|variant| variant.as_str()),
-        Some("high")
-    );
-    let draft = app.draft.as_ref().expect("delegated draft");
-    assert_eq!(
-        draft.model.variant.as_ref().map(|variant| variant.as_str()),
-        Some("high")
-    );
-    // Variant cycling for the selected head is fixed to its one exact
-    // persisted selection, not live descriptor variants.
-    assert_eq!(
-        app.draft_variants()
-            .iter()
-            .map(|variant| variant.as_ref().map(|id| id.as_str()))
-            .collect::<Vec<_>>(),
-        vec![Some("high")]
-    );
-    // A full replay keeps the exact suffix authoritative.
-    let mut store = StateStore::default();
-    assert!(store.apply_event(session_created_with(
-        child,
-        1,
-        "worker",
-        vec![resolved_model(None), resolved_model(Some("fast"))],
-        0,
-    )));
-    assert!(store.apply_event(run_started_with_suffix(
-        child,
-        2,
-        run,
-        vec![resolved_model(Some("high")), resolved_model(Some("fast"))],
-    )));
-    let suffix = store.sessions[&child]
-        .run_snapshot
-        .as_ref()
-        .expect("persisted run snapshot")
-        .selected_suffix();
-    assert_eq!(
-        suffix[0]
-            .selection
-            .variant
-            .as_ref()
-            .map(|variant| variant.as_str()),
-        Some("high")
-    );
+    let keys = |app: &App| {
+        app.draft_models()
+            .into_iter()
+            .map(|model| model.model)
+            .collect::<Vec<_>>()
+    };
+    // Its model first, then the rest of the agent's current list.
+    assert_eq!(keys(&app), vec![other.key.clone(), model_key()]);
+    // An edited list reaches the picker: the frozen snapshot does not pin it.
+    app.agents[1].resolved_fallback = vec![ModelSelection {
+        model: other.key.clone(),
+        variant: None,
+    }];
+    assert_eq!(keys(&app), vec![other.key]);
 }
 
 #[tokio::test]
