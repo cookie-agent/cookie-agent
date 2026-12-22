@@ -363,11 +363,17 @@ fn expanded_new_blocks_cap_rendering_and_keep_full_state() {
     else {
         unreachable!()
     };
-    creation_agent.composed_prompt = system_prompt.clone();
-    creation_agent.prompt_fingerprint = Sha256Digest::of_bytes(system_prompt.as_bytes());
+    creation_agent
+        .as_deref_mut()
+        .expect("a format-8 snapshot")
+        .composed_prompt = system_prompt.clone();
+    creation_agent
+        .as_deref_mut()
+        .expect("a format-8 snapshot")
+        .prompt_fingerprint = Sha256Digest::of_bytes(system_prompt.as_bytes());
     let media_url = "x".repeat(MAX_EXPANDED_BODY_BYTES + 128);
     let state = SessionState {
-        run_snapshot: Some(creation_agent),
+        run_snapshot: creation_agent,
         transcript: vec![
             TranscriptItem::Compaction {
                 failed_native: None,
@@ -504,8 +510,14 @@ fn system_prompt_is_hidden_until_first_run_then_uses_latest_snapshot() {
         let EventPayload::RunStarted { agent, .. } = &mut started.payload else {
             unreachable!()
         };
-        agent.composed_prompt = prompt.into();
-        agent.prompt_fingerprint = Sha256Digest::of_bytes(prompt.as_bytes());
+        agent
+            .as_deref_mut()
+            .expect("a format-8 snapshot")
+            .composed_prompt = prompt.into();
+        agent
+            .as_deref_mut()
+            .expect("a format-8 snapshot")
+            .prompt_fingerprint = Sha256Digest::of_bytes(prompt.as_bytes());
         assert!(store.apply_event(started));
     }
     let latest =
@@ -645,7 +657,7 @@ async fn session_switch_during_new_rebinds_provenance_without_draft_transfer() {
     };
     let reviewer = AgentId::new("reviewer").expect("reviewer");
     selection.agent = reviewer.clone();
-    agent.agent = reviewer.clone();
+    agent.as_deref_mut().expect("a format-8 snapshot").agent = reviewer.clone();
     assert!(app.store.apply_event(forked_run));
     let mut forked_meta = session_meta(forked);
     forked_meta.creation_selection.agent = reviewer;

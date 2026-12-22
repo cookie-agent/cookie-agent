@@ -126,7 +126,7 @@ pub(super) fn refold(
     if previous.is_none()
         && let Some(folds) = log.opened_folds()
     {
-        return Ok(SessionProjection { folds, log });
+        return Ok(SessionProjection::new(folds, log));
     }
     let folded = projection_fold_with(Arc::clone(&log), previous)?;
     // A log that read its whole file for this fold lets go here of what its
@@ -144,10 +144,7 @@ pub(crate) fn assert_opened_folds_as_parsed(
     parsed: &Arc<EventLog>,
 ) {
     let whole = projection_fold(Arc::clone(parsed)).expect("reference fold");
-    let opened = SessionProjection {
-        folds,
-        log: Arc::clone(log),
-    };
+    let opened = SessionProjection::new(folds, Arc::clone(log));
     assert_projection_equivalent(&opened, &whole);
     assert_eq!(
         serde_json::to_vec(&opened.folds).expect("folds serialize"),
@@ -203,6 +200,7 @@ fn projection_fold_with(
             "a full fold applies every event"
         );
     }
+    projection.refresh_settings();
     Ok(projection)
 }
 
@@ -308,6 +306,8 @@ impl ProjectionFolds {
             cwd_identity,
             creation_selection,
             creation_agent: created_with,
+            delegation_ceiling: _,
+            inherited_models: _,
             revisions,
             cron,
             webhook,
@@ -317,6 +317,7 @@ impl ProjectionFolds {
         };
         Some(Self {
             meta: SessionMeta {
+                settings: Default::default(),
                 cache_compaction: None,
                 archived_at: None,
                 needs_you: Vec::new(),
@@ -353,8 +354,11 @@ impl ProjectionFolds {
                 unread: false,
                 pinned: false,
             },
-            creation_agent: creation_agent
-                .unwrap_or_else(|| Arc::new(created_with.as_ref().clone())),
+            // History format 8 and older records the creation agent.
+            creation_agent: match creation_agent {
+                Some(creation_agent) => creation_agent,
+                None => Arc::new(created_with.as_deref()?.clone()),
+            },
             status: SessionStatus::Idle,
             usage: None,
             usage_rollup: UsageRollup::default(),
@@ -712,12 +716,14 @@ impl ProjectionFolds {
                         client_run_id: client_run_id.clone(),
                         input: None,
                         selection: selection.clone(),
+                        // A run of history format 8 and older records its
+                        // agent; the store's validator refuses one that
+                        // does not.
                         agent: previous
                             .and_then(|previous| previous.runs.get(&run_id))
-                            .map_or_else(
-                                || Arc::new(agent.as_ref().clone()),
-                                |run| run.agent.clone(),
-                            ),
+                            .map(|run| run.agent.clone())
+                            .or_else(|| agent.as_deref().cloned().map(Arc::new))
+                            .unwrap_or_else(|| self.creation_agent.clone()),
                         status: SessionStatus::Running,
                         final_text: None,
                         pending_calls: HashMap::new(),

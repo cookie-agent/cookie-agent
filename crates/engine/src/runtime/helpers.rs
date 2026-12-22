@@ -97,7 +97,7 @@ impl Engine {
         let log = &projection.log;
         let prompt = |event: &cookie_agent_protocol::StoredEvent| match &event.payload {
             Event::RunStarted { agent, .. } if event.run_id == Some(run_id) => {
-                Some(agent.composed_prompt.clone())
+                agent.as_ref().map(|agent| agent.composed_prompt.clone())
             }
             Event::SystemPromptComposed {
                 composed_prompt, ..
@@ -112,7 +112,7 @@ impl Engine {
             .and_then(|event| prompt(event));
         match latest {
             Some(prompt) => Some(prompt),
-            None => log.history()?.last_map_ok(prompt)?,
+            None => log.history_for_run(Some(run_id)).last_map_ok(prompt)?,
         }
         .ok_or(EngineError::MissingRun(run_id))
     }

@@ -680,7 +680,7 @@ impl Engine {
         let run_started = Event::RunStarted {
             client_run_id: params.client_run_id.clone(),
             selection: params.selection.clone(),
-            agent: Box::new(run_policy.agent.clone()),
+            agent: Some(Box::new(run_policy.agent.clone())),
             // The log drops them again when they equal the latest it records.
             revisions: Some(policy::runtime_revisions(
                 &run_policy.runtime,

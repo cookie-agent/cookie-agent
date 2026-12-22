@@ -400,6 +400,8 @@ impl Engine {
             super::delegation::handles::random_hex,
         )?;
         let creation = Event::SessionCreated {
+            delegation_ceiling: None,
+            inherited_models: Vec::new(),
             cron: cron.clone(),
             webhook,
             history_format: cookie_agent_protocol::HISTORY_FORMAT,
@@ -407,7 +409,7 @@ impl Engine {
             short_id,
             cwd_identity: cwd_identity.clone(),
             creation_selection: selection.clone(),
-            creation_agent: Box::new(policy.agent.clone()),
+            creation_agent: Some(Box::new(policy.agent.clone())),
             revisions: crate::policy::runtime_revisions(
                 &runtime,
                 runtime.current_manifest.revision.clone(),

@@ -3322,7 +3322,15 @@
         {
           "properties": {
             "creation_agent": {
-              "$ref": "#/$defs/AgentSnapshot"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AgentSnapshot"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The session's agent as it was frozen at creation, written by\nhistory format 8 and older (optional since client protocol 6.0.0):\nthe session's setup is its selection resolved against the agent's\ncurrent definition."
             },
             "creation_selection": {
               "$ref": "#/$defs/RunSelection"
@@ -3345,11 +3353,28 @@
               "pattern": "^[^\\p{Cc}\\p{Cf}]+$",
               "type": "string"
             },
+            "delegation_ceiling": {
+              "description": "The depth ceiling a delegated session was created under (client\nprotocol 6.0.0); absent for a root, and for a child whose agent\ndelegates to none.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "history_format": {
               "description": "The session log's history format: [`HISTORY_FORMAT`] for a log\nthis build wrote or converted. Readers take any (client protocol\n1.63.0); a client before 1.63.0 receives\n[`FIRST_HISTORY_FORMAT`].",
               "format": "uint32",
               "minimum": 0,
               "type": "integer"
+            },
+            "inherited_models": {
+              "description": "The parent's models a delegated session whose agent names none\ninherited at delegation, in order (client protocol 6.0.0).",
+              "items": {
+                "$ref": "#/$defs/ModelSelection"
+              },
+              "maxItems": 256,
+              "type": "array"
             },
             "origin": {
               "$ref": "#/$defs/SessionOrigin"
@@ -3385,7 +3410,6 @@
             "short_id",
             "cwd_identity",
             "creation_selection",
-            "creation_agent",
             "revisions"
           ],
           "type": "object"
@@ -4153,7 +4177,15 @@
         {
           "properties": {
             "agent": {
-              "$ref": "#/$defs/AgentSnapshot"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AgentSnapshot"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The run's agent as it was frozen, written by history format 8 and\nolder (optional since client protocol 6.0.0): a run's setup is its\n`selection` resolved against the agent's current definition, and\nits system prompt the prompt in force."
             },
             "client_run_id": {
               "description": "Bounded run idempotency key.",
@@ -4168,12 +4200,11 @@
               "type": "integer"
             },
             "internal_agents": {
-              "description": "One definition per internal agent kind, in kind order.",
+              "description": "One definition per internal agent kind, in kind order, written\nwith `agent` (optional since client protocol 6.0.0).",
               "items": {
                 "$ref": "#/$defs/FrozenInternalAgentDefinition"
               },
               "maxItems": 3,
-              "minItems": 3,
               "type": "array"
             },
             "revisions": {
@@ -4199,8 +4230,6 @@
             "type",
             "client_run_id",
             "selection",
-            "agent",
-            "internal_agents",
             "input_through_seq"
           ],
           "type": "object"
@@ -5407,7 +5436,7 @@
         {
           "properties": {
             "cache_strategies": {
-              "description": "One cache strategy per entry of the child's selected suffix.",
+              "description": "One cache strategy per entry of `child_agent`'s selected suffix,\nor, without it, per inherited model.",
               "items": {
                 "anyOf": [
                   {
@@ -5419,11 +5448,26 @@
                 ]
               },
               "maxItems": 256,
-              "minItems": 1,
               "type": "array"
             },
             "child_agent": {
-              "$ref": "#/$defs/AgentSnapshot"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AgentSnapshot"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The child's agent as it was frozen, written by history format 8\nand older (optional since client protocol 6.0.0)."
+            },
+            "inherited_models": {
+              "description": "The parent's models the child inherits, when its agent names none\n(client protocol 6.0.0).",
+              "items": {
+                "$ref": "#/$defs/ModelSelection"
+              },
+              "maxItems": 256,
+              "type": "array"
             },
             "request": {
               "$ref": "#/$defs/DelegateRequestPayload"
@@ -5448,6 +5492,17 @@
               ],
               "description": "The revisions the child was frozen against, present only when\nthey differ from the latest the log recorded ([`RevisionFold`])."
             },
+            "selection": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RunSelection"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The child's run selection (client protocol 6.0.0)."
+            },
             "type": {
               "const": "delegation_reserved",
               "type": "string"
@@ -5456,7 +5511,6 @@
           "required": [
             "type",
             "reservation",
-            "child_agent",
             "cache_strategies",
             "request_fingerprint",
             "request"
@@ -6988,6 +7042,26 @@
             "how"
           ],
           "type": "object"
+        },
+        {
+          "description": "The session's agent no longer exists, or cannot run here (client\nprotocol 6.0.0, `docs/site/specs/session-setup.md` section 7): its\ninput waits until an agent is picked or `agent` comes back.",
+          "properties": {
+            "agent": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9]))*$",
+              "type": "string"
+            },
+            "type": {
+              "const": "agent_missing",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "agent"
+          ],
+          "type": "object"
         }
       ],
       "x-open": true
@@ -7739,6 +7813,30 @@
           "type": "object"
         }
       ]
+    },
+    "ModelSelection": {
+      "description": "One exact base or named-variant model selection.",
+      "properties": {
+        "model": {
+          "maxLength": 512,
+          "minLength": 3,
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,127}/[^/\\s\\u0000-\\u001f\\u007f-\\u009f\\[\\]]+(?:/[^/\\s\\u0000-\\u001f\\u007f-\\u009f\\[\\]]+)*$",
+          "type": "string"
+        },
+        "variant": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^(?!base$)[a-z0-9][a-z0-9._-]{0,63}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "model"
+      ],
+      "type": "object"
     },
     "NativeContextScope": {
       "properties": {

@@ -992,6 +992,8 @@ pub(crate) fn create_buffered_delegated_descendant(
         cwd_identity,
         creation_selection,
         creation_agent,
+        delegation_ceiling: _,
+        inherited_models: _,
         revisions,
         cron: _,
         webhook: _,
@@ -1013,6 +1015,8 @@ pub(crate) fn create_buffered_delegated_descendant(
             child,
             cookie_agent_protocol::EventOrigin::new("engine:test").expect("event origin"),
             EventPayload::SessionCreated {
+                delegation_ceiling: None,
+                inherited_models: Vec::new(),
                 cron: None,
                 webhook: None,
                 history_format: cookie_agent_protocol::HISTORY_FORMAT,
@@ -1967,9 +1971,13 @@ pub(crate) fn append_named_compaction_tool_history(
     let prompt_fingerprint = prior_events
         .iter()
         .find_map(|event| match &event.payload {
-            EventPayload::RunStarted { agent, .. } if event.run_id == Some(run) => {
-                Some(agent.prompt_fingerprint.clone())
-            }
+            EventPayload::RunStarted { agent, .. } if event.run_id == Some(run) => Some(
+                agent
+                    .as_deref()
+                    .expect("a format-8 snapshot")
+                    .prompt_fingerprint
+                    .clone(),
+            ),
             _ => None,
         })
         .expect("run prompt fingerprint");

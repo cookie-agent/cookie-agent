@@ -409,6 +409,12 @@ pub struct SessionMeta {
     /// older daemon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held: Option<Open<HeldReason>>,
+    /// What the session's next run starts from: its model, tool choices,
+    /// and, for a root, permission mode (client protocol 6.0.0). Empty from
+    /// a session whose metadata an older build wrote and that has recorded
+    /// nothing since.
+    #[serde(default, skip_serializing_if = "crate::SessionMetaSettings::is_empty")]
+    pub settings: crate::SessionMetaSettings,
     /// Whether the root session has a finished turn, an approval, or a
     /// question the user has not seen
     /// (`docs/site/specs/unread-sessions.md`, client protocol 1.51.0): it
@@ -532,6 +538,8 @@ impl<'de> Deserialize<'de> for SessionMeta {
             #[serde(default)]
             held: Option<Open<HeldReason>>,
             #[serde(default)]
+            settings: crate::SessionMetaSettings,
+            #[serde(default)]
             unread: bool,
             #[serde(default)]
             pinned: bool,
@@ -577,6 +585,7 @@ impl<'de> Deserialize<'de> for SessionMeta {
             cron: w.cron,
             webhook: w.webhook,
             held: w.held,
+            settings: w.settings,
             unread: w.unread,
             pinned: w.pinned,
             archived_at: w.archived_at,
@@ -2960,12 +2969,17 @@ pub enum HeldReason {
         #[serde(default, skip_serializing_if = "is_zero_u32")]
         subagents: u32,
     },
+    /// The session's agent no longer exists, or cannot run here (client
+    /// protocol 6.0.0, `docs/site/specs/session-setup.md` section 7): its
+    /// input waits until an agent is picked or `agent` comes back.
+    AgentMissing { agent: AgentId },
 }
 
 crate::open_enum!(tagged HeldReason, tag = "type", {
     Stopped => "stopped",
     Failing => "failing",
     Restarted => "restarted",
+    AgentMissing => "agent_missing",
 });
 
 crate::open_enum! {
@@ -3370,7 +3384,22 @@ pub enum EventPayload {
         short_id: String,
         cwd_identity: CwdIdentity,
         creation_selection: RunSelection,
-        creation_agent: Box<AgentSnapshot>,
+        /// The session's agent as it was frozen at creation, written by
+        /// history format 8 and older (optional since client protocol 6.0.0):
+        /// the session's setup is its selection resolved against the agent's
+        /// current definition.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        creation_agent: Option<Box<AgentSnapshot>>,
+        /// The depth ceiling a delegated session was created under (client
+        /// protocol 6.0.0); absent for a root, and for a child whose agent
+        /// delegates to none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        delegation_ceiling: Option<u32>,
+        /// The parent's models a delegated session whose agent names none
+        /// inherited at delegation, in order (client protocol 6.0.0).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[schemars(length(max = 256))]
+        inherited_models: Vec<ModelSelection>,
         /// The revisions the session was created against.
         revisions: RuntimeRevisions,
         /// The cron job whose fire created this session (client protocol
@@ -3584,13 +3613,20 @@ pub enum EventPayload {
     RunStarted {
         client_run_id: ClientRunId,
         selection: RunSelection,
-        agent: Box<AgentSnapshot>,
+        /// The run's agent as it was frozen, written by history format 8 and
+        /// older (optional since client protocol 6.0.0): a run's setup is its
+        /// `selection` resolved against the agent's current definition, and
+        /// its system prompt the prompt in force.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<Box<AgentSnapshot>>,
         /// The revisions the run was frozen against, present only when they
         /// differ from the latest the log recorded ([`RevisionFold`]).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         revisions: Option<RuntimeRevisions>,
-        /// One definition per internal agent kind, in kind order.
-        #[schemars(length(min = 3, max = 3))]
+        /// One definition per internal agent kind, in kind order, written
+        /// with `agent` (optional since client protocol 6.0.0).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[schemars(length(max = 3))]
         internal_agents: Vec<FrozenInternalAgentDefinition>,
         input_through_seq: u64,
     },
@@ -3953,13 +3989,25 @@ pub enum EventPayload {
     },
     DelegationReserved {
         reservation: DelegationReservation,
-        child_agent: Box<AgentSnapshot>,
+        /// The child's agent as it was frozen, written by history format 8
+        /// and older (optional since client protocol 6.0.0).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        child_agent: Option<Box<AgentSnapshot>>,
+        /// The child's run selection (client protocol 6.0.0).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selection: Option<RunSelection>,
+        /// The parent's models the child inherits, when its agent names none
+        /// (client protocol 6.0.0).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[schemars(length(max = 256))]
+        inherited_models: Vec<ModelSelection>,
         /// The revisions the child was frozen against, present only when
         /// they differ from the latest the log recorded ([`RevisionFold`]).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         revisions: Option<RuntimeRevisions>,
-        /// One cache strategy per entry of the child's selected suffix.
-        #[schemars(length(min = 1, max = 256))]
+        /// One cache strategy per entry of `child_agent`'s selected suffix,
+        /// or, without it, per inherited model.
+        #[schemars(length(max = 256))]
         cache_strategies: Vec<Option<FrozenCacheStrategy>>,
         request_fingerprint: Sha256Digest,
         request: DelegateRequestPayload,
@@ -4639,7 +4687,7 @@ impl EventPayload {
             // itself (client protocol 1.63.0).
             Self::SessionCreated {
                 creation_selection,
-                creation_agent,
+                creation_agent: Some(creation_agent),
                 ..
             } => {
                 creation_agent
@@ -4804,12 +4852,14 @@ impl EventPayload {
                 internal_agents,
                 ..
             } => {
-                agent
-                    .validate_selection(selection)
-                    .map_err(|_| EventSchemaError::InvalidSelectedSuffix)?;
-                // One definition per kind. The agent each kind runs as is
-                // stored as written, not checked against this build's.
-                if internal_agents.len() != 3
+                if let Some(agent) = agent {
+                    agent
+                        .validate_selection(selection)
+                        .map_err(|_| EventSchemaError::InvalidSelectedSuffix)?;
+                }
+                // None, or one definition per kind. The agent each kind runs
+                // as is stored as written, not checked against this build's.
+                if !internal_agents.is_empty() && internal_agents.len() != 3
                     || internal_agents
                         .windows(2)
                         .any(|pair| pair[0].kind >= pair[1].kind)
@@ -4945,15 +4995,22 @@ impl EventPayload {
             Self::ToolCallTerminated { termination } => termination.validate()?,
             Self::DelegationReserved {
                 child_agent,
+                inherited_models,
                 cache_strategies,
                 request,
                 ..
             } => {
                 request.validate()?;
-                child_agent
-                    .validate()
-                    .map_err(|_| EventSchemaError::InvalidDelegationLifecycle)?;
-                if cache_strategies.len() != child_agent.selected_suffix().len()
+                let models = match child_agent {
+                    Some(child_agent) => {
+                        child_agent
+                            .validate()
+                            .map_err(|_| EventSchemaError::InvalidDelegationLifecycle)?;
+                        child_agent.selected_suffix().len()
+                    }
+                    None => inherited_models.len(),
+                };
+                if cache_strategies.len() != models
                     || cache_strategies
                         .iter()
                         .flatten()

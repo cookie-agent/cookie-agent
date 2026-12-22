@@ -5,6 +5,41 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md)).
 
+## 6.0.0
+
+Breaking: peers of major 5 and major 6 do not connect, so a client older than
+the daemon must be updated with it. Plugin protocol 5.0.0 carries the same
+event changes.
+
+A session's setup is no longer frozen into its log: a run's agent, prompt,
+and models are resolved from its `selection` against the agent's current
+definition, and its settings travel in its metadata
+([session settings](../specs/session-setup.md)). This daemon still writes
+every member below; a later history format stops writing the optional
+ones, so readers must not need them.
+
+- `run_started.agent` and `run_started.internal_agents` become optional,
+  written only by history format 8 and older. Attribute a run to
+  `selection.agent`.
+- `session_created.creation_agent` becomes optional (format 8 and older),
+  and gains `delegation_ceiling` (the depth ceiling a delegated session was
+  created under) and `inherited_models` (the parent's models a child whose
+  agent names none inherited).
+- `delegation_reserved.child_agent` becomes optional (format 8 and older),
+  and gains `selection` (the child's run selection) and `inherited_models`;
+  `cache_strategies` may be empty, and without `child_agent` has one entry
+  per inherited model.
+- A `system_prompt_composed` stays in force until the next one, whatever
+  run wrote it: the prompt in force is the latest of it and of the latest
+  `run_started.agent`'s `composed_prompt`.
+- `SessionMeta.settings`: what the session's next run starts from, its
+  `model` (`selection`, `choice`, `settled_fallback`), `tool_exposure`, and,
+  for a root, `permission_mode` (the tree's, `auto_approve` when it recorded
+  none). Read the session's model and tool choices from it rather than by
+  folding `session_model_selected` and `session_tool_exposure_set`.
+- `HeldReason` gains `agent_missing { agent }`: the session's agent no longer
+  exists, and its input waits until an agent is picked.
+
 ## 5.3.0
 
 - [Daemon updates](protocol.md#daemon-updates): `update.status` reads the

@@ -173,6 +173,8 @@ impl Engine {
         };
         let child = SessionId::new_v7();
         let creation = Event::SessionCreated {
+            delegation_ceiling: None,
+            inherited_models: Vec::new(),
             cron: None,
             webhook: None,
             history_format: cookie_agent_protocol::HISTORY_FORMAT,

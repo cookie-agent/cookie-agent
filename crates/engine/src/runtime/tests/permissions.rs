@@ -513,7 +513,7 @@ async fn child_log_tree_grants_arrive_with_the_lazy_tree_load() {
                 EventPayload::RunStarted {
                     client_run_id: ClientRunId::new("grant-setup-run").expect("client run ID"),
                     selection: selection.clone(),
-                    agent: Box::new(projection.creation_agent.as_ref().clone()),
+                    agent: Some(Box::new(projection.creation_agent.as_ref().clone())),
                     revisions: Some(cookie_agent_protocol::RuntimeRevisions {
                         runtime_revision: projection.meta.runtime_revision.clone(),
                         catalog_revision: projection.meta.catalog_revision.clone(),

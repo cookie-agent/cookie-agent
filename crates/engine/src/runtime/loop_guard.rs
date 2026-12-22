@@ -113,10 +113,10 @@ mod tests {
                 selection: crate::test_support::run_selection("test"),
                 revisions: None,
                 internal_agents: crate::test_support::internal_agent_definitions(),
-                agent: Box::new(crate::test_support::agent_snapshot(
+                agent: Some(Box::new(crate::test_support::agent_snapshot(
                     "test",
                     cookie_agent_protocol::AgentMode::Primary,
-                )),
+                ))),
                 input_through_seq: 0,
             });
             log

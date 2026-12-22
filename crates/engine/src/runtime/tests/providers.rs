@@ -316,9 +316,13 @@ async fn global_bedrock_connection_executes_cross_workspace_and_disconnect_prese
         .events()
         .into_iter()
         .find_map(|event| match event.payload {
-            EventPayload::RunStarted { agent, .. } if event.run_id == Some(run.run_id) => {
-                Some(agent.selected_suffix().to_vec())
-            }
+            EventPayload::RunStarted { agent, .. } if event.run_id == Some(run.run_id) => Some(
+                agent
+                    .as_deref()
+                    .expect("a format-8 snapshot")
+                    .selected_suffix()
+                    .to_vec(),
+            ),
             _ => None,
         })
         .expect("frozen suffix");
@@ -366,9 +370,13 @@ async fn global_bedrock_connection_executes_cross_workspace_and_disconnect_prese
         .events()
         .into_iter()
         .find_map(|event| match event.payload {
-            EventPayload::RunStarted { agent, .. } if event.run_id == Some(run.run_id) => {
-                Some(agent.selected_suffix().to_vec())
-            }
+            EventPayload::RunStarted { agent, .. } if event.run_id == Some(run.run_id) => Some(
+                agent
+                    .as_deref()
+                    .expect("a format-8 snapshot")
+                    .selected_suffix()
+                    .to_vec(),
+            ),
             _ => None,
         })
         .expect("frozen suffix after disconnect");
@@ -941,7 +949,13 @@ async fn accepted_root_run_keeps_its_exact_manifest_binding_after_runtime_change
             cookie_agent_protocol::EventPayload::RunStarted { agent, .. }
                 if event.run_id == Some(run.run_id) =>
             {
-                Some(agent.selected_suffix().to_vec())
+                Some(
+                    agent
+                        .as_deref()
+                        .expect("a format-8 snapshot")
+                        .selected_suffix()
+                        .to_vec(),
+                )
             }
             _ => None,
         })
@@ -968,7 +982,13 @@ async fn accepted_root_run_keeps_its_exact_manifest_binding_after_runtime_change
             cookie_agent_protocol::EventPayload::RunStarted { agent, .. }
                 if event.run_id == Some(run.run_id) =>
             {
-                Some(agent.selected_suffix().to_vec())
+                Some(
+                    agent
+                        .as_deref()
+                        .expect("a format-8 snapshot")
+                        .selected_suffix()
+                        .to_vec(),
+                )
             }
             _ => None,
         })

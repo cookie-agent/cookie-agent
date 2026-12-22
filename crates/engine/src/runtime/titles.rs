@@ -25,7 +25,7 @@ impl Engine {
         run: RunId,
     ) -> Result<FrozenRunPolicy, EngineError> {
         let log = &projection.log;
-        let mut selection = run_selection(log, run)?;
+        let mut selection = run_selection(projection, run)?;
         let runtime = self.current_runtime();
         let current = log
             .state()
@@ -238,14 +238,19 @@ fn title_prompt<'a>(
 
 /// The selection `run` started with, by its `run_started`.
 fn run_selection(
-    log: &crate::events::EventLog,
+    projection: &crate::session::SessionProjection,
     run: RunId,
 ) -> Result<cookie_agent_protocol::RunSelection, EngineError> {
+    if let Some(projected) = projection.runs.get(&run) {
+        return Ok(projected.selection.clone());
+    }
+    // A run that started after the projection was taken, or one older than
+    // the ended runs a windowed log's projection keeps.
+    let log = &projection.log;
     let selection_of = |event: &StoredEvent| match &event.payload {
         Event::RunStarted { selection, .. } if event.run_id == Some(run) => Some(selection.clone()),
         _ => None,
     };
-    // The run asked about is nearly always the latest.
     match log.state().run_started(run) {
         Some(started) => selection_of(started),
         None => log.history()?.find_map_ok(selection_of)?,
@@ -253,8 +258,9 @@ fn run_selection(
     .ok_or(EngineError::MissingRun(run))
 }
 
-/// The model of `run`'s last attempt, if it made one. A pass over the log
-/// only for a run another has since tried a model after.
+/// The model of `run`'s last attempt, if it made one. A pass from the run's
+/// start when it is the latest; from creation for an older run another has
+/// since tried a model after.
 fn last_attempt_model(
     log: &crate::events::EventLog,
     run: RunId,
@@ -262,20 +268,22 @@ fn last_attempt_model(
     if let Some(model) = log.state().last_attempt_model(run) {
         return Ok(Some(model.selection.clone()));
     }
-    Ok(log.history()?.last_map_ok(|event| match &event.payload {
-        Event::ModelAttemptStarted { resolved_model, .. } if event.run_id == Some(run) => {
-            Some(resolved_model.selection.clone())
-        }
-        _ => None,
-    })?)
+    Ok(log
+        .history_for_run(Some(run))
+        .last_map_ok(|event| match &event.payload {
+            Event::ModelAttemptStarted { resolved_model, .. } if event.run_id == Some(run) => {
+                Some(resolved_model.selection.clone())
+            }
+            _ => None,
+        })?)
 }
 
 /// The agent `run` ran, by its `run_started`.
 pub(crate) fn latest_run_agent(
-    log: &crate::events::EventLog,
+    projection: &crate::session::SessionProjection,
     run: RunId,
 ) -> Option<cookie_agent_protocol::AgentId> {
-    run_selection(log, run)
+    run_selection(projection, run)
         .ok()
         .map(|selection| selection.agent)
 }

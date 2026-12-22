@@ -2515,6 +2515,7 @@ fn available_model_descriptor_serde_round_trip_preserves_variant_order() {
 fn session_meta_serde_round_trip_preserves_last_activity() {
     let last_activity = "2026-08-06T12:34:56Z".parse().expect("timestamp");
     let meta = SessionMeta {
+        settings: Default::default(),
         cache_compaction: None,
         archived_at: None,
         needs_you: Vec::new(),
@@ -2967,6 +2968,8 @@ fn delegation_reserved_event_roundtrips_current_request() {
     let binding = frozen_binding();
     let manifest_revision = binding.manifest_revision.clone();
     let event = EventPayload::DelegationReserved {
+        inherited_models: Vec::new(),
+        selection: None,
         reservation: DelegationReservation {
             invocation_id: InvocationId::new_v7(),
             parent_session_id: SessionId::new_v7(),
@@ -2974,7 +2977,7 @@ fn delegation_reserved_event_roundtrips_current_request() {
             parent_tool_call_id: ToolCallId::new_v7(),
             child_session_id: SessionId::new_v7(),
         },
-        child_agent: Box::new(child_agent(binding.clone())),
+        child_agent: Some(Box::new(child_agent(binding.clone()))),
         revisions: Some(RuntimeRevisions {
             runtime_revision: revision("runtime"),
             catalog_revision: revision("catalog"),
@@ -4119,6 +4122,7 @@ fn remembered_runtimes_and_forget_runtime_round_trip() {
 
 fn meta_fixture() -> SessionMeta {
     SessionMeta {
+        settings: Default::default(),
         cache_compaction: None,
         archived_at: None,
         needs_you: Vec::new(),

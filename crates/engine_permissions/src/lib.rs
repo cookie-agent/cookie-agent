@@ -1667,7 +1667,7 @@ pub fn governing_agent(
                     .latest_run_started()
                     .and_then(|started| match &started.payload {
                         EventPayload::RunStarted { agent, .. } => {
-                            Some(Arc::new(agent.as_ref().clone()))
+                            agent.as_deref().cloned().map(Arc::new)
                         }
                         _ => None,
                     })

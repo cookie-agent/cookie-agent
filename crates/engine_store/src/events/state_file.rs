@@ -746,7 +746,13 @@ impl EventLog {
                 self.diagnostics.clone(),
                 self.render_only.clone(),
                 next_seq,
-                projection.clone(),
+                {
+                    // Derived from the folds beside it at open
+                    // (`SessionProjection::refresh_settings`), not stored.
+                    let mut projection = projection.clone();
+                    projection.meta.settings = Default::default();
+                    projection
+                },
             )?,
         })
     }

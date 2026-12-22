@@ -49,13 +49,14 @@ impl Engine {
         view: EngineHistoryView,
         include_scoped_instructions: bool,
     ) -> Result<Vec<oven_sdk::HistoryTurn>, EngineError> {
-        let log = self.inner.store.log(session)?;
+        let projection = self.inner.store.get(session)?;
+        let log = &projection.log;
         let run = log
             .state()
             .latest_run_started()
             .and_then(|started| started.run_id)
             .ok_or(EngineError::NoRunnableModel)?;
-        let binding = &recorded_binding(&log, run)?;
+        let binding = &recorded_binding(&projection, run)?;
         let composed_prompt = self.run_agent_prompt(session, run)?;
         match view {
             EngineHistoryView::Assembled => {
@@ -97,28 +98,38 @@ impl Engine {
 /// The binding the log recorded for the model `run` tried last. The history
 /// views show what the log holds, whatever the registry has now.
 fn recorded_binding(
-    log: &crate::events::EventLog,
+    projection: &crate::session::SessionProjection,
     run: RunId,
 ) -> Result<cookie_agent_protocol::FrozenModelBinding, EngineError> {
+    let log = &projection.log;
     let index = active_fallback_index(log, run)?;
-    let binding = |event: &StoredEvent| match &event.payload {
-        EventPayload::RunStarted { agent, .. } if event.run_id == Some(run) => {
-            Some(agent.selected_suffix().get(index).cloned())
+    let binding =
+        |agent: &cookie_agent_protocol::AgentSnapshot| agent.selected_suffix().get(index).cloned();
+    // The projection holds the run's snapshot, unless the run started after
+    // it was taken or is older than the ended runs a windowed log keeps.
+    let binding = match projection.runs.get(&run) {
+        Some(projected) => Some(binding(&projected.agent)),
+        None => {
+            let of = |event: &StoredEvent| match &event.payload {
+                EventPayload::RunStarted { agent, .. } if event.run_id == Some(run) => {
+                    Some(agent.as_deref().and_then(binding))
+                }
+                _ => None,
+            };
+            match log.state().run_started(run) {
+                Some(started) => of(started),
+                None => log.history()?.find_map_ok(of)?,
+            }
         }
-        _ => None,
-    };
-    // The run asked about is nearly always the latest.
-    let binding = match log.state().run_started(run) {
-        Some(started) => binding(started),
-        None => log.history()?.find_map_ok(binding)?,
     }
     .ok_or(EngineError::MissingRun(run))?
     .ok_or(EngineError::NoRunnableModel)?;
     crate::policy::decode_binding(&binding)
 }
 
-/// The fallback `run` is on: its latest attempt or fallback. A pass over the
-/// log only for a run another has since tried a model after.
+/// The fallback `run` is on: its latest attempt or fallback. A pass from the
+/// run's start when it is the latest; from creation for an older run another
+/// has since tried a model after.
 fn active_fallback_index(
     log: &crate::events::EventLog,
     run: RunId,
@@ -127,7 +138,7 @@ fn active_fallback_index(
         None => Ok(0),
         Some((latest, index)) if latest == run => Ok(index),
         Some(_) => Ok(log
-            .history()?
+            .history_for_run(Some(run))
             .last_map_ok(|event| {
                 if event.run_id != Some(run) {
                     return None;

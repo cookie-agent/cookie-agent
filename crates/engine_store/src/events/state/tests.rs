@@ -541,6 +541,8 @@ fn a_revert_folds_what_stays_again() {
         session,
         origin(),
         EventPayload::SessionCreated {
+            delegation_ceiling: None,
+            inherited_models: Vec::new(),
             cron: None,
             webhook: None,
             history_format: cookie_agent_protocol::HISTORY_FORMAT,
@@ -559,7 +561,7 @@ fn a_revert_folds_what_stays_again() {
                     &agent_record.fallback_chain[0],
                 ),
             },
-            creation_agent: Box::new(agent_record),
+            creation_agent: Some(Box::new(agent_record)),
         },
     )
     .unwrap();
@@ -604,10 +606,10 @@ fn run_started(run: RunId) -> (Option<RunId>, EventPayload) {
         EventPayload::RunStarted {
             client_run_id: cookie_agent_protocol::ClientRunId::new(format!("run-{run}")).unwrap(),
             selection: run_selection("test"),
-            agent: Box::new(agent_snapshot(
+            agent: Some(Box::new(agent_snapshot(
                 "test",
                 cookie_agent_protocol::AgentMode::Primary,
-            )),
+            ))),
             revisions: None,
             internal_agents: Vec::new(),
             input_through_seq: 0,

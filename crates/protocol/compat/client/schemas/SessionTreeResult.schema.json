@@ -71,6 +71,26 @@
             "how"
           ],
           "type": "object"
+        },
+        {
+          "description": "The session's agent no longer exists, or cannot run here (client\nprotocol 6.0.0, `docs/site/specs/session-setup.md` section 7): its\ninput waits until an agent is picked or `agent` comes back.",
+          "properties": {
+            "agent": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9]))*$",
+              "type": "string"
+            },
+            "type": {
+              "const": "agent_missing",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "agent"
+          ],
+          "type": "object"
         }
       ],
       "x-open": true
@@ -90,6 +110,29 @@
         }
       ]
     },
+    "JobModel": {
+      "description": "The model choice of a new-session job's or webhook's sessions: a model and\nan effort, both optional, resolved at every fire (client protocol 5.0.0;\n`docs/site/specs/delegate-model-effort.md` section 8).",
+      "properties": {
+        "effort": {
+          "description": "How much the sessions think, 0 (the model's least thinking) to 100\n(its most), laid over each model's own levels; each model's default\nlevel when omitted.",
+          "format": "int64",
+          "maximum": 100,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "model": {
+          "description": "A model key (`openai/gpt-6.2-sol`), `default_model`, `small_model`,\nor `utility_model`, or for an ACP agent one of its own model values;\nthe agent's own models when omitted.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "NeedsYou": {
       "description": "What waits for the user's answer in a session (client protocol\n1.101.0): what `SessionMeta::needs_you` lists. A value this build\ndoes not know reads as `Unknown`, still something waiting on the\nuser.",
       "oneOf": [
@@ -104,6 +147,18 @@
           "type": "string"
         }
       ],
+      "x-open": true
+    },
+    "PermissionMode": {
+      "description": "A value this build does not know reads as `ask`: asking.",
+      "enum": [
+        "auto_approve",
+        "auto_approve_n",
+        "auto_approve_y",
+        "yolo",
+        "ask"
+      ],
+      "type": "string",
       "x-open": true
     },
     "PlannedCacheCompaction": {
@@ -784,6 +839,10 @@
           "format": "uuid",
           "type": "string"
         },
+        "settings": {
+          "$ref": "#/$defs/SessionMetaSettings",
+          "description": "What the session's next run starts from: its model, tool choices,\nand, for a root, permission mode (client protocol 6.0.0). Empty from\na session whose metadata an older build wrote and that has recorded\nnothing since."
+        },
         "short_id": {
           "description": "Short, tree-unique model-facing handle. Every session has one; it is\nnull only in a projection built without its creation event.",
           "type": [
@@ -862,6 +921,65 @@
         "last_activity",
         "status",
         "skipped_events"
+      ],
+      "type": "object"
+    },
+    "SessionMetaSettings": {
+      "description": "What a session's next run starts from, as `SessionMeta.settings` reports\nit (client protocol 6.0.0; `docs/site/specs/session-setup.md` section\n4.1).",
+      "properties": {
+        "model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SessionModelSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The session's model; absent until something is picked or a run moves\nit, when the session runs on its `creation_selection`."
+        },
+        "permission_mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PermissionMode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The tree's permission mode, on a root only."
+        },
+        "tool_exposure": {
+          "$ref": "#/$defs/ToolExposure",
+          "description": "The session's tool group and skill choices."
+        }
+      },
+      "type": "object"
+    },
+    "SessionModelSettings": {
+      "description": "A session's model setting (client protocol 6.0.0).",
+      "properties": {
+        "choice": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JobModel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The model and effort the session was asked to run on, as a cron or\nwebhook template or `delegate_subagent` wrote them; absent for a\nplain pick."
+        },
+        "selection": {
+          "$ref": "#/$defs/RunSelection"
+        },
+        "settled_fallback": {
+          "description": "Whether the session settled on a fallback of its selection's chain.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "selection"
       ],
       "type": "object"
     },
@@ -985,6 +1103,37 @@
       ],
       "type": "object"
     },
+    "SkillRule": {
+      "description": "One rule over skills.",
+      "properties": {
+        "from_project": {
+          "description": "Copied from the session's project's defaults when the session was\ncreated, and not changed since.",
+          "type": "boolean"
+        },
+        "skill": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[a-z0-9_*?-]+$",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/SkillState"
+        }
+      },
+      "required": [
+        "skill",
+        "state"
+      ],
+      "type": "object"
+    },
+    "SkillState": {
+      "description": "A skill's state.",
+      "enum": [
+        "on",
+        "off"
+      ],
+      "type": "string"
+    },
     "SkippedEvent": {
       "properties": {
         "reason": {
@@ -1001,6 +1150,69 @@
         "reason"
       ],
       "type": "object"
+    },
+    "ToolExposure": {
+      "description": "One layer's rules: an agent document's, a project's defaults, or a\nsession's.",
+      "properties": {
+        "skills": {
+          "items": {
+            "$ref": "#/$defs/SkillRule"
+          },
+          "maxItems": 256,
+          "type": "array"
+        },
+        "tool_groups": {
+          "items": {
+            "$ref": "#/$defs/ToolGroupRule"
+          },
+          "maxItems": 256,
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "ToolGroupRule": {
+      "description": "One rule over tool groups.",
+      "properties": {
+        "from_project": {
+          "description": "Copied from the session's project's defaults when the session was\ncreated, and not changed since.",
+          "type": "boolean"
+        },
+        "selector": {
+          "maxLength": 168,
+          "minLength": 1,
+          "pattern": "^(?:mcp:|plugin:)?[^@\\s\\u0000-\\u001f\\u007f-\\u009f]+(?:@[a-z][a-z0-9_]{0,31})?$",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/ToolGroupState"
+        }
+      },
+      "required": [
+        "selector",
+        "state"
+      ],
+      "type": "object"
+    },
+    "ToolGroupState": {
+      "description": "A tool group's state.",
+      "oneOf": [
+        {
+          "const": "on",
+          "description": "Offered, sent up front.",
+          "type": "string"
+        },
+        {
+          "const": "deferred",
+          "description": "Offered deferred, loaded with `tool_search`; `on` on a model that\ndoes not defer and for an ACP agent.",
+          "type": "string"
+        },
+        {
+          "const": "off",
+          "description": "Not offered.",
+          "type": "string"
+        }
+      ]
     },
     "WaitingOn": {
       "description": "A producer that will start a session's next run without the user\n(client protocol 1.9.0): what `SessionMeta::waiting_on` lists. A\nvalue this build does not know reads as `Unknown`, still something\nthe session waits on.",

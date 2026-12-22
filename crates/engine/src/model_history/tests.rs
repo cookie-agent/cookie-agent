@@ -757,7 +757,7 @@ fn run_started_event(seq: u64, run: RunId, binding: &FrozenModelBinding) -> Stor
                 manifest_revision: binding.manifest_revision.clone(),
             }),
             internal_agents: crate::test_support::internal_agent_definitions(),
-            agent: Box::new(agent),
+            agent: Some(Box::new(agent)),
             input_through_seq: seq,
         },
     )
@@ -3415,6 +3415,8 @@ fn history_assembles_from_a_best_effort_read() {
         1,
         run,
         EventPayload::SessionCreated {
+            delegation_ceiling: None,
+            inherited_models: Vec::new(),
             cron: None,
             webhook: None,
             history_format: cookie_agent_protocol::HISTORY_FORMAT,
@@ -3423,7 +3425,7 @@ fn history_assembles_from_a_best_effort_read() {
             cwd_identity: cookie_agent_protocol::CwdIdentity::new("workspace:test").unwrap(),
             creation_selection: crate::test_support::run_selection("test"),
             revisions: run_started_revisions(&binding),
-            creation_agent: Box::new(agent),
+            creation_agent: Some(Box::new(agent)),
         },
     );
     creation.run_id = None;
@@ -3944,6 +3946,8 @@ fn scoped_agent_md_is_not_replayed_to_acp_or_delegated_models() {
         1,
         run,
         EventPayload::SessionCreated {
+            delegation_ceiling: None,
+            inherited_models: Vec::new(),
             cron: None,
             webhook: None,
             history_format: cookie_agent_protocol::HISTORY_FORMAT,
@@ -3959,10 +3963,10 @@ fn scoped_agent_md_is_not_replayed_to_acp_or_delegated_models() {
             cwd_identity: cookie_agent_protocol::CwdIdentity::new("workspace:test").unwrap(),
             creation_selection: crate::test_support::run_selection("test"),
             revisions: run_started_revisions(&binding),
-            creation_agent: Box::new(crate::test_support::agent_snapshot(
+            creation_agent: Some(Box::new(crate::test_support::agent_snapshot(
                 "test",
                 cookie_agent_protocol::AgentMode::Primary,
-            )),
+            ))),
         },
     );
     created.run_id = None;

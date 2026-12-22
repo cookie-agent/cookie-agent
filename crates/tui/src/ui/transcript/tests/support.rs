@@ -589,6 +589,8 @@ pub(crate) fn session_created_from_bindings(
         seq,
         timestamp: Timestamp::now(),
         payload: EventPayload::SessionCreated {
+            delegation_ceiling: None,
+            inherited_models: Vec::new(),
             cron: None,
             webhook: None,
             history_format: cookie_agent_protocol::HISTORY_FORMAT,
@@ -596,7 +598,7 @@ pub(crate) fn session_created_from_bindings(
             origin: SessionOrigin::Root,
             cwd_identity: cookie_agent_protocol::CwdIdentity::new("/workspace").expect("cwd"),
             creation_selection: selection.clone(),
-            creation_agent: Box::new(cookie_agent_protocol::AgentSnapshot {
+            creation_agent: Some(Box::new(cookie_agent_protocol::AgentSnapshot {
                 agent: selection.agent.clone(),
                 mode: cookie_agent_protocol::AgentMode::Primary,
                 description: "Test primary agent".into(),
@@ -610,7 +612,7 @@ pub(crate) fn session_created_from_bindings(
                 fallback_chain: chain.into_iter().map(persisted_binding).collect(),
                 selected_suffix_start: suffix_start,
                 exposure: Default::default(),
-            }),
+            })),
             revisions: cookie_agent_protocol::RuntimeRevisions {
                 runtime_revision: protocol_revision("1"),
                 catalog_revision: protocol_revision("2"),
@@ -990,6 +992,7 @@ pub(crate) fn tool_terminated(
 
 pub(crate) fn session_meta(id: SessionId) -> SessionMeta {
     SessionMeta {
+        settings: Default::default(),
         cache_compaction: None,
         archived_at: None,
         needs_you: Vec::new(),
@@ -2136,7 +2139,7 @@ pub(crate) fn run_started_with_suffix(
         EventPayload::RunStarted {
             client_run_id: cookie_agent_protocol::ClientRunId::new("run-1").expect("run id"),
             selection: selection.clone(),
-            agent: Box::new(cookie_agent_protocol::AgentSnapshot {
+            agent: Some(Box::new(cookie_agent_protocol::AgentSnapshot {
                 agent: agent_id(),
                 mode: cookie_agent_protocol::AgentMode::Primary,
                 description: "Test primary agent".into(),
@@ -2150,7 +2153,7 @@ pub(crate) fn run_started_with_suffix(
                 fallback_chain: snapshot_chain.clone(),
                 selected_suffix_start: 0,
                 exposure: Default::default(),
-            }),
+            })),
             revisions: Some(cookie_agent_protocol::RuntimeRevisions {
                 runtime_revision: protocol_revision("1"),
                 catalog_revision: protocol_revision("2"),
@@ -2230,9 +2233,12 @@ pub(crate) async fn expansion_scroll_app(kind: &str) -> (App, SessionId, BlockId
                     else {
                         unreachable!()
                     };
-                    agent.composed_prompt = body.clone();
+                    agent
+                        .as_deref_mut()
+                        .expect("a format-8 snapshot")
+                        .composed_prompt = body.clone();
                     let state = SessionState {
-                        run_snapshot: Some(agent),
+                        run_snapshot: agent,
                         ..SessionState::default()
                     };
                     app.store.sessions.insert(session, state);

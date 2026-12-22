@@ -60,6 +60,7 @@ where
 
 fn session_meta(session_id: SessionId) -> SessionMeta {
     SessionMeta {
+        settings: Default::default(),
         cache_compaction: None,
         archived_at: None,
         needs_you: Vec::new(),

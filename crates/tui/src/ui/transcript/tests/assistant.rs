@@ -359,7 +359,11 @@ async fn replayed_footer_cost_matches_engine_session_usage() {
             fallback_index: 0,
             retry_ordinal: 0,
             resolved_model: resolved,
-            prompt_fingerprint: creation_agent.prompt_fingerprint.clone(),
+            prompt_fingerprint: creation_agent
+                .as_deref()
+                .expect("a format-8 snapshot")
+                .prompt_fingerprint
+                .clone(),
         },
     );
     let events = [

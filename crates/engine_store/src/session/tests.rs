@@ -125,6 +125,8 @@ fn persist_test_session_with_id(
             session_id,
             cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
             EventPayload::SessionCreated {
+                delegation_ceiling: None,
+                inherited_models: Vec::new(),
                 cron: None,
                 webhook: None,
                 history_format: cookie_agent_protocol::HISTORY_FORMAT,
@@ -132,7 +134,7 @@ fn persist_test_session_with_id(
                 origin,
                 cwd_identity: cookie_agent_protocol::CwdIdentity::new("workspace:test").unwrap(),
                 creation_selection: selection.clone(),
-                creation_agent: Box::new(agent.clone()),
+                creation_agent: Some(Box::new(agent.clone())),
                 revisions: cookie_agent_protocol::RuntimeRevisions {
                     runtime_revision: runtime_revision.clone(),
                     catalog_revision: catalog_revision.clone(),
@@ -154,7 +156,7 @@ fn persist_test_session_with_id(
             EventPayload::RunStarted {
                 client_run_id: ClientRunId::new("private-session-test").unwrap(),
                 selection,
-                agent: Box::new(agent),
+                agent: Some(Box::new(agent)),
                 revisions: Some(cookie_agent_protocol::RuntimeRevisions {
                     runtime_revision,
                     catalog_revision,
@@ -194,6 +196,8 @@ fn create_buffered_test_session(store: &SessionStore) -> SessionId {
             session_id,
             cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
             EventPayload::SessionCreated {
+                delegation_ceiling: None,
+                inherited_models: Vec::new(),
                 cron: None,
                 webhook: None,
                 history_format: cookie_agent_protocol::HISTORY_FORMAT,
@@ -201,7 +205,7 @@ fn create_buffered_test_session(store: &SessionStore) -> SessionId {
                 origin: SessionOrigin::Root,
                 cwd_identity: cookie_agent_protocol::CwdIdentity::new("workspace:test").unwrap(),
                 creation_selection: selection,
-                creation_agent: Box::new(agent),
+                creation_agent: Some(Box::new(agent)),
                 revisions: cookie_agent_protocol::RuntimeRevisions {
                     runtime_revision: RuntimeRevision::new(revision('1')).unwrap(),
                     catalog_revision: CatalogRevision::new(revision('2')).unwrap(),
@@ -2296,6 +2300,8 @@ fn create_buffered_child(store: &SessionStore, root: SessionId) -> SessionId {
             session_id,
             test_origin(),
             EventPayload::SessionCreated {
+                delegation_ceiling: None,
+                inherited_models: Vec::new(),
                 cron: None,
                 webhook: None,
                 history_format: cookie_agent_protocol::HISTORY_FORMAT,
@@ -2304,10 +2310,10 @@ fn create_buffered_child(store: &SessionStore, root: SessionId) -> SessionId {
                 cwd_identity: cookie_agent_protocol::CwdIdentity::new("workspace:test")
                     .expect("static identity is valid"),
                 creation_selection: crate::test_support::run_selection("test"),
-                creation_agent: Box::new(crate::test_support::agent_snapshot(
+                creation_agent: Some(Box::new(crate::test_support::agent_snapshot(
                     "test",
                     AgentMode::Primary,
-                )),
+                ))),
                 revisions: cookie_agent_protocol::RuntimeRevisions {
                     runtime_revision: RuntimeRevision::new(format!("sha256:{}", "1".repeat(64)))
                         .expect("static revision is valid"),
@@ -2738,8 +2744,17 @@ fn start_test_attempt(store: &SessionStore, session_id: SessionId) -> TestAttemp
         .find_map(|event| match &event.payload {
             EventPayload::RunStarted { agent, .. } => Some((
                 event.run_id.expect("run id"),
-                agent.selected_suffix()[0].resolved.clone(),
-                agent.prompt_fingerprint.clone(),
+                agent
+                    .as_deref()
+                    .expect("a format-8 snapshot")
+                    .selected_suffix()[0]
+                    .resolved
+                    .clone(),
+                agent
+                    .as_deref()
+                    .expect("a format-8 snapshot")
+                    .prompt_fingerprint
+                    .clone(),
             )),
             _ => None,
         })
@@ -3458,6 +3473,8 @@ fn replayed_stamps_keep_footer_and_session_cost_equal_across_pricing_changes() {
         session_id,
         cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
         EventPayload::SessionCreated {
+            delegation_ceiling: None,
+            inherited_models: Vec::new(),
             cron: None,
             webhook: None,
             history_format: cookie_agent_protocol::HISTORY_FORMAT,
@@ -3465,7 +3482,7 @@ fn replayed_stamps_keep_footer_and_session_cost_equal_across_pricing_changes() {
             origin: SessionOrigin::Root,
             cwd_identity: cookie_agent_protocol::CwdIdentity::new("workspace:test").unwrap(),
             creation_selection: selection.clone(),
-            creation_agent: Box::new(agent.clone()),
+            creation_agent: Some(Box::new(agent.clone())),
             revisions: cookie_agent_protocol::RuntimeRevisions {
                 runtime_revision: runtime_revision.clone(),
                 catalog_revision: catalog_revision.clone(),
@@ -3484,7 +3501,7 @@ fn replayed_stamps_keep_footer_and_session_cost_equal_across_pricing_changes() {
         EventPayload::RunStarted {
             client_run_id: ClientRunId::new("usage-replay").unwrap(),
             selection,
-            agent: Box::new(agent.clone()),
+            agent: Some(Box::new(agent.clone())),
             revisions: Some(cookie_agent_protocol::RuntimeRevisions {
                 runtime_revision,
                 catalog_revision,
@@ -3704,6 +3721,8 @@ fn internal_usage_is_once_per_fallback_phase_and_all_kinds_survive_reopen() {
         session_id,
         cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
         EventPayload::SessionCreated {
+            delegation_ceiling: None,
+            inherited_models: Vec::new(),
             cron: None,
             webhook: None,
             history_format: cookie_agent_protocol::HISTORY_FORMAT,
@@ -3711,7 +3730,7 @@ fn internal_usage_is_once_per_fallback_phase_and_all_kinds_survive_reopen() {
             origin: SessionOrigin::Root,
             cwd_identity: cookie_agent_protocol::CwdIdentity::new("workspace:test").unwrap(),
             creation_selection: selection.clone(),
-            creation_agent: Box::new(owner.clone()),
+            creation_agent: Some(Box::new(owner.clone())),
             revisions: cookie_agent_protocol::RuntimeRevisions {
                 runtime_revision: runtime_revision.clone(),
                 catalog_revision: catalog_revision.clone(),
@@ -3730,7 +3749,7 @@ fn internal_usage_is_once_per_fallback_phase_and_all_kinds_survive_reopen() {
         EventPayload::RunStarted {
             client_run_id: ClientRunId::new("internal-usage-replay").unwrap(),
             selection,
-            agent: Box::new(owner),
+            agent: Some(Box::new(owner)),
             revisions: Some(cookie_agent_protocol::RuntimeRevisions {
                 runtime_revision,
                 catalog_revision,
@@ -3969,9 +3988,18 @@ fn fuzz_scaffolding(
         .find_map(|event| match &event.payload {
             EventPayload::RunStarted { agent, .. } => Some((
                 event.run_id.expect("run id"),
-                agent.selected_suffix()[0].resolved.clone(),
-                agent.agent.clone(),
-                agent.prompt_fingerprint.clone(),
+                agent
+                    .as_deref()
+                    .expect("a format-8 snapshot")
+                    .selected_suffix()[0]
+                    .resolved
+                    .clone(),
+                agent.as_deref().expect("a format-8 snapshot").agent.clone(),
+                agent
+                    .as_deref()
+                    .expect("a format-8 snapshot")
+                    .prompt_fingerprint
+                    .clone(),
                 event.payload.clone(),
             )),
             _ => None,
@@ -4372,6 +4400,8 @@ fn usage_rollup_after_a_usage_less_commit(
         session_id,
         cookie_agent_protocol::EventOrigin::new("engine:test").unwrap(),
         EventPayload::SessionCreated {
+            delegation_ceiling: None,
+            inherited_models: Vec::new(),
             cron: None,
             webhook: None,
             history_format: cookie_agent_protocol::HISTORY_FORMAT,
@@ -4379,7 +4409,7 @@ fn usage_rollup_after_a_usage_less_commit(
             origin: SessionOrigin::Root,
             cwd_identity: cookie_agent_protocol::CwdIdentity::new("workspace:test").unwrap(),
             creation_selection: selection.clone(),
-            creation_agent: Box::new(agent.clone()),
+            creation_agent: Some(Box::new(agent.clone())),
             revisions: cookie_agent_protocol::RuntimeRevisions {
                 runtime_revision: runtime_revision.clone(),
                 catalog_revision: catalog_revision.clone(),
@@ -4398,7 +4428,7 @@ fn usage_rollup_after_a_usage_less_commit(
         EventPayload::RunStarted {
             client_run_id: ClientRunId::new("aborted-usage-rollup").unwrap(),
             selection,
-            agent: Box::new(agent.clone()),
+            agent: Some(Box::new(agent.clone())),
             revisions: Some(cookie_agent_protocol::RuntimeRevisions {
                 runtime_revision,
                 catalog_revision,

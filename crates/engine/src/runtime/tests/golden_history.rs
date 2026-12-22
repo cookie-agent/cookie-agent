@@ -911,7 +911,11 @@ async fn golden_logs_assemble_from_their_model_context_as_from_the_whole_log() {
                 state.observe(event);
                 // The model the run bound, as its log recorded it.
                 if let EventPayload::RunStarted { agent, .. } = &event.payload
-                    && let Some(binding) = agent.selected_suffix().first()
+                    && let Some(binding) = agent
+                        .as_deref()
+                        .expect("a format-8 snapshot")
+                        .selected_suffix()
+                        .first()
                     && let Ok(binding) = crate::policy::decode_binding(binding)
                 {
                     bindings.push(binding);

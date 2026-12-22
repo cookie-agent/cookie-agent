@@ -89,13 +89,17 @@ impl Engine {
         // a plugin replaced records no blocks.
         let Some((prompt, prompt_blocks)) =
             events.iter().rev().find_map(|event| match &event.payload {
-                Event::PromptBlocksRecorded { blocks, .. } if event.run_id == Some(run) => Some((
-                    (
-                        agent.composed_prompt.clone(),
-                        agent.prompt_fingerprint.clone(),
-                    ),
-                    Some(blocks.clone()),
-                )),
+                Event::PromptBlocksRecorded { blocks, .. } if event.run_id == Some(run) => {
+                    agent.as_ref().map(|agent| {
+                        (
+                            (
+                                agent.composed_prompt.clone(),
+                                agent.prompt_fingerprint.clone(),
+                            ),
+                            Some(blocks.clone()),
+                        )
+                    })
+                }
                 Event::SystemPromptComposed {
                     composed_prompt,
                     prompt_fingerprint,

@@ -1806,6 +1806,8 @@ async fn successful_fallback_suffix_survives_runs_restart_and_explicit_resets() 
                 assert_eq!(selection.model.model.as_str(), "custom.local/alternate");
                 Some(
                     agent
+                        .as_deref()
+                        .expect("a format-8 snapshot")
                         .selected_suffix()
                         .iter()
                         .map(|binding| binding.selection.model.to_string())

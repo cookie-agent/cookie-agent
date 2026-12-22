@@ -49,7 +49,10 @@ impl Harness {
         else {
             unreachable!()
         };
-        let selected_suffix = agent.selected_suffix();
+        let selected_suffix = agent
+            .as_deref()
+            .expect("a format-8 snapshot")
+            .selected_suffix();
         let a = selected_suffix[0].clone();
         let b = selected_suffix[1].clone();
         let mut models = selected_suffix.iter().map(|binding| {

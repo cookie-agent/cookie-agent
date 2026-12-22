@@ -256,8 +256,10 @@ impl DelegationEventStore {
             cookie_agent_protocol::EventOrigin::new("engine:delegation")
                 .expect("static event origin is valid"),
             EventPayload::DelegationReserved {
+                inherited_models: Vec::new(),
+                selection: None,
                 reservation,
-                child_agent: Box::new(child_agent),
+                child_agent: Some(Box::new(child_agent)),
                 // The log drops them again when they equal the latest it records.
                 revisions: Some(revisions),
                 cache_strategies,
@@ -601,8 +603,14 @@ fn apply_event(
             cache_strategies,
             request_fingerprint,
             request,
+            ..
         } => {
             let invocation_id = reservation.invocation_id;
+            // A reservation of history format 8 and older records its
+            // child's agent.
+            let Some(child_agent) = child_agent else {
+                return Err(DelegationEventError::Corrupt(invocation_id));
+            };
             // Every reader hands reservations over with their effective
             // revisions ([`harvested`]).
             let Some(revisions) = revisions else {

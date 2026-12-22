@@ -387,9 +387,18 @@ async fn bench(target: u64) {
         .find_map(|event| match &event.payload {
             EventPayload::RunStarted { agent, .. } => Some(Template {
                 run_started: event.payload.clone(),
-                resolved_model: agent.selected_suffix()[0].resolved.clone(),
-                agent_id: agent.agent.clone(),
-                prompt_fingerprint: agent.prompt_fingerprint.clone(),
+                resolved_model: agent
+                    .as_deref()
+                    .expect("a format-8 snapshot")
+                    .selected_suffix()[0]
+                    .resolved
+                    .clone(),
+                agent_id: agent.as_deref().expect("a format-8 snapshot").agent.clone(),
+                prompt_fingerprint: agent
+                    .as_deref()
+                    .expect("a format-8 snapshot")
+                    .prompt_fingerprint
+                    .clone(),
             }),
             _ => None,
         })

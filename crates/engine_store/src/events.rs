@@ -300,7 +300,7 @@ impl PromptBlockFold {
         match payload {
             EventPayload::RunStarted { agent, .. } => {
                 *self = Self {
-                    prompt: Some(agent.composed_prompt.clone()),
+                    prompt: agent.as_ref().map(|agent| agent.composed_prompt.clone()),
                     known_at_start: self.known.take(),
                     ..Self::default()
                 };
@@ -6220,6 +6220,10 @@ fn validate_record(
         } => {
             let Some(run_id) = record.run_id else {
                 return corrupt(path, "RunStarted is missing run_id");
+            };
+            // History format 8 and older records the run's agent.
+            let Some(agent) = agent else {
+                return corrupt(path, "RunStarted is missing its agent");
             };
             let attribution = RunAttribution {
                 start_seq: record.seq,

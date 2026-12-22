@@ -693,13 +693,19 @@ the diagnostic, and unrelated delegations remain recoverable.
 
 ### Runs and internal agents
 
-`run_started` freezes the run's agent snapshot. The snapshot's
+`run_started.selection` names the run's agent, preset, and model; attribute
+the run's turns to `selection.agent`. In history format 8 and older,
+`run_started` also freezes the run's agent snapshot as `agent` (optional since
+client protocol 6.0.0, and later formats do not write it). The snapshot's
 `fallback_chain` lists the agent's models in fallback order, and
 `selected_suffix_start` is where the run starts in it: the run's model is
 that entry (its exact selection, variant included, equals the run
 selection's), and its fallbacks are the entries after it. `session_created`
-and `delegation_reserved` carry snapshots of the same shape, and the snapshot
-has no schema version.
+(`creation_agent`) and `delegation_reserved` (`child_agent`) carry snapshots
+of the same shape, as optional as this one, and the snapshot has no schema
+version. `session_created` also carries a delegated session's
+`delegation_ceiling` and `inherited_models`, and `delegation_reserved` the
+child's `selection` and `inherited_models`, when the writer records them.
 
 `session_created` records the seven revisions of the runtime the session was
 created against as `revisions` (`runtime_revision`, `catalog_revision`,
@@ -1133,7 +1139,9 @@ Later runs that name no selection of their own use it.
   prompt afresh and it differs from the one in force. Every later request of
   the run carries it instead of its `run_started` agent's `composed_prompt`,
   until a later one; the rest of that agent (permissions, models, limits) stays
-  as the run started. `blocks` is as for `prompt_blocks_recorded`, absent when
+  as the run started. The prompt in force is the latest of this record and of
+  the latest `run_started` that carries `agent`, whatever run wrote it
+  (client protocol 6.0.0). `blocks` is as for `prompt_blocks_recorded`, absent when
   a plugin replaced the prompt. Clients show it in the system prompt row. A
   run that does not outlive its engine is the only reader, so an engine that
   does not know it skips it.

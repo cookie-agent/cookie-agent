@@ -555,7 +555,9 @@ pub(super) fn reduce_event_from(
                 }
             }
         }
-        EventPayload::RunStarted { agent, .. } => {
+        EventPayload::RunStarted {
+            selection, agent, ..
+        } => {
             // Input a restart carried over goes with this run.
             if std::mem::take(&mut state.pending_carried) {
                 state.pending_inputs.clear();
@@ -570,8 +572,8 @@ pub(super) fn reduce_event_from(
             state.active_run = run_id;
             state.run_input_rows.clear();
             state.run_turns = 0;
-            state.run_agent = Some(agent.agent.clone());
-            state.run_snapshot = Some(agent);
+            state.run_agent = Some(selection.agent);
+            state.run_snapshot = agent;
             state.agent_md_previous_run = std::mem::take(&mut state.agent_md_latest_run);
             state.agent_md_sources.clear();
             state.agent_md_row = None;
@@ -2014,10 +2016,10 @@ pub(super) fn reduce_event_from(
             // Before any run starts, attempts (for example title generation)
             // attribute to the creation agent's frozen identity.
             if state.run_agent.is_none() {
-                state.run_agent = Some(creation_agent.agent.clone());
+                state.run_agent = creation_agent.as_ref().map(|agent| agent.agent.clone());
             }
             state.cwd_identity = Some(cwd_identity);
-            state.creation_agent = Some(creation_agent);
+            state.creation_agent = creation_agent;
             state.created_at = Some(timestamp);
         }
         EventPayload::ModelRequestPrepared { .. } => {

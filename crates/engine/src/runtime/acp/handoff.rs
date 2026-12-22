@@ -300,7 +300,7 @@ impl Engine {
             }
         }
         let from = outgoing
-            .and_then(|outgoing| crate::runtime::titles::latest_run_agent(log, outgoing))
+            .and_then(|outgoing| crate::runtime::titles::latest_run_agent(&projection, outgoing))
             .unwrap_or_else(|| active.policy.agent.agent.clone());
         let from_native = native.is_some();
         let (policy, parent, prompt_run) = match native {

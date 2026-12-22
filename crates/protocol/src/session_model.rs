@@ -3,6 +3,47 @@ use std::borrow::Borrow;
 
 use crate::{EventPayload, ModelFinishReason, ModelSelection, RunId, RunSelection, StoredEvent};
 
+/// What a session's next run starts from, as `SessionMeta.settings` reports
+/// it (client protocol 6.0.0; `docs/site/specs/session-setup.md` section
+/// 4.1).
+#[derive(
+    Clone, Debug, Default, Eq, PartialEq, schemars::JsonSchema, serde::Deserialize, serde::Serialize,
+)]
+pub struct SessionMetaSettings {
+    /// The session's model; absent until something is picked or a run moves
+    /// it, when the session runs on its `creation_selection`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<SessionModelSettings>,
+    /// The session's tool group and skill choices.
+    #[serde(default, skip_serializing_if = "crate::ToolExposure::is_empty")]
+    pub tool_exposure: crate::ToolExposure,
+    /// The tree's permission mode, on a root only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<crate::PermissionMode>,
+}
+
+impl SessionMetaSettings {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// A session's model setting (client protocol 6.0.0).
+#[derive(
+    Clone, Debug, Eq, PartialEq, schemars::JsonSchema, serde::Deserialize, serde::Serialize,
+)]
+pub struct SessionModelSettings {
+    pub selection: RunSelection,
+    /// The model and effort the session was asked to run on, as a cron or
+    /// webhook template or `delegate_subagent` wrote them; absent for a
+    /// plain pick.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice: Option<crate::JobModel>,
+    /// Whether the session settled on a fallback of its selection's chain.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub settled_fallback: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct SessionModelState {
     pub selection: Option<RunSelection>,
@@ -46,8 +87,8 @@ impl SessionModelState {
                 self.successful_fallback &= self.selection.as_ref() == Some(selection);
                 self.selection = Some(selection.clone());
                 self.chain = agent
-                    .selected_suffix()
                     .iter()
+                    .flat_map(|agent| agent.selected_suffix())
                     .map(|binding| binding.selection.clone())
                     .collect();
                 self.run = run;

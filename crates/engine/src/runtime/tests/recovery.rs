@@ -64,7 +64,7 @@ async fn adopting_a_session_reconciles_its_dead_run_before_resume() {
             EventPayload::RunStarted {
                 client_run_id: ClientRunId::new("dead-owner-run").expect("client run ID"),
                 selection,
-                agent: Box::new(projection.creation_agent.as_ref().clone()),
+                agent: Some(Box::new(projection.creation_agent.as_ref().clone())),
                 revisions: Some(cookie_agent_protocol::RuntimeRevisions {
                     runtime_revision: projection.meta.runtime_revision.clone(),
                     catalog_revision: projection.meta.catalog_revision.clone(),
@@ -950,7 +950,7 @@ async fn an_unreadable_frozen_binding_fails_only_what_runs_it_again() {
             EventPayload::RunStarted {
                 client_run_id: ClientRunId::new("unreadable-binding").expect("client run ID"),
                 selection,
-                agent: Box::new(agent),
+                agent: Some(Box::new(agent)),
                 revisions: Some(cookie_agent_protocol::RuntimeRevisions {
                     runtime_revision: projection.meta.runtime_revision.clone(),
                     catalog_revision: projection.meta.catalog_revision.clone(),

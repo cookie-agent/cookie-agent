@@ -58,6 +58,8 @@ fn stored_event() -> StoredEvent {
         seq: 1,
         timestamp: jiff::Timestamp::new(1, 0).expect("timestamp"),
         payload: EventPayload::SessionCreated {
+            delegation_ceiling: None,
+            inherited_models: Vec::new(),
             cron: None,
             webhook: None,
             history_format: cookie_agent_protocol::HISTORY_FORMAT,
@@ -66,7 +68,7 @@ fn stored_event() -> StoredEvent {
             cwd_identity: CwdIdentity::new("workspace:test").expect("cwd identity"),
             creation_selection: run_selection("test"),
             revisions: revisions(crate::test_support::manifest_of(&agent.fallback_chain[0])),
-            creation_agent: Box::new(agent),
+            creation_agent: Some(Box::new(agent)),
         },
     }
 }
@@ -224,7 +226,7 @@ fn attribution_records() -> Vec<StoredEvent> {
             EventPayload::RunStarted {
                 client_run_id: ClientRunId::new("strict-attribution").expect("client run id"),
                 selection,
-                agent: Box::new(agent),
+                agent: Some(Box::new(agent)),
                 // Frozen against the revisions the session was created with.
                 revisions: None,
                 internal_agents: crate::test_support::internal_agent_definitions(),
@@ -700,13 +702,19 @@ fn reference_validate_records(
                 };
                 let attribution = RunAttribution {
                     start_seq: record.seq,
-                    agent_id: agent.agent.clone(),
+                    agent_id: agent.as_deref().expect("a format-8 snapshot").agent.clone(),
                     internal_agents: internal_agents
                         .iter()
                         .map(|definition| (definition.kind, definition.agent.clone()))
                         .collect(),
-                    prompt_fingerprint: agent.prompt_fingerprint.clone(),
+                    prompt_fingerprint: agent
+                        .as_deref()
+                        .expect("a format-8 snapshot")
+                        .prompt_fingerprint
+                        .clone(),
                     selected_suffix: agent
+                        .as_deref()
+                        .expect("a format-8 snapshot")
                         .selected_suffix()
                         .iter()
                         .map(|binding| binding.resolved.clone())
@@ -1333,7 +1341,11 @@ fn composed_prompt_records() -> (Vec<StoredEvent>, Sha256Digest) {
     let EventPayload::RunStarted { agent, .. } = &records[1].payload else {
         unreachable!("run started at index 1");
     };
-    let started = agent.prompt_fingerprint.clone();
+    let started = agent
+        .as_deref()
+        .expect("a format-8 snapshot")
+        .prompt_fingerprint
+        .clone();
     let composed = Sha256Digest::of_bytes(b"composed at a checkpoint");
     push_run_event(
         &mut records,
@@ -1437,7 +1449,11 @@ fn incremental_validation_matches_historical_reference_corpus() {
     // accept the same relaxation the incremental one does.
     let mut commit_then_abandon = valid.clone();
     let prompt_fingerprint = match &valid[1].payload {
-        EventPayload::RunStarted { agent, .. } => agent.prompt_fingerprint.clone(),
+        EventPayload::RunStarted { agent, .. } => agent
+            .as_deref()
+            .expect("a format-8 snapshot")
+            .prompt_fingerprint
+            .clone(),
         _ => unreachable!("run started at index 1"),
     };
     let interrupted_attempt = AttemptId(Uuid::from_u128(901));
@@ -1975,7 +1991,7 @@ fn current_delegation_records() -> Vec<StoredEvent> {
     let EventPayload::RunStarted { agent, .. } = &records[1].payload else {
         unreachable!("second fixture event starts the run");
     };
-    let child_agent = agent.as_ref().clone();
+    let child_agent = agent.as_deref().expect("a format-8 snapshot").clone();
     let suffix_len = child_agent.selected_suffix().len();
     let append_lifecycle = |records: &mut Vec<StoredEvent>,
                             invocation_id: InvocationId,
@@ -2002,8 +2018,10 @@ fn current_delegation_records() -> Vec<StoredEvent> {
             session_id,
             parent_run_id,
             EventPayload::DelegationReserved {
+                inherited_models: Vec::new(),
+                selection: None,
                 reservation,
-                child_agent: Box::new(child_agent.clone()),
+                child_agent: Some(Box::new(child_agent.clone())),
                 revisions: None,
                 cache_strategies,
                 request_fingerprint,
@@ -3104,10 +3122,21 @@ fn internal_usage_names_the_agent_its_run_froze_for_the_kind() {
             kind,
             agent: AgentId::new(id).expect("agent id"),
             description: format!("The {id}"),
-            document_source: agent.document_source,
-            document_fingerprint: agent.document_fingerprint.clone(),
+            document_source: agent
+                .as_deref_mut()
+                .expect("a format-8 snapshot")
+                .document_source,
+            document_fingerprint: agent
+                .as_deref_mut()
+                .expect("a format-8 snapshot")
+                .document_fingerprint
+                .clone(),
             composed_prompt: format!("You are the {id}.\n"),
-            prompt_fingerprint: agent.prompt_fingerprint.clone(),
+            prompt_fingerprint: agent
+                .as_deref_mut()
+                .expect("a format-8 snapshot")
+                .prompt_fingerprint
+                .clone(),
             enabled: true,
             max_output_tokens: 0,
             timeout_ms: 0,
@@ -3388,7 +3417,11 @@ fn skipped_tool_termination_taints_terminal_state_but_no_skip_rejects_elision() 
             retry_ordinal: 0,
             resolved_model: resolved_model.clone(),
             prompt_fingerprint: match &base[1].payload {
-                EventPayload::RunStarted { agent, .. } => agent.prompt_fingerprint.clone(),
+                EventPayload::RunStarted { agent, .. } => agent
+                    .as_deref()
+                    .expect("a format-8 snapshot")
+                    .prompt_fingerprint
+                    .clone(),
                 _ => unreachable!(),
             },
         },
@@ -3641,7 +3674,7 @@ fn event_log_rejects_cross_run_approval_lifecycle() {
                     &agent.fallback_chain[0],
                 ))),
                 internal_agents: crate::test_support::internal_agent_definitions(),
-                agent: Box::new(agent),
+                agent: Some(Box::new(agent)),
                 input_through_seq: 1,
             },
         )
@@ -3743,7 +3776,11 @@ fn event_log_accepts_abandoned_attempt_after_its_committed_partial_turn() {
     let resolved_model = wire_resolved(&fallback_binding("fallback-zero"));
     let attempt_id = AttemptId(Uuid::from_u128(900));
     let prompt_fingerprint = match &base[1].payload {
-        EventPayload::RunStarted { agent, .. } => agent.prompt_fingerprint.clone(),
+        EventPayload::RunStarted { agent, .. } => agent
+            .as_deref()
+            .expect("a format-8 snapshot")
+            .prompt_fingerprint
+            .clone(),
         _ => unreachable!(),
     };
     let mut records = vec![base[0].clone(), base[1].clone()];
@@ -3818,6 +3855,8 @@ fn event_log_rejects_forged_attempt_attribution() {
     let records = attribution_records();
     let suffix = match &records[1].payload {
         EventPayload::RunStarted { agent, .. } => agent
+            .as_deref()
+            .expect("a format-8 snapshot")
             .selected_suffix()
             .iter()
             .map(|binding| binding.resolved.clone())
@@ -3891,6 +3930,8 @@ fn event_log_rejects_inconsistent_fallback_transitions() {
     let records = attribution_records();
     let suffix = match &records[1].payload {
         EventPayload::RunStarted { agent, .. } => agent
+            .as_deref()
+            .expect("a format-8 snapshot")
             .selected_suffix()
             .iter()
             .map(|binding| binding.resolved.clone())
@@ -4132,7 +4173,11 @@ fn a_replay_base_stays_however_many_attempts_end_after_it_unevaluated() {
     let suffix = [fallback_binding("fallback-zero")];
     let resolved_model = wire_resolved(&suffix[0]);
     let prompt_fingerprint = match &base[1].payload {
-        EventPayload::RunStarted { agent, .. } => agent.prompt_fingerprint.clone(),
+        EventPayload::RunStarted { agent, .. } => agent
+            .as_deref()
+            .expect("a format-8 snapshot")
+            .prompt_fingerprint
+            .clone(),
         _ => unreachable!(),
     };
     let evaluated =
@@ -4299,7 +4344,11 @@ fn tool_call_records() -> (Vec<StoredEvent>, StoredEvent, StoredEvent) {
             retry_ordinal: 0,
             resolved_model: resolved_model.clone(),
             prompt_fingerprint: match &base[1].payload {
-                EventPayload::RunStarted { agent, .. } => agent.prompt_fingerprint.clone(),
+                EventPayload::RunStarted { agent, .. } => agent
+                    .as_deref()
+                    .expect("a format-8 snapshot")
+                    .prompt_fingerprint
+                    .clone(),
                 _ => unreachable!(),
             },
         },

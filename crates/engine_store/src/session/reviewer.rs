@@ -209,6 +209,8 @@ fn stage_reviewer(
         return Err(SessionError::Missing(reviewed.session_id()));
     };
     let creation = EventPayload::SessionCreated {
+        delegation_ceiling: None,
+        inherited_models: Vec::new(),
         history_format: cookie_agent_protocol::HISTORY_FORMAT,
         origin: SessionOrigin::Root,
         short_id,

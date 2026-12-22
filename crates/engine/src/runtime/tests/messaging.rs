@@ -39,6 +39,8 @@ pub(super) fn tree_session(
             recipient,
             EventOrigin::new("engine:test").unwrap(),
             EventPayload::SessionCreated {
+                delegation_ceiling: None,
+                inherited_models: Vec::new(),
                 cron: None,
                 webhook: None,
                 history_format: cookie_agent_protocol::HISTORY_FORMAT,
@@ -53,7 +55,7 @@ pub(super) fn tree_session(
                 },
                 cwd_identity: source.meta.cwd_identity.clone(),
                 creation_selection: source.meta.creation_selection.clone(),
-                creation_agent: Box::new(source.creation_agent.as_ref().clone()),
+                creation_agent: Some(Box::new(source.creation_agent.as_ref().clone())),
                 revisions: cookie_agent_protocol::RuntimeRevisions {
                     runtime_revision: source.meta.runtime_revision.clone(),
                     catalog_revision: source.meta.catalog_revision.clone(),
@@ -462,7 +464,7 @@ async fn agent_message_hop_is_inherited_by_the_send_path() {
             EventPayload::RunStarted {
                 client_run_id: ClientRunId::new("observed-run").unwrap(),
                 selection,
-                agent: Box::new(projection.creation_agent.as_ref().clone()),
+                agent: Some(Box::new(projection.creation_agent.as_ref().clone())),
                 revisions: Some(cookie_agent_protocol::RuntimeRevisions {
                     runtime_revision: projection.meta.runtime_revision.clone(),
                     catalog_revision: projection.meta.catalog_revision.clone(),

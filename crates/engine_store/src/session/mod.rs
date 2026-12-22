@@ -356,9 +356,40 @@ struct SubagentIndex {
 }
 
 impl SessionProjection {
+    /// The projection of `log` with `folds`, its `meta.settings` set from them.
+    pub(crate) fn new(folds: ProjectionFolds, log: Arc<EventLog>) -> Self {
+        let mut projection = Self { folds, log };
+        projection.refresh_settings();
+        projection
+    }
+
     #[must_use]
     pub fn metadata(&self) -> SessionMeta {
         self.meta.clone()
+    }
+
+    /// Sets `meta.settings` from the folds it reports (client protocol
+    /// 6.0.0): the log's model fold, the session's tool exposure, and a
+    /// root's permission mode. Derived, so `state.json` does not store it.
+    /// Returns whether they changed.
+    pub(crate) fn refresh_settings(&mut self) -> bool {
+        let model = self.log.state().model().selection.clone().map(|selection| {
+            cookie_agent_protocol::SessionModelSettings {
+                selection,
+                choice: None,
+                settled_fallback: self.log.state().model().successful_fallback,
+            }
+        });
+        let settings = cookie_agent_protocol::SessionMetaSettings {
+            model,
+            tool_exposure: self.tool_exposure.clone(),
+            // A tree with no recorded mode has always meant the default.
+            permission_mode: matches!(self.meta.origin, SessionOrigin::Root)
+                .then(|| self.permission_mode.unwrap_or_default()),
+        };
+        let changed = self.meta.settings != settings;
+        self.folds.meta.settings = settings;
+        changed
     }
 }
 
@@ -3059,6 +3090,7 @@ impl SessionStore {
                     let resident = Arc::make_mut(resident);
                     match resident.observe(&envelope, FoldStep::Append) {
                         Observed::Applied { durable_meta } => {
+                            let durable_meta = resident.refresh_settings() || durable_meta;
                             resident.meta.last_event_seq = envelope.seq;
                             if !quiet {
                                 resident.meta.last_activity = envelope.timestamp;
@@ -4553,6 +4585,7 @@ impl SessionStore {
                 // tree for a read does not rewrite its index to add them.
                 summary.meta.attachments.clear();
                 summary.meta.last_incoming_message = None;
+                summary.meta.settings = Default::default();
                 Some(IndexedChild {
                     summary,
                     terminal_runs: cached.get(&id).cloned().unwrap_or_default(),

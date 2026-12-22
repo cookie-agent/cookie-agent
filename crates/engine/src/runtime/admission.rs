@@ -292,6 +292,8 @@ impl Engine {
             )?
         };
         let creation = Event::SessionCreated {
+            delegation_ceiling: None,
+            inherited_models: Vec::new(),
             cron: cron
                 .as_ref()
                 .map(|cron| cookie_agent_protocol::SessionCron {
@@ -305,7 +307,7 @@ impl Engine {
             short_id,
             cwd_identity: parent.meta.cwd_identity.clone(),
             creation_selection: selection,
-            creation_agent: Box::new(child_policy.agent.clone()),
+            creation_agent: Some(Box::new(child_policy.agent.clone())),
             revisions: crate::policy::runtime_revisions(
                 &child_runtime,
                 child_policy.manifest_revision(),

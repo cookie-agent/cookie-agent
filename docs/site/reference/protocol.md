@@ -1,7 +1,7 @@
 # Protocol Reference
 
 The daemon exposes JSON-RPC 2.0 over a WebSocket at `/ws`. This build speaks
-client protocol `5.3.0`; the [changelog](protocol-changelog.md) lists what
+client protocol `6.0.0`; the [changelog](protocol-changelog.md) lists what
 each version changed. A client and a daemon connect when their majors are
 equal ([Compatibility](compatibility.md#handshakes) states the rules).
 
@@ -11,7 +11,7 @@ A client must call `handshake` before any other method:
 
 ```json
 { "jsonrpc": "2.0", "id": 1, "method": "handshake", "params": {
-    "protocol_version": "5.3.0",
+    "protocol_version": "6.0.0",
     "client": { "kind": "web", "instance_id": "<uuid>" },
     "token": "<the daemon's token>" } }
 ```
@@ -19,7 +19,7 @@ A client must call `handshake` before any other method:
 The reply:
 
 ```json
-{ "protocol_version": "5.3.0", "engine_version": "0.3.0",
+{ "protocol_version": "6.0.0", "engine_version": "0.3.0",
   "origin": "client:web-<id>", "machine": "<opaque>",
   "status": { "phase": "ready" },
   "server_time": "2026-12-14T10:00:00.123Z" }
@@ -1843,6 +1843,24 @@ with `action: "resume"`; resuming without it keeps the goal's previous
 selection. With none ever supplied, automatic runs use the latest
 persisted run selection, else the session's creation selection. None of
 these changes a running turn's selection.
+
+### Session settings
+
+Every `SessionMeta` carries `settings` (client protocol 6.0.0): what the
+session's next run starts from.
+
+- `model`: `selection`, the run selection the next run starts from;
+  `choice`, the model and effort it was asked to run on as a cron or webhook
+  template or `delegate_subagent` wrote them (absent for a plain pick); and
+  `settled_fallback`, whether it settled on a fallback of that selection's
+  list.
+- `tool_exposure`: the session's tool group and skill choices.
+- `permission_mode`: on a root, the tree's mode; `auto_approve` when the tree
+  recorded none.
+
+It changes with the session's picks and choices, and a session list update
+carries it. Each member is omitted when empty, as is `settings` itself in
+metadata an older build wrote.
 
 ### What a session waits on
 

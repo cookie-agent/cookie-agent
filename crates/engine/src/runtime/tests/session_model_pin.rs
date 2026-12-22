@@ -129,6 +129,8 @@ async fn next_run(fixture: &Fixture, session: SessionId) -> (String, Vec<String>
             } if event.run_id == Some(started.run_id) => Some((
                 selection.model.model.to_string(),
                 agent
+                    .as_deref()
+                    .expect("a format-8 snapshot")
                     .selected_suffix()
                     .iter()
                     .map(|binding| binding.selection.model.to_string())

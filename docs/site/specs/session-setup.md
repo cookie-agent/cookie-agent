@@ -247,6 +247,10 @@ does not compose writes nothing.
 converted from format 8 or older, the latest `run_started.agent` if that is
 later. A run's requests carry it; the store's validator, the prompt-block
 fold, `run_agent_prompt`, and the clients' system-prompt row all read it.
+The store's state keeps the sequence of that record (from phase 4), so
+finding it is one read of one record, never a pass back through the log,
+and the display view's header keeps the latest such record whether or not
+a `run_started` follows it.
 
 **Why the log, not the settings file:** the prompt belongs to the
 transcript. The turns after it were made with it, and their reasoning is
@@ -374,6 +378,16 @@ admission repairs it, to the default agent. The history views
 (`sessions/history.rs`: `session.history`, and the context a delegated child
 inherits) keep assembling with the binding the run recorded for its last
 attempt, so a log reads as recorded whatever the registry has now.
+
+**Finding a run's records without reading the whole log.** A run's
+selection and, in format 8, its snapshot come from the projection's runs
+(`RunProjection`). From phase 4 the projection also keeps each run's start
+sequence and its last attempt (resolved model and fallback index), so the
+last model and the binding of a run are read from the fold, or from one
+record at a known sequence. Until then, a run other than the latest that
+another run has since tried a model after, and a run older than the ended
+runs a windowed log keeps, take a pass over the log; the latest run's
+pass starts at its own `run_started` (`EventLog::history_for_run`).
 
 ## 7. A deleted agent
 
@@ -560,13 +574,23 @@ own.
    from today's folds; the clients switch to it, to `selection.agent`, and
    to the prompt in force; the TUI picker uses phase 1's function. The
    daemon still writes everything. Baselines, protocol changelog, and the
-   `client/6.0.0` corpus.
+   `client/6.0.0` corpus. Landed as two commits: 3a, the wire major and the
+   daemon (`SessionMeta.settings` worked out from the folds whenever they
+   change and never stored in the state file, so `STATE_VERSION` stays;
+   run selections and snapshots read from the projection's runs), and 3b,
+   the clients, with no wire change.
 4. **The settings file and format 9.** `SessionSettings` in the store
    (read, synced replace, fork copy, revert's model write, derivation on
    conversion and read-only open); the engine writes it instead of the
    events of 5.4; admission resolves `model.choice` in place of
    `policy::Kept`; approvals read grants and the epoch from it; `v8_to_v9`;
-   `STATE_VERSION` raised.
+   `STATE_VERSION` raised. Under the same bump, `RunProjection` gains the
+   run's start sequence and last attempt, the state keeps the sequence of
+   the prompt in force (5.2), and the display header keeps the latest
+   `system_prompt_composed`; every session is folded once more after the
+   upgrade. A new root's file records the permission mode it was created
+   with (the configured default when its creator picks none); a format-8
+   tree that recorded no mode reads as `auto_approve`, as it always has.
 5. **The lean records.** `run_started` of 5.1, `system_prompt_composed` at
    refresh points, `session_created` and `delegation_reserved` of 5.3, the
    validator of 5.5, `blobs.rs` writing no `run_started` blobs.

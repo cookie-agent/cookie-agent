@@ -2201,7 +2201,7 @@ async fn resume_sweep_finalizes_interrupted_run_approvals_and_preserves_live_one
         |label: &str, agent: Box<cookie_agent_protocol::AgentSnapshot>| EventPayload::RunStarted {
             client_run_id: ClientRunId::new(label).expect("client run ID"),
             selection: selection.clone(),
-            agent,
+            agent: Some(agent),
             revisions: Some(cookie_agent_protocol::RuntimeRevisions {
                 runtime_revision: projection.meta.runtime_revision.clone(),
                 catalog_revision: projection.meta.catalog_revision.clone(),
