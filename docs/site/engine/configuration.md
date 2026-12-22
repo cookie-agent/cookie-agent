@@ -138,7 +138,10 @@ runs DeepSeek Flash on `max`, the variant `small_model` gives it, and
 
 Agents fall back through a field's models as through the rest of their
 [`models` chain](../extend/agents.md#models): the first available one runs,
-and the next ones take over when it fails.
+and the next ones take over when it fails. An edit reaches open sessions at
+their next run: a session keeps its model, runs it first, and falls back
+along the edited list; a model that is gone gives way to the list, and the
+run says so.
 
 The [official agents](../extend/agents.md#official-agents) use them in tiers:
 

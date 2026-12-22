@@ -149,12 +149,13 @@ impl Engine {
             )?;
             return Ok((runtime, policy));
         }
+        let kept = chain.map(|chain| policy::Kept::Chain(chain.to_vec()));
         let policy = freeze_root_agent_policy(
             &agent,
             agents,
             Arc::clone(&runtime),
             &selection.model,
-            chain,
+            kept.as_ref(),
             self.inner.config.load().runtime.delegation.max_depth,
             policy::ResultLimits::from_config(&self.inner.config.load().runtime),
             self.inner.config.load().runtime.model_retry,

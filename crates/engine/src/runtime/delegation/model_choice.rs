@@ -9,7 +9,6 @@ use cookie_agent_protocol::{
     AcpConfigOption, AvailableModelDescriptor, ModelSelection, effort_level_index,
 };
 
-use crate::policy::pick_first;
 use crate::runtime_snapshot::{ModelVariables, PublishedRuntime, selection_available};
 
 /// The three names a `model` may be besides a model key.
@@ -90,7 +89,7 @@ pub(crate) fn native_chain(
             model: key,
             variant: live.default_variant.clone(),
         });
-    Ok(pick_first(&front, base.into_iter()))
+    Ok(cookie_agent_protocol::model_first(&front, base))
 }
 
 /// The error for a `model` that is no connected model: the closest ones and

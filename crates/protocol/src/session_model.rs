@@ -105,6 +105,21 @@ impl SessionModelState {
     }
 }
 
+/// The models a run falls back along: `model` first, then the other models
+/// of `list`, its agent's, in their order, whether they come before or after
+/// it (`docs/site/specs/session-setup.md` decision 4).
+pub fn model_first(
+    model: &ModelSelection,
+    list: impl IntoIterator<Item = ModelSelection>,
+) -> Vec<ModelSelection> {
+    std::iter::once(model.clone())
+        .chain(
+            list.into_iter()
+                .filter(|candidate| candidate.model != model.model),
+        )
+        .collect()
+}
+
 fn successful_finish(reason: &ModelFinishReason) -> bool {
     match reason {
         // A tool-calling or output-limited turn still establishes a working model.
@@ -340,5 +355,20 @@ mod tests {
             serde_json::to_value(params).unwrap()["reset_fallback"],
             true
         );
+    }
+
+    #[test]
+    fn the_runs_model_goes_first_and_the_list_follows_in_its_order() {
+        let list = || ["a", "b", "c"].map(|model| selection(model).model);
+        let first = |model: &str| {
+            model_first(&selection(model).model, list())
+                .into_iter()
+                .map(|selection| selection.model.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(first("a"), ["test/a", "test/b", "test/c"]);
+        assert_eq!(first("b"), ["test/b", "test/a", "test/c"]);
+        assert_eq!(first("c"), ["test/c", "test/a", "test/b"]);
+        assert_eq!(first("z"), ["test/z", "test/a", "test/b", "test/c"]);
     }
 }

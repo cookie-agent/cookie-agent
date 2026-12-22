@@ -539,3 +539,57 @@ async fn a_queued_delegation_starts_on_what_its_call_asked_for() {
     with_watchdog("server completion", server).await.unwrap();
     fixture.engine.shutdown().await;
 }
+
+/// A later run runs on its agent's current list and keeps the level each
+/// fallback model ran at before, until the session stores its effort
+/// (`docs/site/specs/session-setup.md` section 6.1).
+#[tokio::test]
+async fn a_later_run_keeps_its_fallbacks_levels_over_the_agents_current_list() {
+    let fixture = fixture("http://127.0.0.1:9/v1").await;
+    let runtime = fixture.engine.current_runtime();
+    // A level of `a-model` other than its default.
+    let default = runtime
+        .result
+        .snapshot
+        .models
+        .iter()
+        .find(|descriptor| descriptor.key.to_string() == A)
+        .and_then(|descriptor| descriptor.default_variant.as_ref())
+        .map(ToString::to_string);
+    let low = level_names(&runtime, &A.parse().expect("model"))
+        .into_iter()
+        .find(|level| Some(level) != default.as_ref())
+        .expect("a level besides the default");
+    let registry = runtime.agents_for_preset(None).expect("agents");
+    let agent = crate::policy::resolve_agent(&registry, &AgentId::new("primary").expect("agent"))
+        .expect("primary");
+    let at = |model: &str, variant: Option<&str>| ModelSelection {
+        model: model.parse().expect("model"),
+        variant: variant.map(|variant| variant.parse().expect("variant")),
+    };
+    // `c-model` is not in `primary`'s list, so its level is not used.
+    let kept =
+        crate::policy::Kept::Levels(vec![at(Z, None), at(C, Some("low")), at(A, Some(&low))]);
+    let policy = crate::policy::freeze_root_agent_policy(
+        agent,
+        Arc::clone(&registry),
+        Arc::clone(&runtime),
+        &at(Z, None),
+        Some(&kept),
+        3,
+        crate::policy::ResultLimits {
+            tool_output: crate::preview::PreviewLimits::halves(2_000, 50 * 1024),
+        },
+        fixture.config.runtime.model_retry,
+        &crate::permissions::MemoryVariables::default(),
+    )
+    .expect("policy");
+    let chain = policy
+        .selected_suffix
+        .iter()
+        .map(|binding| binding.selection.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(show(&chain), [Z.to_owned(), format!("{A}@{low}")]);
+    drop(runtime);
+    fixture.engine.shutdown().await;
+}

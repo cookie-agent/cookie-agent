@@ -1,7 +1,6 @@
-//! A session keeps the model and the fallback chain it was frozen with when
-//! the configuration's model lists change
-//! (`docs/site/specs/model-fallback-lists.md` section 3.1): the change reaches
-//! new sessions and explicit picks only.
+//! A session keeps its model when the configuration's model lists change,
+//! and its next run falls back along its agent's current list
+//! (`docs/site/specs/session-setup.md` sections 2 and 6.1).
 
 use cookie_agent_protocol::{
     AgentId, ClientRunId, EventOrigin, EventPayload, ModelSelection, RunSelection, RunStartParams,
@@ -144,8 +143,10 @@ fn models(models: &[&str]) -> Vec<String> {
     models.iter().map(|model| (*model).to_owned()).collect()
 }
 
+/// An edited list reaches the next run of an existing session: its model
+/// runs first, ahead of the list when the list no longer names it.
 #[tokio::test]
-async fn sessions_keep_their_model_and_chain_when_the_default_model_changes() {
+async fn an_edited_list_reaches_the_next_run_with_the_sessions_model_in_front() {
     let fixture = fixture();
     set_default_model(&fixture, A).await;
     assert_eq!(agent_chain(&fixture), models(&[A, Z]));
@@ -155,20 +156,23 @@ async fn sessions_keep_their_model_and_chain_when_the_default_model_changes() {
         .expect("root")
         .session_id;
     let child = create_buffered_delegated_child(&fixture.engine, root);
-
-    set_default_model(&fixture, C).await;
-    assert_eq!(agent_chain(&fixture), models(&[C, Z]));
-
-    // The first run keeps the chain the session was created with, a later
-    // one the chain its last run was frozen with.
-    for session in [child, root, child, root] {
+    for session in [child, root] {
         assert_eq!(
             next_run(&fixture, session).await,
             (A.to_owned(), models(&[A, Z])),
         );
     }
 
-    // An explicit pick still switches the session, onto the current chain.
+    set_default_model(&fixture, C).await;
+    assert_eq!(agent_chain(&fixture), models(&[C, Z]));
+    for session in [child, root] {
+        assert_eq!(
+            next_run(&fixture, session).await,
+            (A.to_owned(), models(&[A, C, Z])),
+        );
+    }
+
+    // An explicit pick switches the session onto the current list.
     assert!(
         fixture
             .engine
@@ -185,6 +189,28 @@ async fn sessions_keep_their_model_and_chain_when_the_default_model_changes() {
         (C.to_owned(), models(&[C, Z]))
     );
     fixture.engine.shutdown().await;
+}
+
+/// The notices of `session`'s run `run` that its model was not available.
+fn model_notices(
+    fixture: &Fixture,
+    session: SessionId,
+    run: cookie_agent_protocol::RunId,
+) -> usize {
+    fixture
+        .engine
+        .inner
+        .store
+        .get(session)
+        .expect("projection")
+        .log
+        .events()
+        .into_iter()
+        .filter(|event| {
+            event.run_id == Some(run)
+                && matches!(&event.payload, EventPayload::Diagnostic { kind, .. } if kind.as_str() == "model_unavailable")
+        })
+        .count()
 }
 
 #[tokio::test]
@@ -210,7 +236,46 @@ async fn a_session_whose_model_is_removed_falls_back_to_its_agents_current_defau
         .expect("reloaded configuration");
     assert_eq!(agent_chain(&fixture), models(&[A, Z]));
 
-    for session in [child, root] {
+    // The root first: the child's failed run wakes it with its report.
+    for session in [root, child] {
+        let params = RunStartParams {
+            reset_fallback: false,
+            session,
+            client_run_id: ClientRunId::new(format!("gone-{session}")).expect("run ID"),
+            selection: fixture
+                .engine
+                .session_model_selection(session)
+                .expect("selection"),
+            content: "Go.".into(),
+        };
+        let origin = EventOrigin::new("client:pin-test").expect("origin");
+        let started = start_run_when_idle(&fixture.engine, params.clone(), origin.clone())
+            .await
+            .expect("started");
+        wait_for_session_not_running(&fixture.engine, session).await;
+        let projection = fixture.engine.inner.store.get(session).expect("projection");
+        let run = &projection.runs[&started.run_id];
+        // The list as it is, from its head, said once.
+        assert_eq!(run.selection.model.model.to_string(), A);
+        assert_eq!(
+            run.agent
+                .selected_suffix()
+                .iter()
+                .map(|binding| binding.selection.model.to_string())
+                .collect::<Vec<_>>(),
+            models(&[A, Z])
+        );
+        assert_eq!(model_notices(&fixture, session, started.run_id), 1);
+        // A retry answers with the run its first try started, although that
+        // run started on another model than the retry names.
+        assert_eq!(params.selection.model.model.to_string(), C);
+        let retried = fixture
+            .engine
+            .start_run(params, origin)
+            .await
+            .expect("retry");
+        assert_eq!(retried.run_id, started.run_id);
+        // The next run is on the model the session moved to, without a notice.
         assert_eq!(
             next_run(&fixture, session).await,
             (A.to_owned(), models(&[A, Z])),
@@ -261,11 +326,10 @@ async fn a_pick_runs_first_and_the_chains_other_models_follow() {
     fixture.engine.shutdown().await;
 }
 
-/// A later run keeps the frozen chain: the requested model goes to its front
-/// and the kept chain's other live models follow, whether or not they came
-/// before it.
+/// A pick goes to the front of its agent's current list and the list's other
+/// live models follow, whether or not they came before it.
 #[tokio::test]
-async fn a_later_run_moves_the_requested_model_to_the_front_of_its_kept_chain() {
+async fn a_pick_moves_to_the_front_of_its_agents_current_list() {
     let fixture = fixture_with(THREE);
     let root = fixture
         .engine

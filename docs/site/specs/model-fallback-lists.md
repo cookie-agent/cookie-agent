@@ -62,6 +62,10 @@ through the list needs nothing new at run time. ACP agents keep skipping
 
 ### 3.1 Sessions keep their chain (D4)
 
+Superseded on 2026-12-21 by [session settings](session-setup.md) section 6.1:
+a later run falls back along its agent's current list, with its model first,
+so an edited list reaches open sessions at their next run.
+
 A change to these fields, or to an agent's `models`, reaches new sessions
 and explicit picks; a session that already exists keeps the model and the
 chain it resolved. A later run that continues with the session's own

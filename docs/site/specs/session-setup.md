@@ -50,9 +50,15 @@ The user's, 2026-12-21:
    fallbacks. `session_created` and `delegation_reserved` drop their
    snapshots too, where they exist only to freeze setup.
 4. **A revert rolls back only the transcript.** The session's model becomes
-   the last kept run's model M. Its fallbacks: when M is in the agent's
-   current list, M and the entries after it; when it is not, M ahead of the
-   whole list; when M is unavailable, the list as it is, with a notice.
+   the last kept run's model M. Its fallbacks: M first, then the agent's
+   current list in its order, the models before M included (a pick moves to
+   the front, [delegate-model-effort](delegate-model-effort.md) section 4.4),
+   so M ahead of the whole list when the list does not name it; when M is
+   unavailable, the list as it is, with a notice. A run that settled on a
+   fallback still starts its next run there and leaves out the models
+   before it (`SessionModelState::continuation`). (Corrected 2026-12-21:
+   the first wording said "M and the entries after it", which described
+   today's rule wrongly.)
 5. **The composed prompt stays stable** for provider caching: it is composed
    again only at the refresh points of
    [frozen context](frozen-context.md#6-a-frozen-context-for-every-model).
@@ -101,6 +107,7 @@ has none.
     "selection": {"agent": "build", "preset": null,
                   "model": {"model": "anthropic/claude-opus-5-5", "variant": "high"},
                   "acp_runtime": null},
+    "choice": {"model": "small_model", "effort": 75},
     "settled_fallback": false
   },
   "permission_overlay": {"rules": [], "reviewer_rules": [], "suggestions": []},
@@ -114,6 +121,16 @@ has none.
   (today's `SessionModelState.selection` and `successful_fallback`). Absent
   until something is picked or a run moves it; the session then runs on
   `session_created.creation_selection`.
+- **`model.choice`:** the model and effort the session was asked to run on,
+  as written, in the shape of a job's model (`JobModel`: `model`, a model key
+  or a field such as `small_model`, and `effort`, each optional): a cron or
+  webhook template's, or `delegate_subagent`'s `model` and `effort`. Absent
+  for a plain pick. Admission resolves it against the agent's current list
+  at every run with `native_chain` and `apply_effort`, as the fire or the
+  call did, so a field's models stay in front and every fallback keeps the
+  level the effort gives it. A pick from a client replaces the selection and
+  removes the choice. (Added 2026-12-21: the snapshot's chain carried both,
+  which the first draft missed.)
 - **`permission_overlay`:** the session's rules, reviewer rules, and
   approval suggestions (today `session_permission_overlay_set` and
   `session_permission_suggestions_set`).
@@ -316,12 +333,17 @@ and keeps the `FrozenRunPolicy` in memory for the run (decision 6), with
 two changes:
 
 - **The fallback list is always decision 4's rule** over the agent's
-  current list, starting at the session's model (or the request's). The
-  pinned chain (`pinned_chain`, from `SessionModelState::chain()`), which
-  kept a session on the list its latest run froze, goes: an edited list
-  applies at the next run. `SessionModelState::continuation` keeps its
-  rule, fed by that list. The rule is one function in the protocol crate,
-  so the TUI's model picker for a delegated session uses it too.
+  current list, starting at the session's model (or the request's): that
+  model first, then the list's other models in their order
+  (`cookie_agent_protocol::model_first`, so the TUI's model picker for a
+  delegated session uses it too), each at the level `model.choice` gives
+  it. The pinned chain (`pinned_chain`, from `SessionModelState::chain()`),
+  which kept a session on the list its latest run froze, goes: an edited
+  list applies at the next run. `SessionModelState::continuation` keeps its
+  rule, fed by that list.
+- **Until phase 4 stores `model.choice`,** a session's first run takes the
+  chain it was created with, and a later run keeps the levels of the chain
+  its latest run was frozen with (`policy::Kept`).
 - **A delegated session** takes its ceiling and inherited models from its
   `session_created` (section 5.3), its agent from its settings, and no
   longer falls back to the default root agent when its agent is gone
@@ -531,7 +553,8 @@ own.
 4. **The settings file and format 9.** `SessionSettings` in the store
    (read, synced replace, fork copy, revert's model write, derivation on
    conversion and read-only open); the engine writes it instead of the
-   events of 5.4; approvals read grants and the epoch from it; `v8_to_v9`;
+   events of 5.4; admission resolves `model.choice` in place of
+   `policy::Kept`; approvals read grants and the epoch from it; `v8_to_v9`;
    `STATE_VERSION` raised.
 5. **The lean records.** `run_started` of 5.1, `system_prompt_composed` at
    refresh points, `session_created` and `delegation_reserved` of 5.3, the

@@ -84,17 +84,18 @@ impl ResponseTelemetry {
     }
 }
 
-/// The fallback chain a later run of `session` keeps when it asks for
-/// `requested` (`docs/site/specs/model-fallback-lists.md` section 3.1): the one
-/// its latest run was frozen with, or, before its first run, the one it was
-/// created with, so editing the configuration's model lists changes only new
-/// sessions. `None` when `requested` names another agent or preset than the
-/// session's own selection, or after an explicit pick that no run has frozen
-/// a chain for yet: such a run resolves its agent's current chain.
-pub(super) fn pinned_chain(
+/// What a run of `session` that asks for `requested` keeps of the chain the
+/// session ran on ([`policy::Kept`]): before its first run, the chain it was
+/// created with; later, the levels of the chain its latest run was frozen
+/// with, laid over the agent's current list, so an edited list reaches the
+/// next run (`docs/site/specs/session-setup.md` section 6.1). `None` when
+/// `requested` names another agent or preset than the session's own
+/// selection, or after an explicit pick that no run has frozen a chain for
+/// yet.
+pub(super) fn kept_chain(
     session: &crate::session::SessionProjection,
     requested: &cookie_agent_protocol::RunSelection,
-) -> Option<Vec<cookie_agent_protocol::ModelSelection>> {
+) -> Option<policy::Kept> {
     let state = session.log.state();
     let model = state.model();
     let own = model
@@ -105,7 +106,7 @@ pub(super) fn pinned_chain(
         return None;
     }
     if !model.chain().is_empty() {
-        return Some(model.chain().to_vec());
+        return Some(policy::Kept::Levels(model.chain().to_vec()));
     }
     // Before the first run, unless an explicit pick replaced the selection
     // the session was created with.
@@ -113,12 +114,14 @@ pub(super) fn pinned_chain(
         && *own == session.meta.creation_selection
         && session.creation_agent.agent == requested.agent)
         .then(|| {
-            session
-                .creation_agent
-                .selected_suffix()
-                .iter()
-                .map(|binding| binding.selection.clone())
-                .collect()
+            policy::Kept::Chain(
+                session
+                    .creation_agent
+                    .selected_suffix()
+                    .iter()
+                    .map(|binding| binding.selection.clone())
+                    .collect(),
+            )
         })
 }
 
@@ -126,16 +129,16 @@ impl Engine {
     /// Freezes a root run's policy from `selection`. With `best_effort` (a
     /// selection carried over from the session's history) it is first repaired
     /// against the live runtime (see [`policy::best_effort_root_selection`]);
-    /// an explicit request must name things that exist. A model of `pinned`,
-    /// the chain the session keeps ([`pinned_chain`]), falls back along it;
-    /// any other along its agent's current chain. Returns the selection the
+    /// an explicit request must name things that exist. It falls back along
+    /// its agent's current list, with what `kept` keeps of the session's
+    /// chain ([`kept_chain`]). Returns the selection the
     /// policy was actually frozen for. The caller reconciles the provider
     /// store first ([`Self::reconcile_provider_store_off_worker`]).
     pub(super) fn freeze_root_selection(
         &self,
         selection: &cookie_agent_protocol::RunSelection,
         best_effort: bool,
-        pinned: Option<&[cookie_agent_protocol::ModelSelection]>,
+        kept: Option<&policy::Kept>,
         memory: &crate::permissions::MemoryVariables,
     ) -> Result<(FrozenRunPolicy, cookie_agent_protocol::RunSelection), EngineError> {
         let runtime = self.current_runtime();
@@ -147,7 +150,7 @@ impl Engine {
         };
         // The chain is kept only for the agent and model asked for: one
         // repaired to the agent's current default takes its current chain.
-        let pinned = pinned.filter(|_| {
+        let kept = kept.filter(|_| {
             selection.agent == requested.agent && selection.model.model == requested.model.model
         });
         let agents = runtime.agents_for_preset(selection.preset.as_deref())?;
@@ -181,7 +184,7 @@ impl Engine {
             Arc::clone(&agents),
             runtime,
             &selection.model,
-            pinned,
+            kept,
             self.inner.config.load().runtime.delegation.max_depth,
             policy::ResultLimits::from_config(&self.inner.config.load().runtime),
             self.inner.config.load().runtime.model_retry,
@@ -196,9 +199,9 @@ impl Engine {
     /// request, the agent's own chain, or, for an agent that inherits its
     /// parent's model, the first model it inherited at creation that is still
     /// live. A requested model may be any live model: it runs first, then
-    /// `pinned`, the chain the session keeps ([`pinned_chain`]), when it
-    /// names the model, else the agent's current chain; one no longer live
-    /// gives way to the agent's current default. Returns the
+    /// the agent's current list, with what `kept` keeps of the session's
+    /// chain ([`kept_chain`]); one no longer live gives way to the agent's
+    /// current default. Returns the
     /// selection the policy was actually frozen for. The caller reconciles
     /// the provider store first.
     pub(super) fn freeze_delegated_selection(
@@ -206,7 +209,7 @@ impl Engine {
         creation_agent: &cookie_agent_protocol::AgentSnapshot,
         creation_preset: Option<&str>,
         requested: &cookie_agent_protocol::RunSelection,
-        pinned: Option<&[cookie_agent_protocol::ModelSelection]>,
+        kept: Option<&policy::Kept>,
         result_limits: policy::ResultLimits,
         memory: &crate::permissions::MemoryVariables,
     ) -> Result<(FrozenRunPolicy, cookie_agent_protocol::RunSelection), EngineError> {
@@ -251,7 +254,7 @@ impl Engine {
             })
             .collect::<Result<Vec<_>, _>>()?;
         // The session's own chain belongs to the agent it was created with.
-        let pinned = pinned.filter(|_| {
+        let kept = kept.filter(|_| {
             agent.document.id == creation_agent.agent && requested.agent == creation_agent.agent
         });
         let model = if agent.resolved_fallback.is_empty() {
@@ -270,7 +273,7 @@ impl Engine {
         .ok_or(EngineError::NoRunnableModel)?;
         // The agent's current default, taken for a model that is gone, falls
         // back along the agent's current chain.
-        let pinned = pinned.filter(|_| model.model == requested.model.model);
+        let kept = kept.filter(|_| model.model == requested.model.model);
         let ceiling = creation_agent.delegation.as_ref().map_or(
             self.inner.config.load().runtime.delegation.max_depth,
             |delegation| delegation.effective_depth_ceiling,
@@ -281,7 +284,7 @@ impl Engine {
             Arc::clone(&runtime),
             &model,
             &inherited,
-            pinned,
+            kept,
             ceiling,
             policy::FreezeOptions {
                 result_limits,
@@ -394,26 +397,6 @@ impl Engine {
             .values()
             .find(|run| run.client_run_id == params.client_run_id)
         {
-            // Resolve retries against the state before their original admission,
-            // not a fallback committed by this run or a later run.
-            let mut prior = cookie_agent_protocol::SessionModelState::default();
-            for event in session.log.history()? {
-                let event = event?;
-                if event.run_id == Some(run.id) && matches!(event.payload, Event::RunStarted { .. })
-                {
-                    break;
-                }
-                prior.apply(event.run_id, &event.payload);
-            }
-            params.selection = prior.continuation(
-                &params.selection,
-                &run.agent
-                    .fallback_chain
-                    .iter()
-                    .map(|binding| binding.selection.clone())
-                    .collect::<Vec<_>>(),
-                params.reset_fallback,
-            );
             // A run a restart's admission started submitted the input it
             // carried over before this one.
             let submitted = run.input.as_ref() == Some(&params.content)
@@ -427,7 +410,10 @@ impl Engine {
                         event.run_id == Some(run.id)
                             && matches!(&event.payload, Event::UserInputSubmitted { content, .. } if content == &params.content)
                     });
-            if !submitted || run.selection != params.selection {
+            // A retry answers with the run its first try started, on the
+            // selection that run started with, whatever fallback or repair
+            // moved it to (`docs/site/specs/session-setup.md` section 6.1).
+            if !submitted || run.selection.agent != params.selection.agent {
                 return Err(EngineError::RunIdempotencyConflict);
             }
             return Ok(RunStartResult { run_id: run.id });
@@ -461,6 +447,7 @@ impl Engine {
         let is_root = matches!(session.meta.origin, SessionOrigin::Root);
         let memory_variables = self.memory_variables(params.session);
         let remembered = session.log.state().model().clone();
+        let requested = params.selection.clone();
         let mut run_policy = match &session.meta.origin {
             SessionOrigin::Root => {
                 // A selection equal to the session's own history (an engine
@@ -473,7 +460,7 @@ impl Engine {
                 let (policy, selection) = self.freeze_root_selection(
                     &params.selection,
                     params.selection == history,
-                    pinned_chain(&session, &params.selection).as_deref(),
+                    kept_chain(&session, &params.selection).as_ref(),
                     &memory_variables,
                 )?;
                 params.selection = selection;
@@ -484,7 +471,7 @@ impl Engine {
                     &session.creation_agent,
                     session.meta.creation_selection.preset.as_deref(),
                     &params.selection,
-                    pinned_chain(&session, &params.selection).as_deref(),
+                    kept_chain(&session, &params.selection).as_ref(),
                     result_limits,
                     &memory_variables,
                 )?;
@@ -492,6 +479,17 @@ impl Engine {
                 policy
             }
         };
+        // A model gone since the session picked it gives way to its agent's
+        // list, which the run says (`docs/site/specs/session-setup.md`
+        // section 2, decision 4).
+        let model_notice = (requested.agent == params.selection.agent
+            && requested.model.model != params.selection.model.model)
+            .then(|| {
+                format!(
+                    "`{}` is not available now, so this run uses `{}`'s models, starting with `{}`.",
+                    requested.model.model, params.selection.agent, params.selection.model.model
+                )
+            });
         let effective = remembered.continuation(
             &params.selection,
             &run_policy
@@ -744,6 +742,25 @@ impl Engine {
                 self.retract_admission_run(invocation_id, generation, run_id);
             }
             return Err(error);
+        }
+        if let Some(message) = model_notice {
+            // The run goes on without it.
+            let _ = self
+                .append(
+                    params.session,
+                    Some(run_id),
+                    event_origin("engine:model-loop"),
+                    Event::Diagnostic {
+                        source: cookie_agent_protocol::DiagnosticSource::engine("model-loop")
+                            .expect("static diagnostic source is valid"),
+                        kind: cookie_agent_protocol::DiagnosticKind::new("model_unavailable")
+                            .expect("static diagnostic kind is valid"),
+                        message,
+                        count: None,
+                        detail: None,
+                    },
+                )
+                .await;
         }
         // Recorded before the run's first request.
         run_policy.prompt_blocks_live = (!acp && !prompt_replaced).then_some(prompt_blocks_live);
