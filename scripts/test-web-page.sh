@@ -102,13 +102,15 @@ run_set() {
     oauth_port="$(cat "$scratch/oauth.port")"
 
     # Writes home $1's config.toml: the top-level keys $3, a `[server]`
-    # table on port $2, then stdin.
+    # table on port $2, an `[approval]` table, then stdin.
     write_config() {
         local home="$1" port="$2" top="${3:-}"
         mkdir -p -m 700 "$home/.cookie-agent/agents" "$home/workspace"
         {
             [[ -n "$top" ]] && printf '%s\n\n' "$top"
             printf '[server]\nport = %s\n\n' "$port"
+            # The scenarios answer the reviewer's escalations themselves.
+            printf '[approval]\ndefault_mode = "auto_approve"\n\n'
             cat
         } >"$home/.cookie-agent/config.toml"
         chmod 600 "$home/.cookie-agent/config.toml"
