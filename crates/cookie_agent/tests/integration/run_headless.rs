@@ -1795,28 +1795,32 @@ async fn successful_fallback_suffix_survives_runs_restart_and_explicit_resets() 
         .enqueue(MockResponse::Sse(final_response("B again")));
     let second = start(&fixture.engine, second_params.clone()).await;
     let (saved, _) = fixture.engine.subscribe(session, None).await.unwrap();
-    let suffix = saved
+    // The second run starts on B and tries it first; the run records its
+    // selection alone, and the third run's fallback shows C follows B.
+    let selection = saved
         .events
         .iter()
         .find_map(|event| match &event.payload {
-            EventPayload::RunStarted {
-                selection, agent, ..
-            } if event.run_id == Some(second) => {
-                assert_eq!(selection.model.model.as_str(), "custom.local/alternate");
-                Some(
-                    agent
-                        .as_deref()
-                        .expect("a format-8 snapshot")
-                        .selected_suffix()
-                        .iter()
-                        .map(|binding| binding.selection.model.to_string())
-                        .collect::<Vec<_>>(),
-                )
+            EventPayload::RunStarted { selection, .. } if event.run_id == Some(second) => {
+                Some(selection.model.model.to_string())
             }
             _ => None,
         })
         .unwrap();
-    assert_eq!(suffix, ["custom.local/alternate", "custom.local/third"]);
+    assert_eq!(selection, "custom.local/alternate");
+    let attempts = saved
+        .events
+        .iter()
+        .filter_map(|event| match &event.payload {
+            EventPayload::ModelAttemptStarted { resolved_model, .. }
+                if event.run_id == Some(second) =>
+            {
+                Some(resolved_model.selection.model.to_string())
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(attempts, ["custom.local/alternate"]);
     fixture.server.enqueue(MockResponse::Status(400));
     fixture
         .server
