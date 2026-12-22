@@ -502,6 +502,12 @@ little: the daemon serves one major, and the TUI and web page ship with it.
 - `HeldReason` gains `agent_missing { agent }`.
 - The events of section 5.4 are documented as format 8 and older.
 
+**6.1.0 (plugin 5.1.0)** adds `history_format_raised { history_format }`,
+the record that raises a log of format 8 or older to format 9 without
+rewriting it (section 4.6). It is a minor: the 6.0.0 corpus is frozen, and
+readers skip an event type they do not know. `SessionSettings`, the
+`settings.json` record, is in the protocol crate but on no wire.
+
 The two items queued for the next major in
 [compatibility v1, section 3.4](compatibility-v1.md#34-queued-for-the-next-major)
 may ride along; they are not part of this spec.

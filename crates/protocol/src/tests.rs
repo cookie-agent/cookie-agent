@@ -4338,3 +4338,27 @@ fn an_evaluated_step_with_a_newer_reason_reads_as_its_fallback() {
     };
     assert_eq!(decision.reason_code, ApprovalReasonCode::SystemError);
 }
+
+/// A settings file reads with what it leaves out at its defaults, and keeps
+/// the members a newer build added when it is written back
+/// (`docs/site/specs/session-setup.md` section 4.1).
+#[test]
+fn a_settings_file_keeps_members_a_newer_build_added() {
+    let read: SessionSettings = serde_json::from_value(json!({
+        "version": 1,
+        "revision": 3,
+        "permission_mode": "ask",
+        "later": {"kept": true},
+    }))
+    .unwrap();
+    assert_eq!(read.revision, 3);
+    assert_eq!(read.model, None);
+    assert_eq!(read.permission_overlay, SessionPermissionOverlay::empty());
+    assert_eq!(read.permission_mode, Some(PermissionMode::Ask));
+    let written = serde_json::to_value(&read).unwrap();
+    assert_eq!(written["later"], json!({"kept": true}));
+    assert_eq!(
+        serde_json::from_value::<SessionSettings>(written).unwrap(),
+        read
+    );
+}

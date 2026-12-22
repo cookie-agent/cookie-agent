@@ -5007,6 +5007,25 @@
           "type": "object"
         },
         {
+          "description": "The log reads as `history_format` from here on (client protocol\n6.1.0, `docs/site/specs/session-setup.md` section 4.6): appended once,\nby the first build of that format to open for writing a log whose\n`session_created` names an older one, after it wrote the session's\n`settings.json`. The records before it keep their older format.",
+          "properties": {
+            "history_format": {
+              "format": "uint32",
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "history_format_raised",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "history_format"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The reasoning of every turn committed at or before `through_seq` is\nno longer replayed, because the request before it changed since it\nwas made (Anthropic's thinking-binding check;\n`docs/site/specs/thinking-replay-recovery.md`, client protocol 1.33.0,\nand `docs/site/specs/frozen-context.md`). `cause` says how the change\nwas found (client protocol 1.61.0); absent, the provider refused it.",
           "properties": {
             "cause": {

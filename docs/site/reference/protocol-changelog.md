@@ -5,6 +5,17 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md)).
 
+## 6.1.0
+
+Plugin protocol 5.1.0 carries the same event.
+
+- `history_format_raised { history_format }`: a log whose
+  `session_created` names an older history format reads as
+  `history_format` from this record on. It is appended once, when a build
+  of that format first opens the log for writing
+  ([session settings](../specs/session-setup.md)). The records before it
+  keep their older format. Clients need not show it.
+
 ## 6.0.0
 
 Breaking: peers of major 5 and major 6 do not connect, so a client older than

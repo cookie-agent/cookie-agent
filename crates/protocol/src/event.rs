@@ -3884,6 +3884,15 @@ pub enum EventPayload {
     /// A resume cleared the session's hold: `session.resume`, or its parent
     /// resuming its subagent with mail.
     AutomaticRunsResumed {},
+    /// The log reads as `history_format` from here on (client protocol
+    /// 6.1.0, `docs/site/specs/session-setup.md` section 4.6): appended once,
+    /// by the first build of that format to open for writing a log whose
+    /// `session_created` names an older one, after it wrote the session's
+    /// `settings.json`. The records before it keep their older format.
+    HistoryFormatRaised {
+        #[schemars(range(min = 1))]
+        history_format: u32,
+    },
     /// The reasoning of every turn committed at or before `through_seq` is
     /// no longer replayed, because the request before it changed since it
     /// was made (Anthropic's thinking-binding check;
@@ -4203,6 +4212,7 @@ crate::open_enum!(tagged EventPayload, tag = "type", tags = [
     "goal_activated",
     "goal_checklist_revised",
     "goal_lifecycle_changed",
+    "history_format_raised",
     "internal_agent_fallback",
     "internal_agent_finished",
     "internal_agent_started",
@@ -4433,6 +4443,7 @@ impl EventPayload {
                 matches!(step, Open::Known(ApprovalStep::DoomLoop { .. }))
             }
             Self::SessionCreated { .. }
+            | Self::HistoryFormatRaised { .. }
             | Self::ReviewerTurnRecorded { .. }
             | Self::AcpSessionStarted { .. }
             | Self::AcpSessionUpdated { .. }
@@ -4537,6 +4548,7 @@ impl EventPayload {
         !matches!(
             self,
             Self::SessionCreated { .. }
+                | Self::HistoryFormatRaised { .. }
                 | Self::SessionPermissionOverlaySet { .. }
                 | Self::SessionPermissionSuggestionsSet { .. }
                 | Self::SessionToolExposureSet { .. }

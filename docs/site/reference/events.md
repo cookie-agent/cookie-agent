@@ -256,6 +256,7 @@ never stored.
 | Event | Class | Run scope | Records |
 |---|---|---|---|
 | `session_created` | state | runless | The session's creation: origin, handle, workspace, selection, agent, revisions, `history_format` |
+| `history_format_raised` | state | runless | The log reads as `history_format` from here on (6.1.0): appended once, when a build of that format first opens for writing a log whose `session_created` names an older one; the records before it keep their format ([session settings](../specs/session-setup.md)) |
 | `session_permission_overlay_set` | state | runless | The session's permission overlay |
 | `session_permission_suggestions_set` | state | runless | The session’s suggestion presets; no active rules change |
 | `session_tool_exposure_set` | state | runless | The session's tool group and skill choices, whole |

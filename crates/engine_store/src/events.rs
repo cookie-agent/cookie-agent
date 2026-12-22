@@ -1783,6 +1783,7 @@ pub fn syncs_on_append(payload: &EventPayload) -> bool {
         | EventPayload::AutomaticRunsResumed { .. } => true,
         // The session and its runs.
         EventPayload::SessionCreated { .. }
+        | EventPayload::HistoryFormatRaised { .. }
         | EventPayload::RunStarted { .. }
         | EventPayload::RunFinished { .. }
         | EventPayload::RecordOmitted { .. }

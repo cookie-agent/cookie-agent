@@ -28,6 +28,38 @@ impl SessionMetaSettings {
     }
 }
 
+/// A session's `settings.json`: its settings, kept beside its log and
+/// changed only when a client changes them, or when a run's model moved
+/// (`docs/site/specs/session-setup.md` section 4). Members a newer build
+/// added are kept, and written back with the rest.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct SessionSettings {
+    pub version: u32,
+    /// How many times the file was written; the epoch approvals compare.
+    pub revision: u64,
+    /// Absent until something is picked or a run moves it, when the session
+    /// runs on its `creation_selection`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<SessionModelSettings>,
+    #[serde(default)]
+    pub permission_overlay: crate::SessionPermissionOverlay,
+    #[serde(default)]
+    pub tool_exposure: crate::ToolExposure,
+    /// The tree's mode, on a root only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<crate::PermissionMode>,
+    /// The tree's grants, on a root only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tree_grants: Vec<crate::TreeApprovalGrant>,
+    #[serde(flatten)]
+    pub unknown: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
+impl SessionSettings {
+    /// The version of `settings.json` this build writes.
+    pub const VERSION: u32 = 1;
+}
+
 /// A session's model setting (client protocol 6.0.0).
 #[derive(
     Clone, Debug, Eq, PartialEq, schemars::JsonSchema, serde::Deserialize, serde::Serialize,
