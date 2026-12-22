@@ -382,3 +382,26 @@ async fn an_older_skills_answer_landing_last_is_dropped() {
         ["after"]
     );
 }
+
+#[tokio::test]
+async fn files_switch_while_two_runtimes_connect() {
+    let mut app = test_app().await;
+    app.modal = Modal::Files;
+    app.files_panel.machines = Some(Ok(Default::default()));
+    app.files_panel.runtimes = ["first", "second"]
+        .map(|id| {
+            serde_json::from_value(json!({
+                "runtime_id": id, "lifetime": "spawned", "connected": false, "capabilities": []
+            }))
+            .unwrap()
+        })
+        .into();
+    let first = app.files_panel.runtimes[0].runtime_id.clone();
+    let second = app.files_panel.runtimes[1].runtime_id.clone();
+    app.click_files_place(0);
+    app.click_files_place(1);
+    app.install_files_connected(&first, Err("late".into()), Ok(Default::default()), None);
+    assert!(app.files_panel.listing.is_none());
+    app.install_files_connected(&second, Err("current".into()), Ok(Default::default()), None);
+    assert_eq!(app.files_panel.listing, Some(Err("current".into())));
+}

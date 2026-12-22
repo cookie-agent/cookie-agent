@@ -371,6 +371,18 @@ $acp_agents
 $memory_config
 $speech_config
 TOML
+    # Hold a runtime with its own home until the Files scenario switches away.
+    if [[ " $* " == *" files_switch "* ]]; then
+        mkdir -m 700 "$scratch/slow"
+        touch "$allowing/hold-runtime"
+        cat >>"$allowing/.cookie-agent/config.toml" <<TOML
+
+[runtimes.slow]
+command = ["sh", "-c", "while test -f '$allowing/hold-runtime'; do sleep 0.1; done; exec '$cookie' runtime serve --stdio"]
+env = { HOME = "$scratch/slow", COOKIE_AGENT_TEST_MACHINE_ID = "slow-machine" }
+startup_timeout_ms = 30000
+TOML
+    fi
     # Give the model three levels for the job editor's level control.
     if [[ " $* " == *" cron "* ]]; then
         sed -i 's/reasoning = false/reasoning = true/' "$allowing/.cookie-agent/config.toml"

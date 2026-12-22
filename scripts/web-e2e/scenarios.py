@@ -4944,6 +4944,31 @@ def selected_cards(browser):
     )
 
 
+def files_switch(browser):
+    """Switch away from a runtime before it connects, back, then away again."""
+    view(browser, "files")
+    slow = '[data-files-place="slow@slow"]'
+    workspace = '[data-files-entry="workspace"]'
+    listing = "[data-files-listing]"
+    browser.wait("the runtime chips", lambda: count(browser, slow) == 1)
+    browser.wait("the local home", lambda: count(browser, workspace) == 1)
+    local = browser.script("return document.querySelector('[data-files-place][aria-pressed=true]').dataset.filesPlace")
+    local = '[data-files-place="%s"]' % local
+    try:
+        for _ in range(2):
+            browser.click(slow)
+            browser.wait("the pending connection", lambda: "slow" in browser.text(listing))
+            browser.shot("files-connecting")
+            browser.click(local)
+            browser.wait("the local listing while connecting", lambda: count(browser, workspace) == 1, timeout=5)
+        themed_shots(browser, "files-switch")
+    finally:
+        os.unlink(os.path.join(HOME, "hold-runtime"))
+    browser.wait("the runtime joining its machine", lambda: count(browser, slow) == 0)
+    assert count(browser, local + "[aria-pressed=true]") == 1 and count(browser, workspace) == 1, browser.text(listing)
+    browser.shot("files-connected")
+
+
 def runtime_cards(browser):
     """The new session's runtime cards: a new session shows them above its
     composer with only `global` selected and no Start button, groups by
@@ -10461,6 +10486,7 @@ SCENARIOS = [
     ("stale_build", stale_build, "chat", []),
     ("foreign_session", foreign_session, "chat", []),
     ("desktop_layout", desktop_layout, "chat", ["basics"]),
+    ("files_switch", files_switch, "files", []),
     ("runtime_cards", runtime_cards, "chat", []),
     ("draft_first_message", draft_first_message, "chat", []),
     ("session_drafts", session_drafts, "chat", []),

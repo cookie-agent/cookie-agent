@@ -3,6 +3,8 @@
 //! shown, its listing, the file previewed, and the folders opened lately.
 //! The view is `crate::views::files`.
 
+use std::collections::BTreeMap;
+
 use cookie_agent_client_state::files::{FilesPlace, join, place_of, place_reaching, places};
 use cookie_agent_protocol::{
     FileEntry, FilesListParams, FilesListResult, FilesMkdirParams, FilesReadParams,
@@ -48,8 +50,8 @@ pub struct FilesState {
     pub typing: RwSignal<bool>,
     /// A listing is on its way.
     pub loading: RwSignal<bool>,
-    /// The template runtime being connected so its place can be browsed.
-    pub connecting: RwSignal<Option<RuntimeId>>,
+    /// Connections in flight, keyed by the place that requested them.
+    connections: RwSignal<BTreeMap<String, RuntimeId>>,
     /// The entry the keyboard is on, by name.
     pub cursor: RwSignal<Option<String>>,
     /// Counts listings, so only the latest lands.
@@ -87,7 +89,7 @@ impl Default for FilesState {
             sort: RwSignal::new(FilesSort::Name),
             typing: RwSignal::new(false),
             loading: RwSignal::new(false),
-            connecting: RwSignal::new(None),
+            connections: RwSignal::new(BTreeMap::new()),
             cursor: RwSignal::new(None),
             read: StoredValue::new(0),
             marked: RwSignal::new(Vec::new()),
@@ -99,6 +101,15 @@ impl Default for FilesState {
             editing: RwSignal::new(None),
             edit_text: RwSignal::new(String::new()),
         }
+    }
+}
+
+impl FilesState {
+    /// Only a connection for the selected place holds up its listing.
+    pub fn connecting(self) -> Option<RuntimeId> {
+        let place = self.place.get()?;
+        self.connections
+            .with(|pending| pending.get(&place).cloned())
     }
 }
 
@@ -181,12 +192,13 @@ impl Workspace {
     pub fn files_switch(self, place: String) {
         let connect =
             place_of(&self.files_places(), &place).and_then(|place| place.connect.clone());
-        self.files.place.set(Some(place));
+        self.files.place.set(Some(place.clone()));
+        self.files.listing.set(None);
         self.files.path.set(None);
         self.files.selected.set(None);
         self.files.filter.set(String::new());
         match connect {
-            Some(runtime) => self.files_connect(self.files, runtime),
+            Some(runtime) => self.files_connect(place, runtime),
             None => self.list_files(),
         }
     }
@@ -202,19 +214,29 @@ impl Workspace {
 
     /// Connects template runtime `runtime` (`runtime.connect`), then
     /// browses the place that reaches it.
-    fn files_connect(self, state: FilesState, runtime: RuntimeId) {
+    fn files_connect(self, place: String, runtime: RuntimeId) {
         let Some(client) = self.client() else {
             return;
         };
-        if state.connecting.with_untracked(Option::is_some) {
-            return;
-        }
-        // A listing still on its way does not land over this.
+        let state = self.files;
+        // Even returning to a pending connection supersedes the last listing.
         state.read.update_value(|read| *read += 1);
         state.loading.set(false);
-        state.connecting.set(Some(runtime.clone()));
-        state.listing.set(None);
+        if state.connecting().is_some() {
+            return;
+        }
+        state.connections.update(|pending| {
+            pending.insert(place.clone(), runtime.clone());
+        });
         spawn_local(async move {
+            let finish = || {
+                state.connections.update(|pending| {
+                    pending.remove(&place);
+                });
+                state
+                    .place
+                    .with_untracked(|chosen| chosen.as_ref() == Some(&place))
+            };
             let connected = client
                 .connect_runtime(RuntimesConnectParams {
                     runtime: runtime.clone(),
@@ -222,7 +244,9 @@ impl Workspace {
                 })
                 .await;
             if let Err(error) = connected {
-                state.connecting.set(None);
+                if !finish() {
+                    return;
+                }
                 state.listing.set(Some(Err(format!(
                     "runtime `{runtime}` did not connect: {}",
                     crate::errors::describe(&error)
@@ -235,6 +259,9 @@ impl Workspace {
                 .list_machines()
                 .await
                 .map_err(|error| crate::errors::describe_full(&error));
+            if !finish() {
+                return;
+            }
             if let Ok(listing) = runtimes {
                 super::manage::set_changed(self.runtimes, Some(listing));
             }
@@ -243,7 +270,6 @@ impl Workspace {
                 place_reaching(&all, machines, &runtime).map(FilesPlace::key)
             });
             super::manage::set_changed(self.machines, Some(machines));
-            state.connecting.set(None);
             match reached {
                 Some(key) => {
                     state.place.set(Some(key));
@@ -306,7 +332,12 @@ impl Workspace {
         let Some(place) = self.files_place_of(state) else {
             return;
         };
-        if state.connecting.with_untracked(Option::is_some) {
+        // A link to a place still connecting (or unavailable) must also
+        // supersede a listing on its way from the previous place.
+        let read = state.read.with_value(|read| read + 1);
+        state.read.set_value(read);
+        if state.connecting().is_some() {
+            state.loading.set(false);
             return;
         }
         if let Some(reason) = &place.unavailable {
@@ -316,6 +347,7 @@ impl Workspace {
                 }
                 None => reason.clone(),
             };
+            state.loading.set(false);
             state.listing.set(Some(Err(reason)));
             return;
         }
@@ -323,8 +355,6 @@ impl Workspace {
         let path = state.path.get_untracked().unwrap_or_else(|| "~".to_owned());
         let filter = state.filter.get_untracked();
         let hidden = state.hidden.get_untracked();
-        let read = state.read.with_value(|read| read + 1);
-        state.read.set_value(read);
         state.loading.set(true);
         let key = place.key();
         let fixed = state.fixed.with_untracked(Option::is_some);

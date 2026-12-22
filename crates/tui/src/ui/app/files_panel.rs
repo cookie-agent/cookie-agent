@@ -5,6 +5,7 @@
 //! workspace field's folder picker (`Ctrl+O` in the *Attach* form), which
 //! lists folders only and puts the folder chosen into the field.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -97,8 +98,8 @@ pub(in crate::ui) struct FilesPanelState {
     pub(in crate::ui) machines: Option<Result<MachinesListResult, String>>,
     /// `runtime.list`, for the template runtimes a place connects.
     pub(in crate::ui) runtimes: Vec<RuntimeListing>,
-    /// The template runtime being connected so its place can be browsed.
-    pub(in crate::ui) connecting: Option<RuntimeId>,
+    /// Connections still on their way, even after switching places.
+    connecting: BTreeSet<RuntimeId>,
     /// The folder asked for; the listing names it normalized.
     pub(in crate::ui) path: String,
     pub(in crate::ui) listing: Option<Result<FilesListResult, String>>,
@@ -184,6 +185,12 @@ impl FilesPanelState {
             Some(Ok(listing)) => listing.home.as_deref(),
             _ => None,
         }
+    }
+
+    /// A pending connection only holds up the place that asked for it.
+    fn connecting(&self) -> Option<&RuntimeId> {
+        let runtime = self.place.as_ref()?.connect.as_ref()?;
+        self.connecting.contains(runtime).then_some(runtime)
     }
 
     /// The places `m` offers: the session's workspaces, then the machines.
@@ -274,6 +281,8 @@ impl App {
             workspaces,
             machines,
             runtimes,
+            connecting: std::mem::take(&mut self.files_panel.connecting),
+            generation: self.files_panel.generation + 1,
             pick,
             clipboard,
             ops,
@@ -436,6 +445,9 @@ impl App {
 
     /// Lists folder `path` of the place shown.
     fn list_files_at(&mut self, path: String) {
+        if self.files_panel.connecting().is_some() {
+            return;
+        }
         let Some(place) = self.files_panel.place.clone() else {
             return;
         };
@@ -960,30 +972,33 @@ impl App {
             return;
         };
         self.files_panel.choosing_place = None;
-        if let Some(reason) = &place.unavailable {
-            match place.connect.clone() {
-                Some(runtime) => self.connect_files_runtime(runtime),
-                None => self.status = reason.clone(),
-            }
+        if let Some(reason) = &place.unavailable
+            && place.connect.is_none()
+        {
+            self.status = reason.clone();
             return;
         }
+        let connect = place.connect.clone();
         self.files_panel.place = Some(place);
         self.files_panel.listing = None;
-        self.list_files_at(workspace.unwrap_or_else(|| "~".to_owned()));
+        match connect {
+            Some(runtime) => self.connect_files_runtime(runtime),
+            None => self.list_files_at(workspace.unwrap_or_else(|| "~".to_owned())),
+        }
     }
 
     /// Connects template runtime `runtime` (`runtime.connect`), then
     /// browses the place that reaches it from its home.
     fn connect_files_runtime(&mut self, runtime: RuntimeId) {
-        if self.files_panel.connecting.is_some() {
-            return;
-        }
-        // A listing still on its way does not land over this.
+        // Even returning to a pending connection supersedes the last listing.
         self.files_panel.generation += 1;
-        self.files_panel.connecting = Some(runtime.clone());
-        self.files_panel.listing = None;
+        self.files_panel.path = "~".to_owned();
         self.files_panel.loading = false;
         self.files_panel.preview = None;
+        self.files_panel.preview_focus = false;
+        if !self.files_panel.connecting.insert(runtime.clone()) {
+            return;
+        }
         let client = self.client.clone();
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
@@ -1019,12 +1034,13 @@ impl App {
         machines: Result<MachinesListResult, String>,
         runtimes: Option<Vec<RuntimeListing>>,
     ) {
-        self.files_panel.connecting = None;
+        let selected = self.files_panel.connecting() == Some(runtime);
+        self.files_panel.connecting.remove(runtime);
         self.files_panel.machines = Some(machines);
         if let Some(runtimes) = runtimes {
             self.files_panel.runtimes = runtimes;
         }
-        if self.modal != Modal::Files {
+        if !selected || self.modal != Modal::Files {
             return;
         }
         if let Err(error) = connected {
@@ -1429,7 +1445,7 @@ impl App {
                 self.theme.error(),
             ))),
             None => lines.push(Line::from(Span::styled(
-                match &self.files_panel.connecting {
+                match self.files_panel.connecting() {
                     Some(runtime) => format!("Connecting runtime `{runtime}`…"),
                     None => "Listing…".to_owned(),
                 },

@@ -573,7 +573,7 @@ fn listing_area(workspace: Workspace, state: FilesState, class: &'static str) ->
 
 /// The folder's entries.
 fn listing(workspace: Workspace, state: FilesState) -> impl IntoView {
-    if let Some(runtime) = state.connecting.get() {
+    if let Some(runtime) = state.connecting() {
         return loading(format!("Connecting runtime `{runtime}`…")).into_any();
     }
     let listed = match state.listing.get() {
