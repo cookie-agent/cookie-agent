@@ -1121,8 +1121,8 @@ pub(super) fn reduce_event_from(
             });
             let mut tool = ToolCallState::started(
                 start.tool_call_id,
-                start.owner.clone(),
-                start.presentation.clone(),
+                start.owner,
+                start.presentation,
                 arguments,
             );
             tool.backgroundable = start.background;
@@ -1137,7 +1137,7 @@ pub(super) fn reduce_event_from(
             );
             place_tool_rows(state);
         }
-        EventPayload::ToolCallTerminated { termination } => {
+        EventPayload::ToolCallTerminated { mut termination } => {
             let tool_call_id = termination.tool_call_id;
             // The final presentation of a call whose presentation changed
             // after it started.
@@ -1170,11 +1170,11 @@ pub(super) fn reduce_event_from(
                 .filter(|blocks| !blocks.is_empty());
             let result_display = termination
                 .result
-                .as_ref()
-                .map(|result| result.display.clone())
+                .as_mut()
+                .map(|result| std::mem::take(&mut result.display))
                 .filter(|display| !display.is_empty());
             // Named capture can contain just [stdout]/[stderr] headings with no bytes.
-            let partial_output = termination.result.as_ref().and_then(|result| {
+            let partial_output = |result: &cookie_agent_protocol::PersistedToolResult| {
                 (!result.output.trim().is_empty()
                     && result.retained_output.as_ref().is_none_or(|retained| {
                         retained.streams.iter().any(|stream| stream.byte_length > 0)
@@ -1185,10 +1185,12 @@ pub(super) fn reduce_event_from(
                             .to_owned(),
                     )
                 })
-            });
+            };
             let mut display = match result_display {
                 Some(display) => display,
-                None if failed => streamed.or(partial_output).unwrap_or_default(),
+                None if failed => streamed
+                    .or_else(|| termination.result.as_ref().and_then(partial_output))
+                    .unwrap_or_default(),
                 None => Vec::new(),
             };
             // What the result sent the model beyond the tool's own output
