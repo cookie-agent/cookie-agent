@@ -5,6 +5,7 @@
 use super::*;
 use cookie_agent_protocol::{EventsView, HISTORY_FORMAT, display_view};
 use std::collections::BTreeMap;
+use std::io::{Seek as _, SeekFrom};
 
 pub(crate) const FILE: &str = "page-bookmarks.jsonl";
 const SPACING: u64 = 96 * 1024;
@@ -183,8 +184,10 @@ impl EventLog {
         if self.cut_count() != cuts || used + bytes.len() as u64 > MAX_INDEX {
             return None;
         }
+        // Written at `used`, not appended: Windows refuses `set_len` on a
+        // handle opened only to append, which would keep a torn tail.
         let mut options = OpenOptions::new();
-        options.append(true);
+        options.write(true);
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt as _;
@@ -212,6 +215,7 @@ impl EventLog {
         if used != size {
             writer.set_len(used).ok()?;
         }
+        writer.seek(SeekFrom::Start(used)).ok()?;
         writer.write_all(&bytes).ok()
     }
 }
