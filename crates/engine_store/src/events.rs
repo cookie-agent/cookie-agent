@@ -39,6 +39,7 @@ pub use durability::sync_in_background;
 mod history;
 mod lean;
 pub mod model_context;
+pub(crate) mod page_file;
 mod paging;
 pub(crate) use paging::bookmark_bytes;
 pub(crate) mod sorted;
@@ -4096,6 +4097,7 @@ impl EventLog {
             // Before the cut, so a crash leaves no file naming what it cut. One
             // that a write in flight puts back no longer matches the log.
             if let Some(directory) = self.path.parent() {
+                let _ = fs::remove_file(directory.join(page_file::FILE));
                 match fs::remove_file(directory.join(state_file::STATE_FILE)) {
                     Ok(()) => {}
                     Err(source) if source.kind() == io::ErrorKind::NotFound => {}

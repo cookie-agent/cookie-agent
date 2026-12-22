@@ -204,13 +204,17 @@ impl TailIndex {
         budget: usize,
         delta: bool,
     ) -> Option<OlderPage> {
-        let count = usize::try_from(before.checked_sub(self.start.seq)?).ok()?;
+        let count = usize::try_from(before.saturating_sub(self.start.seq)).ok()?;
         let line = self.lines.get(count)?;
-        if count < 2
-            || (!view.is_full() && line.display_before <= budget)
-            || log_stamp(path).ok()?? != self.stamp
-        {
+        if log_stamp(path).ok()?? != self.stamp {
             return None;
+        }
+        if count < 2 || line.display_before <= budget {
+            let cursor = (line.end, before.max(self.start.seq), line.timestamp);
+            let page = crate::events::page_file::older(
+                path, self.id, before, cursor, view, budget, delta,
+            )?;
+            return (log_stamp(path).ok()?? == self.stamp).then_some(page);
         }
         let (start, offset, header) = self
             .marks
@@ -303,6 +307,7 @@ pub(super) fn write_view(
     if !log.is_persisted() || log.is_render_only() || log.is_converted() {
         return Ok(None);
     }
+    let cuts = log.cut_count();
     let fold = log.view_start_fold();
     let (seq, timestamp, mut header) = match &fold {
         Some(fold) => {
@@ -355,6 +360,7 @@ pub(super) fn write_view(
         source,
     })?;
     replace_cache_file(&path, &bytes, CacheSync::Atomic)?;
+    let _ = log.note_page(seq, timestamp, offset, &cache.header, cuts);
     Ok(Some(view_start))
 }
 

@@ -418,6 +418,8 @@ fn cold_pages_cover_an_unfinished_run_then_fall_back_before_the_tail() {
     }
     let store = store_in(&temporary);
     let tip = owner.get(id).unwrap().meta.last_event_seq;
+    // A log written before page bookmarks existed.
+    fs::remove_file(owner.session_dir(id).join(crate::events::page_file::FILE)).unwrap();
     assert!(
         store
             .page_from_tail(id, tip, PAGE, BUDGETS[0], true)
@@ -632,6 +634,10 @@ fn cold_pages_match_a_full_parse_on_every_golden_tree() {
         if first["payload"]["history_format"] != cookie_agent_protocol::HISTORY_FORMAT {
             assert!(index.is_none(), "legacy log {}", path.display());
         }
+        if index.is_some() {
+            let log = EventLog::open(path.to_owned(), id).unwrap();
+            note_runs(&log, &full);
+        }
         let mut hits = 0;
         for view in [EventsView::Display, EventsView::Full] {
             let mut cursor = Some(events.last().unwrap().seq + 1);
@@ -664,7 +670,192 @@ fn cold_pages_match_a_full_parse_on_every_golden_tree() {
         hits
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut hits = compare(&root.join("tests/fixtures/events-current-delegation.jsonl"));
-    visit(&root.join("../engine/tests/fixtures/history"), &mut hits);
+    let temporary = private_tempdir();
+    let short = temporary.path().join(EVENTS_FILE);
+    fs::copy(
+        root.join("tests/fixtures/events-current-delegation.jsonl"),
+        &short,
+    )
+    .unwrap();
+    let mut hits = compare(&short);
+    let copy = temporary.path().join("history");
+    super::state_file::copy_directory(&root.join("../engine/tests/fixtures/history"), &copy);
+    visit(&copy, &mut hits);
     assert!(hits > 0);
+}
+
+#[test]
+fn cold_pages_persist_only_changes_and_cover_the_oldest_cursor() {
+    use cookie_agent_protocol::{HeldReason, Open, RunOutcome};
+    super::super::skip_reference_fold();
+    let temporary = private_tempdir();
+    let owner = store_in(&temporary);
+    let id = persist_test_session(&owner);
+    let dir = owner.session_dir(id);
+    let file = dir.join(crate::events::page_file::FILE);
+    let (mut run, model, _, fingerprint, started) = fuzz_scaffolding(&owner, id);
+    let selection = crate::test_support::run_selection("test");
+    let queued = ClientRunId::new("later").unwrap();
+    let runless = |payload| owner.append(id, None, fuzz_origin(), payload).unwrap();
+    runless(EventPayload::UserInputQueued {
+        content: "wait".into(),
+        selection: selection.clone(),
+        client_run_id: queued.clone(),
+    });
+    let mut initial = vec![];
+    for i in 0..32 {
+        let attempt_id = AttemptId::new_v7();
+        append(
+            &owner,
+            id,
+            run,
+            EventPayload::ModelAttemptStarted {
+                attempt_id,
+                attempt_ordinal: 1,
+                fallback_index: 0,
+                retry_ordinal: 0,
+                resolved_model: model.clone(),
+                prompt_fingerprint: fingerprint.clone(),
+            },
+        );
+        append(
+            &owner,
+            id,
+            run,
+            EventPayload::ModelToolsPublished {
+                attempt_id,
+                tool_names: vec![format!("t{i}")],
+                deferred_tool_names: vec![],
+            },
+        );
+        for _ in 0..8 {
+            let mut payload = filler(i);
+            if let EventPayload::Diagnostic { message, .. } = &mut payload {
+                *message = message.repeat(12);
+            }
+            append(&owner, id, run, payload);
+        }
+        append(
+            &owner,
+            id,
+            run,
+            EventPayload::run_finished(RunOutcome::completed(None)),
+        );
+        if i == 17 {
+            initial = fs::read(&file).unwrap();
+            let mut torn = initial.clone();
+            torn.extend_from_slice(b"{\"previous\":");
+            fs::write(&file, torn).unwrap();
+        }
+        runless(EventPayload::AutomaticRunsHeld {
+            reason: Open::Known(HeldReason::Stopped {}),
+        });
+        runless(EventPayload::SessionModelSelected {
+            selection: selection.clone(),
+        });
+        let mut next = started.clone();
+        if i == 15
+            && let EventPayload::RunStarted { client_run_id, .. } = &mut next
+        {
+            client_run_id.clone_from(&queued);
+        }
+        run = RunId::new_v7();
+        append(&owner, id, run, next);
+        append(
+            &owner,
+            id,
+            run,
+            EventPayload::UserInputSubmitted {
+                content: "go".into(),
+                client_input_id: None,
+            },
+        );
+    }
+    let marks = fs::read_to_string(&file).unwrap();
+    assert!(marks.as_bytes().starts_with(&initial));
+    assert!(!marks.contains("composed_prompt"));
+    assert!(marks.lines().count() > 6);
+    let reader = store_in(&temporary);
+    let before = tail_cursor(&reader, id);
+    let full = crate::events::EventLog::parsed_read_only(dir.join(EVENTS_FILE), id).unwrap();
+    for view in [EventsView::Display, EventsView::Full] {
+        let mut cursor = Some(before);
+        while let Some(next) = cursor {
+            let page = reader
+                .page_from_tail(id, next, view, BUDGETS[1], true)
+                .unwrap();
+            let expected = full.older_page(next, view, BUDGETS[1], true).unwrap();
+            assert_eq!(page.window, expected.window);
+            assert_eq!(page.header_at_end, expected.header_at_end);
+            cursor = page.window.older_cursor;
+        }
+    }
+    assert_eq!(reader.log_open_count(id), 0);
+    // A bad position cannot serve the page whose header depends on it.
+    let mut lines = marks
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .collect::<Vec<_>>();
+    let probe = lines[1]["at"]["seq"].as_u64().unwrap() + 6;
+    assert!(reader.page_from_tail(id, probe, PAGE, 1, false).is_some());
+    lines[1]["at"]["timestamp"] = serde_json::json!("1970-01-01T00:00:00Z");
+    let broken = lines.iter().map(|l| format!("{l}\n")).collect::<String>();
+    fs::write(&file, broken).unwrap();
+    assert!(reader.page_from_tail(id, probe, PAGE, 1, true).is_none());
+    owner.truncate(id, before - 10).unwrap();
+    assert!(!file.exists());
+    compare_page(&reader, id, before, false);
+}
+
+#[test]
+fn cold_pages_across_native_checkpoints_match_the_whole_log() {
+    use super::super::view::TailIndex;
+    use crate::events::{EventLog, synthetic};
+    let temporary = private_tempdir();
+    let path = temporary.path().join(synthetic::SESSION).join(EVENTS_FILE);
+    let mut mix = synthetic::Mix::largest_times(0.25).native();
+    mix.delegations = 0.;
+    synthetic::write_file(&mix, &path).unwrap();
+    let id = synthetic::SESSION.parse().unwrap();
+    let log = EventLog::open(path.clone(), id).unwrap();
+    assert!(log.window_for_test().is_some());
+    let full = EventLog::parsed_read_only(path.clone(), id).unwrap();
+    let events = full.event_snapshot();
+    note_runs(&log, &full);
+    let index = TailIndex::for_test(&path, &full).unwrap();
+    let mut cursor = Some(events.last().unwrap().seq);
+    let mut pages = 0;
+    while let Some(before) = cursor {
+        let page = index.page(&path, before, PAGE, BUDGETS[1], true).unwrap();
+        let expected = display_view::older_page(&events, before, PAGE, BUDGETS[1]);
+        assert_eq!(page.window, expected);
+        let end = events.partition_point(|e| e.seq < before);
+        assert_eq!(
+            page.header_at_end,
+            Some(display_view::state_events(&events[..end]))
+        );
+        pages += 1;
+        cursor = page.window.older_cursor;
+    }
+    assert!(pages > 5);
+}
+
+// Simulate view advances on an already-written log, including a windowed one.
+fn note_runs(log: &crate::events::EventLog, full: &crate::events::EventLog) {
+    let events = full.event_snapshot();
+    let mut fold = display_view::StateEventsFold::default();
+    for event in events.iter() {
+        if matches!(event.payload, EventPayload::RunStarted { .. })
+            && let Some(offset) = full.line_start(event.seq)
+        {
+            let _ = log.note_page(
+                event.seq,
+                event.timestamp,
+                offset,
+                &fold.checkpoint(),
+                log.cut_count(),
+            );
+        }
+        fold.observe(event);
+    }
 }

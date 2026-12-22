@@ -8,7 +8,7 @@ use cookie_agent_protocol::EventsView;
 use super::super::{STATE_FILE, SessionLocation};
 use super::*;
 
-fn copy_directory(from: &Path, to: &Path) {
+pub(super) fn copy_directory(from: &Path, to: &Path) {
     fs::create_dir_all(to).expect("a directory");
     for entry in fs::read_dir(from).expect("a directory") {
         let entry = entry.expect("a directory entry");

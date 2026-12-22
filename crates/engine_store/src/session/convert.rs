@@ -542,6 +542,7 @@ fn commit(staged: &Staged) -> Result<(), SessionError> {
     fsync_directory(&staged.dir)?;
     // The view cache names lines of the old log. One left behind (a reader
     // held it open) names an older history format, so it is not used.
+    let _ = fs::remove_file(staged.dir.join(crate::events::page_file::FILE));
     let _ = fs::remove_file(staged.dir.join(super::VIEW_FILE));
     let _ = fs::remove_file(staged.dir.join(super::STATE_FILE));
     replace(&staged.log, &log)?;
