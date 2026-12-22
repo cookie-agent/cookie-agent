@@ -375,22 +375,28 @@ impl Workspace {
                 roots.push(root);
             }
         }
-        let shown = self.tree.get_untracked();
+        let shown = self.tree.read_untracked();
+        let rows = self.row_trees.read_untracked();
         let trees = roots
             .into_iter()
             .filter_map(|root| {
                 shown
                     .as_ref()
                     .filter(|tree| tree.session.session_id == root)
-                    .cloned()
-                    .or_else(|| {
-                        self.row_trees
-                            .with_untracked(|trees| trees.get(&root).cloned())
-                    })
+                    .or_else(|| rows.get(&root))
             })
-            .collect::<Vec<SessionTree>>();
-        let sessions = self.sessions.get_untracked();
-        serde_json::to_string(&serde_json::json!({ "sessions": sessions, "trees": trees })).ok()
+            .collect::<Vec<_>>();
+        // Write both arrays straight from the signals. A large sidebar
+        // otherwise needs both a cloned list and a full JSON value before
+        // the browser can save it, even on a tab's way out.
+        let mut list = br#"{"sessions":"#.to_vec();
+        self.sessions
+            .with_untracked(|sessions| serde_json::to_writer(&mut list, sessions))
+            .ok()?;
+        list.extend_from_slice(br#","trees":"#);
+        serde_json::to_writer(&mut list, &trees).ok()?;
+        list.push(b'}');
+        String::from_utf8(list).ok()
     }
 
     /// Keeps the list, and which session is open, as they change; and

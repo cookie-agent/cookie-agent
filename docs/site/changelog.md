@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: saving a large session list for [offline use](clients/web.md#installing-as-an-app) pauses the web app for less time.
 - Fixed: the [web app](clients/web.md#installing-as-an-app) reuses the browser’s cached files instead of downloading them twice on first load.
 - Fixed: checking [usage](sessions/usage.md) from several clients at once no longer blocks a daemon worker while a large session loads.
 - Fixed: the [terminal](clients/tui.md) and [web](clients/web.md) clients use less CPU when tools return large results.
