@@ -51,7 +51,10 @@ use super::{
     agents_md_text, cap_tokens, estimate_tokens, has_authority, input_label, producer_label,
     request_block, termination_outcome, timestamp_label, trajectory_text,
 };
-use crate::runtime::{Event, approval::flow::escape_untrusted};
+use crate::{
+    events::state::IndexedMessage,
+    runtime::{Event, approval::flow::escape_untrusted},
+};
 
 /// Runs a cursor numbers by their id.
 pub(in crate::runtime) const RECENT_RUNS: usize = 64;
@@ -486,6 +489,33 @@ impl<'a> Gatherer<'a> {
     }
 }
 
+/// The message `index` places, as a pass from the log's start renders it:
+/// `event` is its record, and `accepted` a producer message's acceptance.
+pub(super) fn indexed_message(
+    index: &IndexedMessage,
+    accepted: Option<&Arc<StoredEvent>>,
+    event: &StoredEvent,
+) -> Option<String> {
+    let mut gatherer = Gatherer::from_start(None, None, None);
+    if let Some(accepted) = accepted {
+        gatherer.observe(accepted);
+    }
+    let run = match &event.payload {
+        Event::ProducerMessageConsumed { run_id, .. } => Some(*run_id),
+        _ => event.run_id,
+    };
+    gatherer.cursor.recent_runs = run
+        .map(|run_id| ReviewerRun {
+            run_id,
+            ordinal: index.run,
+            has_input: !index.starts_run,
+        })
+        .into_iter()
+        .collect();
+    gatherer.observe(event);
+    gatherer.into_messages().pop()
+}
+
 /// What a review sends, and the turn the reviewer's log records once the
 /// verdict answers it.
 #[derive(Debug)]
@@ -841,7 +871,7 @@ impl Review<'_> {
         }
         let kept = Kept {
             messages,
-            messages_omitted: None,
+            messages_omitted: self.inherited.and_then(|inherited| inherited.omitted),
             trajectory,
             trajectory_omitted: 0,
         };
@@ -1077,7 +1107,7 @@ fn tokens(count: usize) -> u64 {
 /// later one keeps: never a task, and none newer than what it kept. Returns
 /// what it keeps, where the omission marker goes with how many it stands for,
 /// and what is left out from here on.
-fn budget_messages(
+pub(super) fn budget_messages(
     messages: &[ReviewerEntry],
     omitted: Option<ReviewerOmitted>,
     budget: usize,

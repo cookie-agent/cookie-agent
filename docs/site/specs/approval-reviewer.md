@@ -691,6 +691,13 @@ above:
   instructions are each one's first `engine:delegation` input. The root's
   `AGENTS.md` is that of the newest run that loaded one by then. A root's
   own is that of the newest run that loaded one before its first review.
+  - Since 2026-12-23 the root's log is not read whole for it. The log's state
+    places its newest 128 messages, its first three with the user's
+    authority, and the newest run's `AGENTS.md`, with each message's rough
+    token count. The review reads the first three and the newest that fill
+    its message budget, and counts the rest as omitted, also those older than
+    the 128. An ancestor's instructions are looked for among its first 16
+    inputs.
 - **Token estimates** are bytes over four throughout.
 - **`<prior_decisions>`** and the tree-wide prior-decision scan are gone,
   as section 4.4 says; users' decisions in other sessions of the tree are

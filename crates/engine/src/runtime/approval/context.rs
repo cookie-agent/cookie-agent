@@ -25,9 +25,8 @@
 
 use std::{
     borrow::Cow,
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap},
     fmt::Write as _,
-    sync::Arc,
 };
 
 #[cfg(test)]
@@ -38,8 +37,8 @@ pub(in crate::runtime) mod thread;
 pub(in crate::runtime) use reference::render;
 
 use cookie_agent_protocol::{
-    ApprovalInternalDecisionKind, ApprovalRequest, PermissionAction, ProducerOwner, RunId,
-    SessionId, StoredEvent, ToolSource, ToolTerminationOutcome,
+    ApprovalInternalDecisionKind, ApprovalRequest, PermissionAction, ProducerOwner,
+    ReviewerOmitted, RunId, SessionId, StoredEvent, ToolSource, ToolTerminationOutcome,
 };
 use serde_json::Value;
 
@@ -239,6 +238,8 @@ pub(super) fn clean_reason(reason: &str) -> Option<String> {
 #[derive(Clone, Debug, Default)]
 pub(in crate::runtime) struct Inherited {
     pub(in crate::runtime) entries: Vec<String>,
+    /// The root's messages left out of `entries`, which no budget keeps.
+    pub(in crate::runtime) omitted: Option<ReviewerOmitted>,
     pub(in crate::runtime) agents_md: Option<String>,
 }
 
@@ -338,7 +339,7 @@ impl Bounds {
     }
 
     /// The user messages' share of the window: 30%.
-    fn messages(self) -> usize {
+    pub(in crate::runtime) fn messages(self) -> usize {
         self.window / 10 * 3
     }
 
@@ -562,65 +563,56 @@ fn agents_md_before(loaded: &[(u64, Option<RunId>, String)], cut: u64) -> Option
     Some(escape_untrusted(&cap_tokens(&text, AGENTS_MD_TOKEN_CAP)).into_owned())
 }
 
-/// What a delegated session inherits of its root (section 4.3), read from the
-/// root's log one record at a time: the user messages at or before `until`,
-/// rendered, and the `AGENTS.md` texts of the newest run that loaded any by then.
-pub(in crate::runtime) struct RootOpening {
+/// How many records past the last one read [`root_opening`] reads on to the
+/// next it needs, rather than seek to it.
+const READ_ON: u64 = 1_000;
+
+/// What a delegated session inherits of its root (section 4.3): the root's
+/// messages up to `until`, rendered, less those that a turn with `budget` for
+/// messages leaves out, and the `AGENTS.md` texts of the newest run that
+/// loaded any. It reads the records the log's state places
+/// ([`MessageIndex`](crate::events::state::MessageIndex)), not the log.
+pub(in crate::runtime) fn root_opening(
+    log: &crate::events::EventLog,
     until: jiff::Timestamp,
-    /// The records up to the first one after `until` that its messages read:
-    /// each run's first, for its ordinal, and those a message comes from.
-    messages: Vec<Arc<StoredEvent>>,
-    /// A record came after `until`.
-    past: bool,
-    runs: HashSet<RunId>,
-    loaded: Vec<(u64, Option<RunId>, String)>,
-}
-
-impl RootOpening {
-    pub(in crate::runtime) fn new(until: jiff::Timestamp) -> Self {
-        Self {
-            until,
-            messages: Vec::new(),
-            past: false,
-            runs: HashSet::new(),
-            loaded: Vec::new(),
+    budget: usize,
+) -> Result<Inherited, crate::events::EventLogError> {
+    let state = log.state();
+    let index = state.messages();
+    let (messages, omitted) = index.opening(until, budget as u64);
+    let needed = messages
+        .iter()
+        .flat_map(|message| [message.accepted_seq, Some(message.seq)])
+        .flatten()
+        .chain(index.agent_md().iter().copied())
+        .collect::<BTreeSet<_>>();
+    let mut records = HashMap::new();
+    let mut pass = None;
+    let mut last = 0;
+    for seq in needed {
+        let reading = match &mut pass {
+            Some(reading) if seq - last <= READ_ON => reading,
+            _ => pass.insert(log.history_range(seq..)?),
+        };
+        let found = reading.find(|event| event.as_ref().map_or(true, |event| event.seq >= seq));
+        if let Some(event) = found.transpose()? {
+            records.insert(event.seq, event);
         }
+        last = seq;
     }
-
-    pub(in crate::runtime) fn observe(&mut self, event: Arc<StoredEvent>) {
-        if event.timestamp > self.until {
-            self.past = true;
-            return;
-        }
-        if let Some(text) = agents_md_text(&event) {
-            self.loaded.push((event.seq, event.run_id, text));
-        }
-        if self.past {
-            return;
-        }
-        let first_of_run = event.run_id.is_some_and(|run| self.runs.insert(run));
-        if first_of_run
-            || matches!(
-                event.payload,
-                Event::UserInputSubmitted { .. }
-                    | Event::ProducerMessageAccepted { .. }
-                    | Event::ProducerMessageConsumed { .. }
-            )
-        {
-            self.messages.push(event);
-        }
-    }
-
-    pub(in crate::runtime) fn finish(self) -> (Vec<String>, Option<String>) {
-        let mut gatherer = thread::Gatherer::from_start(None, None, None);
-        for event in &self.messages {
-            gatherer.observe(event);
-        }
-        (
-            gatherer.into_messages(),
-            agents_md_before(&self.loaded, u64::MAX),
-        )
-    }
+    let entries = messages.iter().filter_map(|message| {
+        let accepted = message.accepted_seq.and_then(|seq| records.get(&seq));
+        thread::indexed_message(message, accepted, records.get(&message.seq)?)
+    });
+    let agents_md = index.agent_md().iter().filter_map(|seq| {
+        let event = records.get(seq)?;
+        Some((event.seq, event.run_id, agents_md_text(event)?))
+    });
+    Ok(Inherited {
+        entries: entries.collect(),
+        omitted,
+        agents_md: agents_md_before(&agents_md.collect::<Vec<_>>(), u64::MAX),
+    })
 }
 
 fn agents_md_text(event: &StoredEvent) -> Option<String> {

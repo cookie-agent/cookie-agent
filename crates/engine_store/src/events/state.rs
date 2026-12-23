@@ -19,9 +19,10 @@ use cookie_agent_protocol::{
     ClientResponseId, DelegatedContextTurn, DelegationStage, EventOrigin, EventPayload,
     InternalAgentInvocationId, InternalAgentKind, InternalAgentRunId, InvocationId, Open,
     OperationFingerprint, PersistedToolResult, ProducerMessageId, ProducerOwner, QueuedInputs,
-    ResolvedModelRef, RevisionFold, RunId, RunOutcome, SafeErrorMessage, SafeToolError, SessionId,
-    SessionModelState, SessionTitle, SessionTitleChange, Sha256Digest, StoredEvent, ToolCallId,
-    ToolCallTermination, ToolTerminationOutcome, TreeApprovalGrant, UserContent,
+    ResolvedModelRef, ReviewerOmitted, RevisionFold, RunId, RunOutcome, SafeErrorMessage,
+    SafeToolError, SessionId, SessionModelState, SessionTitle, SessionTitleChange, Sha256Digest,
+    StoredEvent, ToolCallId, ToolCallTermination, ToolTerminationOutcome, TreeApprovalGrant,
+    UserContent,
 };
 use jiff::Timestamp;
 
@@ -60,6 +61,7 @@ pub struct LogState {
     fallback: Option<(RunId, usize)>,
     request: RequestFold,
     opening_inputs: Vec<Arc<StoredEvent>>,
+    messages: MessageIndex,
     latest_run_input: Option<Arc<StoredEvent>>,
     harvest: HarvestFold,
     /// The history format a `history_format_raised` raised the log to.
@@ -71,6 +73,7 @@ impl LogState {
     /// Folds the next event of the log.
     pub fn observe(&mut self, event: &Arc<StoredEvent>) {
         self.harvest.observe(event);
+        self.messages.observe(event, &self.producers);
         self.acp.observe(&event.payload);
         self.model.apply(event.run_id, &event.payload);
         self.queue.apply(event);
@@ -338,6 +341,12 @@ impl LogState {
     #[must_use]
     pub fn opening_inputs(&self) -> &[Arc<StoredEvent>] {
         &self.opening_inputs
+    }
+
+    /// Where the log's newest messages are, for an approval reviewer.
+    #[must_use]
+    pub fn messages(&self) -> &MessageIndex {
+        &self.messages
     }
 
     /// The first `user_input_submitted` of `run` when it is the log's latest
@@ -1720,6 +1729,173 @@ impl HarvestFold {
     #[must_use]
     pub fn reported(&self) -> &HashSet<ToolCallId> {
         &self.reported
+    }
+}
+
+/// How many of a log's newest messages [`MessageIndex`] places.
+const INDEXED_MESSAGES: usize = 128;
+/// How many of a log's first messages with the user's authority
+/// [`MessageIndex`] places: the task, which a review always shows.
+const INDEXED_TASKS: usize = 3;
+
+/// Where a message an approval reviewer reads is in the log
+/// (`docs/site/specs/approval-reviewer.md` section 4.2).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct IndexedMessage {
+    /// Its `user_input_submitted` or `producer_message_consumed`.
+    pub seq: u64,
+    /// A producer message's `producer_message_accepted`, which holds its text.
+    pub accepted_seq: Option<u64>,
+    pub at: Timestamp,
+    /// Roughly how many tokens a review shows of it, never more than it does.
+    pub tokens: u64,
+    /// Which of the log's runs it came in, from one.
+    pub run: u64,
+    /// Whether it is that run's first.
+    pub starts_run: bool,
+}
+
+/// Where the messages a subagent's approval reviewer opens with are in its
+/// root's log, so that opening reads them and not the log
+/// (`docs/site/specs/approval-reviewer.md` section 4.3). It holds positions,
+/// never text, and only so many.
+#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+pub struct MessageIndex {
+    newest: VecDeque<IndexedMessage>,
+    tasks: Vec<IndexedMessage>,
+    /// How many messages the log holds, and their tokens.
+    count: u64,
+    tokens: u64,
+    runs: u64,
+    /// Whether a message came in the latest run.
+    run_has_message: bool,
+    /// The newest run that loaded an `AGENTS.md`, and where it did.
+    agent_md: (Option<RunId>, Vec<u64>),
+}
+
+impl MessageIndex {
+    fn observe(&mut self, event: &StoredEvent, producers: &GoalProducerFold) {
+        let (accepted_seq, content, authority) = match &event.payload {
+            EventPayload::RunStarted { .. } => {
+                self.runs += 1;
+                self.run_has_message = false;
+                return;
+            }
+            EventPayload::AgentMdLoaded { .. } => {
+                if self.agent_md.0 != event.run_id {
+                    self.agent_md = (event.run_id, Vec::new());
+                }
+                self.agent_md.1.push(event.seq);
+                return;
+            }
+            EventPayload::UserInputSubmitted { content, .. } => (
+                None,
+                content,
+                event.origin.as_ref().is_some_and(|origin| {
+                    let origin = origin.as_str();
+                    origin == "user"
+                        || origin.starts_with("client:")
+                        || origin == "engine:delegation"
+                }),
+            ),
+            EventPayload::ProducerMessageConsumed { message_id, .. } => {
+                let Some(message) = producers
+                    .message(message_id)
+                    .filter(|message| !message.consumption_recorded)
+                else {
+                    return;
+                };
+                let Some(authority) = reviewed_message(&message.producer_owner) else {
+                    return;
+                };
+                (Some(message.accepted_seq), &message.body, authority)
+            }
+            _ => return,
+        };
+        let message = IndexedMessage {
+            seq: event.seq,
+            accepted_seq,
+            at: event.timestamp,
+            // As the reviewer counts and caps a message's text.
+            tokens: content.as_plain_text().len().div_ceil(4).min(2_000) as u64,
+            run: self.runs,
+            starts_run: !std::mem::replace(&mut self.run_has_message, true),
+        };
+        self.count += 1;
+        self.tokens += message.tokens;
+        if authority && self.tasks.len() < INDEXED_TASKS {
+            self.tasks.push(message);
+        }
+        self.newest.push_back(message);
+        if self.newest.len() > INDEXED_MESSAGES {
+            self.newest.pop_front();
+        }
+    }
+
+    /// The messages up to `until` that a review with `budget` tokens for them
+    /// needs, in order, and what it leaves out: the log's first tasks, and the
+    /// newest that fill half the budget, or all placed when all fit it.
+    #[must_use]
+    pub fn opening(
+        &self,
+        until: Timestamp,
+        budget: u64,
+    ) -> (Vec<IndexedMessage>, Option<ReviewerOmitted>) {
+        let (mut count, mut tokens) = (self.count, self.tokens);
+        let mut newest = self.newest.iter().rev().copied().peekable();
+        while let Some(later) = newest.next_if(|message| message.at > until) {
+            count -= 1;
+            tokens -= later.tokens;
+        }
+        let enough = if tokens > budget { budget / 2 } else { budget };
+        let mut read = 0;
+        let mut messages = newest
+            .take_while(|message| {
+                let short = read <= enough;
+                read += message.tokens;
+                short
+            })
+            .collect::<Vec<_>>();
+        let first = messages.last().map_or(u64::MAX, |message| message.seq);
+        let tasks = self.tasks.iter().rev();
+        messages.extend(tasks.filter(|task| task.seq < first && task.at <= until));
+        messages.reverse();
+        for message in &messages {
+            count -= 1;
+            tokens -= message.tokens;
+        }
+        let omitted = (count > 0).then_some(ReviewerOmitted {
+            count,
+            tokens,
+            first_seq: 0,
+        });
+        (messages, omitted)
+    }
+
+    /// The `agent_md_loaded` records of the newest run that loaded any.
+    #[must_use]
+    pub fn agent_md(&self) -> &[u64] {
+        &self.agent_md.1
+    }
+}
+
+/// Whether an approval reviewer reads a producer message of `owner` as a
+/// message, and if so whether it carries the user's authority, as a prompt the
+/// user scheduled does. Results of the agent's own work and the engine's
+/// reminders are none.
+#[must_use]
+pub fn reviewed_message(owner: &ProducerOwner) -> Option<bool> {
+    match owner {
+        ProducerOwner::External { source, .. } => Some(source.cron_job().is_some()),
+        ProducerOwner::Agent { .. }
+        | ProducerOwner::Subagent { .. }
+        | ProducerOwner::AcpAgent { .. }
+        | ProducerOwner::Unknown => Some(false),
+        ProducerOwner::Delegation { .. }
+        | ProducerOwner::Goal { .. }
+        | ProducerOwner::GoalControl { .. }
+        | ProducerOwner::Restart {}
+        | ProducerOwner::Tool { .. } => None,
     }
 }
 

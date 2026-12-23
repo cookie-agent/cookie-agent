@@ -40,10 +40,11 @@ use crate::session::projection;
 /// Re-recorded under version 24 for the format-9 golden logs, which are new
 /// recordings: no fold changed, so a format-8 log's state file stays valid.
 /// Version 25: the harvest keeps the delegate calls that ended with their
-/// child's result, and the producer fold the newest settled keys, in order.
+/// child's result, the producer fold the newest settled keys, in order, and
+/// an index places the messages a subagent's approval reviewer opens with.
 const RECORDED_DIGEST: (u32, &str) = (
     25,
-    "6d6f5817f253c5c4e37aa2444a09449fec24ad14a565df4763d49ae147a1a1cc",
+    "367ef377f75333af0ea1e33c610f4fb56413cb6cc811a786b795c28a568c417f",
 );
 
 fn golden_root() -> PathBuf {

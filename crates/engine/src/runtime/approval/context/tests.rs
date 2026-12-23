@@ -15,8 +15,8 @@ use cookie_agent_protocol::{
 use serde_json::{Value, json};
 
 use super::{
-    Bounds, Conversation, Inherited, MAX_REASON_CHARS, RootOpening, Verdict, cap_tokens,
-    delegation_prompt, parse_verdict,
+    Bounds, Conversation, Inherited, MAX_REASON_CHARS, Verdict, cap_tokens, delegation_prompt,
+    has_authority, parse_verdict,
 };
 use crate::runtime::Event;
 
@@ -689,8 +689,7 @@ fn a_grandchild_inherits_the_root_task_and_each_delegation() {
     for event in &root.events {
         opening.observe(Arc::clone(event));
     }
-    let (entries, agents_md) = opening.finish();
-    let mut inherited = Inherited { entries, agents_md };
+    let mut inherited = opening.finish();
     inherited.entries.extend(
         child
             .events
@@ -720,6 +719,318 @@ fn a_grandchild_inherits_the_root_task_and_each_delegation() {
         "{request}"
     );
     assert!(!request.contains("write the changelog"));
+}
+
+/// What a delegated session inherits of its root (section 4.3), read from the
+/// root's whole log, as the reviewer did before [`super::root_opening`]: the
+/// user messages at or before `until`, rendered, and the `AGENTS.md` texts of
+/// the newest run that loaded any by then.
+pub(in crate::runtime) struct RootOpening {
+    until: jiff::Timestamp,
+    /// The records up to the first one after `until` that its messages read:
+    /// each run's first, for its ordinal, and those a message comes from.
+    messages: Vec<Arc<StoredEvent>>,
+    /// A record came after `until`.
+    past: bool,
+    runs: std::collections::HashSet<RunId>,
+    loaded: Vec<(u64, Option<RunId>, String)>,
+}
+
+impl RootOpening {
+    pub(in crate::runtime) fn new(until: jiff::Timestamp) -> Self {
+        Self {
+            until,
+            messages: Vec::new(),
+            past: false,
+            runs: std::collections::HashSet::new(),
+            loaded: Vec::new(),
+        }
+    }
+
+    pub(in crate::runtime) fn observe(&mut self, event: Arc<StoredEvent>) {
+        if event.timestamp > self.until {
+            self.past = true;
+            return;
+        }
+        if let Some(text) = super::agents_md_text(&event) {
+            self.loaded.push((event.seq, event.run_id, text));
+        }
+        if self.past {
+            return;
+        }
+        let first_of_run = event.run_id.is_some_and(|run| self.runs.insert(run));
+        if first_of_run
+            || matches!(
+                event.payload,
+                Event::UserInputSubmitted { .. }
+                    | Event::ProducerMessageAccepted { .. }
+                    | Event::ProducerMessageConsumed { .. }
+            )
+        {
+            self.messages.push(event);
+        }
+    }
+
+    pub(in crate::runtime) fn finish(self) -> Inherited {
+        let mut gatherer = super::thread::Gatherer::from_start(None, None, None);
+        for event in &self.messages {
+            gatherer.observe(event);
+        }
+        Inherited {
+            entries: gatherer.into_messages(),
+            omitted: None,
+            agents_md: super::agents_md_before(&self.loaded, u64::MAX),
+        }
+    }
+}
+
+/// The opening a pass over the whole of `log` gives.
+pub(in crate::runtime) fn opening_of_the_whole_log(
+    log: &crate::events::EventLog,
+    until: jiff::Timestamp,
+) -> Inherited {
+    let mut opening = RootOpening::new(until);
+    for event in log.history().expect("a pass") {
+        opening.observe(event.expect("a record"));
+    }
+    opening.finish()
+}
+
+/// Asserts that a subagent's review whose budget for messages is `budget`
+/// keeps of `read` what it keeps of `whole`, and so does an epoch after it.
+pub(in crate::runtime) fn assert_opens_alike(whole: &Inherited, read: &Inherited, budget: usize) {
+    use super::thread::budget_messages;
+    use cookie_agent_protocol::ReviewerEntry;
+    let own = |seq: u64, text: &str| ReviewerEntry {
+        seq,
+        text: text.to_owned(),
+        message: true,
+    };
+    let messages = |inherited: &Inherited| {
+        inherited
+            .entries
+            .iter()
+            .map(|text| own(0, text))
+            .chain([
+                own(3, "[instructions from the parent agent] now\nDo a part."),
+                own(9, "[message from agent x] now\nAnd this."),
+            ])
+            .collect::<Vec<_>>()
+    };
+    let counted = |omitted: Option<cookie_agent_protocol::ReviewerOmitted>| {
+        omitted.map(|omitted| (omitted.count, omitted.first_seq))
+    };
+    let (kept, marker, omitted) = budget_messages(&messages(whole), whole.omitted, budget);
+    let read = budget_messages(&messages(read), read.omitted, budget);
+    assert_eq!((&read.0, read.1), (&kept, marker), "within {budget}");
+    assert_eq!(counted(read.2), counted(omitted), "within {budget}");
+    let later = |mut kept: Vec<ReviewerEntry>, omitted| {
+        kept.push(own(20, &format!("[user] later\n{}", "more ".repeat(20))));
+        let (kept, marker, omitted) = budget_messages(&kept, omitted, budget);
+        (kept, marker, counted(omitted))
+    };
+    assert_eq!(
+        later(read.0, read.2),
+        later(kept, omitted),
+        "an epoch later"
+    );
+}
+
+/// Appends to `session`, in a run of its own, a user input per origin and text.
+fn append_run(engine: &crate::Engine, session: SessionId, inputs: &[(&str, &str)]) {
+    let store = &engine.inner.store;
+    let run = RunId::new_v7();
+    let append = |origin: &str, payload: Event| {
+        store
+            .append(
+                session,
+                Some(run),
+                EventOrigin::new(origin).unwrap(),
+                payload,
+            )
+            .unwrap();
+    };
+    append(
+        "engine:test",
+        Event::RunStarted {
+            client_run_id: cookie_agent_protocol::ClientRunId::new(format!("run-{run}")).unwrap(),
+            selection: store.get(session).unwrap().meta.creation_selection.clone(),
+            agent: None,
+            revisions: None,
+            internal_agents: Vec::new(),
+            input_through_seq: 1,
+        },
+    );
+    let mut loaded = Log::new();
+    loaded.agents_md(run, &format!("Rules of {run}."));
+    append("engine:test", loaded.events[0].payload.clone());
+    for (origin, text) in inputs {
+        append(
+            origin,
+            Event::UserInputSubmitted {
+                content: (*text).to_owned().into(),
+                client_input_id: None,
+            },
+        );
+    }
+    append(
+        "engine:test",
+        Event::RunFinished {
+            outcome: Open::Known(cookie_agent_protocol::RunOutcome::Cancelled { reason: None }),
+        },
+    );
+}
+
+/// A subagent's opening is read from where the root's index places its
+/// messages and tasks, and is what a pass over the whole log gives within the
+/// same budget, also after a revert; of messages older than the index places,
+/// it holds the tasks.
+#[tokio::test]
+async fn a_long_roots_opening_is_read_from_its_index() {
+    let (fixture, selection) = crate::runtime::tests::support::custom_fixture();
+    let engine = &fixture.engine;
+    let session = engine.create_session(selection).unwrap().session_id;
+    // The first tasks come late, after messages without authority.
+    for run in 0..80 {
+        let plugin = ("plugin:jira", "A ticket <b>changed</b>.");
+        let user = ("client:tui", "Port the next module.");
+        let first = if run % 10 == 4 { user } else { plugin };
+        append_run(engine, session, &[first, plugin, plugin, plugin, plugin]);
+    }
+    let log = engine.inner.store.log(session).unwrap();
+    let messages = log
+        .events()
+        .iter()
+        .filter(|event| matches!(event.payload, Event::UserInputSubmitted { .. }))
+        .map(|event| event.seq)
+        .collect::<Vec<_>>();
+    assert_eq!(messages.len(), 400);
+    let cut = messages[199];
+    let read = |count: usize, budget: usize| {
+        let events = log.events();
+        let until = events
+            .iter()
+            .find(|event| event.seq == messages[count - 1])
+            .expect("the message")
+            .timestamp;
+        log.take_history_calls_for_test();
+        let read = super::root_opening(&log, until, budget).unwrap();
+        let passes = log.take_history_calls_for_test().len();
+        (opening_of_the_whole_log(&log, until), read, passes)
+    };
+    // The newest messages, the first tasks, and the `AGENTS.md`.
+    let (whole, opening, passes) = read(400, 200);
+    assert_opens_alike(&whole, &opening, 200);
+    assert_eq!(whole.agents_md, opening.agents_md);
+    assert!(opening.entries.len() < 50 && passes <= 3, "{passes}");
+    // What the index no longer places is counted, never read for.
+    for (count, budget) in [(400, 1_000_000), (290, 1_000_000), (100, 200)] {
+        let (whole, opening, _) = read(count, budget);
+        let tasks = whole.entries.iter().filter(|text| has_authority(text));
+        assert!(
+            opening
+                .entries
+                .iter()
+                .zip(tasks.take(3))
+                .all(|(a, b)| a == b)
+        );
+        let left = opening.omitted.expect("older messages").count as usize;
+        if count > 272 {
+            assert_eq!(opening.entries.last(), whole.entries.last());
+            assert_eq!(left, count - opening.entries.len());
+        }
+    }
+    engine.inner.store.truncate(session, cut).unwrap();
+    for (count, budget) in [(200, 200), (120, 200), (100, 200)] {
+        let (whole, opening, _) = read(count, budget);
+        assert_opens_alike(&whole, &opening, budget);
+    }
+    engine.shutdown().await;
+}
+
+/// What a nested subagent's review opens with, from the sessions above it:
+/// its root's messages up to the delegation and each ancestor's instructions,
+/// reading none of their logs whole.
+#[tokio::test]
+async fn a_nested_subagent_inherits_without_a_pass_over_its_ancestors_logs() {
+    use crate::runtime::tests::support::{create_buffered_delegated_descendant, custom_fixture};
+    let (fixture, selection) = custom_fixture();
+    let engine = &fixture.engine;
+    let root = engine.create_session(selection).unwrap().session_id;
+    append_run(engine, root, &[("client:tui", "Port the CLI.")]);
+    let child = create_buffered_delegated_descendant(engine, root, root, 1);
+    let instructions = ["Port src/args.rs.", "Then its tests."].map(|t| ("engine:delegation", t));
+    append_run(engine, child, &instructions);
+    let grandchild = create_buffered_delegated_descendant(engine, root, child, 2);
+    append_run(engine, root, &[("client:tui", "A later message.")]);
+    let store = &engine.inner.store;
+    let logs = [store.log(root).unwrap(), store.log(child).unwrap()];
+    for log in &logs {
+        log.take_history_calls_for_test();
+    }
+    let inherited = engine
+        .reviewer_inheritance(&store.get(grandchild).unwrap(), 1_000)
+        .unwrap()
+        .unwrap();
+    for log in &logs {
+        let calls = log.take_history_calls_for_test();
+        assert!(
+            !calls.iter().any(|call| call.contains("flow.rs")),
+            "{calls:#?}"
+        );
+    }
+    let mut whole = opening_of_the_whole_log(&logs[0], logs[1].creation().unwrap().timestamp);
+    let prompt = logs[1].events().iter().find_map(delegation_prompt);
+    whole.entries.extend(prompt);
+    assert_eq!(whole.entries.len(), 2, "{whole:?}");
+    assert_eq!(inherited.entries, whole.entries);
+    assert!(inherited.agents_md.is_some() && inherited.omitted.is_none());
+    engine.shutdown().await;
+}
+
+/// The store tells the messages a reviewer reads, and those with the user's
+/// authority, as their labels do.
+#[test]
+fn the_index_and_the_labels_agree_on_what_is_a_message() {
+    use cookie_agent_protocol::{GoalId, InvocationId, ProducerName, ProducerSource};
+    let session_id = SessionId::new_v7();
+    let agent = cookie_agent_protocol::AgentId::new("claude").unwrap();
+    for owner in [
+        crate::runtime::cron::fire::cron_owner(
+            &cookie_agent_protocol::CronJobId::new("cron_nightly1").unwrap(),
+        ),
+        ProducerOwner::external(
+            ProducerSource::new("plugin:jira").unwrap(),
+            ProducerName::new("tickets").unwrap(),
+        ),
+        ProducerOwner::Agent { session_id },
+        ProducerOwner::Subagent { session_id },
+        ProducerOwner::AcpAgent {
+            agent: agent.clone(),
+            sender: None,
+        },
+        ProducerOwner::AcpAgent {
+            agent,
+            sender: Some(session_id),
+        },
+        ProducerOwner::Unknown,
+        ProducerOwner::Restart {},
+        ProducerOwner::Delegation {
+            invocation_id: InvocationId::new_v7(),
+        },
+        ProducerOwner::Goal {
+            goal_id: GoalId::new_v7(),
+        },
+        ProducerOwner::Tool {
+            tool_call_id: ToolCallId::new_v7(),
+        },
+    ] {
+        assert_eq!(
+            crate::events::state::reviewed_message(&owner),
+            super::producer_label(&owner, None).map(|label| has_authority(&format!("{label} "))),
+            "{owner:?}"
+        );
+    }
 }
 
 /// Untrusted text cannot close or open a block (section 4.7).

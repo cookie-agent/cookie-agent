@@ -631,7 +631,7 @@ fn golden_logs_send_from_the_reviewer_log_what_the_render_gives() {
 /// root's log gave once (`docs/site/specs/forever-sessions.md` section 5.5).
 #[test]
 fn the_golden_reviewer_logs_hold_what_the_render_gives() {
-    use crate::runtime::approval::context::{Bounds, Inherited, RootOpening, render};
+    use crate::runtime::approval::context::{Bounds, render, tests::RootOpening};
     // Format 8, whose runs froze the approval agent the bounds come from; a
     // format-9 run resolves it from the live registry and records none.
     let scenario = Path::new(GOLDEN_ROOT).join("8").join("reviewer");
@@ -688,8 +688,7 @@ fn the_golden_reviewer_logs_hold_what_the_render_gives() {
             for event in read(root) {
                 opening.observe(event);
             }
-            let (entries, agents_md) = opening.finish();
-            Inherited { entries, agents_md }
+            opening.finish()
         });
         let mut thread = Vec::new();
         for event in read(reviewer) {
@@ -722,6 +721,42 @@ fn the_golden_reviewer_logs_hold_what_the_render_gives() {
     }
     assert!(turns_checked >= 10, "{turns_checked} turns");
     assert!(epochs >= 3, "{epochs} epochs");
+}
+
+/// A subagent's approval reviewer opens with the same root messages read from
+/// where the root's log places them as from a pass over all of it, whenever it
+/// was delegated: for logs with checkpoints, reverts, subagents, and producer
+/// messages. And the instructions a session got from its parent are among its
+/// first inputs.
+#[test]
+fn golden_logs_open_a_subagents_review_as_their_whole_logs_do() {
+    use crate::runtime::approval::context::{delegation_prompt, root_opening, tests as context};
+    let mut messages = 0;
+    let mut windowed = 0;
+    for (_, scenario) in golden_scenarios() {
+        for log in scenario_logs(&scenario) {
+            let events = log.event_snapshot();
+            assert_eq!(
+                log.state()
+                    .opening_inputs()
+                    .iter()
+                    .find_map(|event| delegation_prompt(event)),
+                events.iter().find_map(|event| delegation_prompt(event)),
+                "{}: its instructions",
+                log.path().display()
+            );
+            windowed += usize::from(log.window_for_test().is_some());
+            for event in events.iter().step_by(5).chain(events.last()) {
+                let whole = context::opening_of_the_whole_log(&log, event.timestamp);
+                messages = messages.max(whole.entries.len());
+                for budget in [20, 200, 100_000] {
+                    let read = root_opening(&log, event.timestamp, budget).expect("a read");
+                    context::assert_opens_alike(&whole, &read, budget);
+                }
+            }
+        }
+    }
+    assert!(messages > 5 && windowed > 0, "{messages} {windowed}");
 }
 
 /// Every fold of `EventLog::state` reads what the scan it replaced read, at

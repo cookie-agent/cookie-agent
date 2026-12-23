@@ -12,7 +12,7 @@ next version so far.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
 - Changed: the [terminal](clients/tui.md) and [web](clients/web.md) clients no longer keep the whole history of a session you leave open. Once a finished run leaves them holding a lot of it and you are at the end, they let go of the oldest runs, and scrolling up loads those again, as it does in a session you just opened.
-- Fixed: a finished background call and a subagent's report no longer read a long [session](sessions/index.md)'s whole log.
+- Fixed: a finished background call, a subagent's report, and the first approval review of a subagent no longer read a long [session](sessions/index.md)'s whole log, which took seconds each in a very long one.
 - Fixed: a session the daemon only reads, such as a subagent you view or a session no client has resumed since a restart, saves what its log folds to after the first read, so after an upgrade its later opens no longer read its whole log again each time ([Where sessions are stored](sessions/index.md#where-sessions-are-stored)).
 - Fixed: the record of which files a long [session](sessions/index.md)'s log refers to, `.artifact-owners`, no longer grows with every mention of the same file, so opening such a session and cleaning up its files read less.
 - Fixed: a [session](sessions/index.md) with hundreds of subagents writes far less to disk as they finish: its list of them is rewritten only when a subagent changed, not each time one leaves memory, and no longer waits for a disk sync.

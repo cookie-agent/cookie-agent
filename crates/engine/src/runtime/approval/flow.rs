@@ -936,7 +936,7 @@ impl Engine {
         // A log's first turn opens with what a delegated session inherits,
         // read once, and reads the session's log from its start.
         let inherited = if thread.is_empty() && unrecorded.is_none() {
-            self.reviewer_inheritance(session)?
+            self.reviewer_inheritance(session, bounds.messages())?
         } else {
             None
         };
@@ -1119,10 +1119,12 @@ impl Engine {
     /// What a delegated session's reviewer conversation opens with: its
     /// root's user messages up to the delegation, then each ancestor's
     /// instructions from its parent, and the root's `AGENTS.md` (approval
-    /// reviewer spec sections 4.3 and 4.5). `None` for a root.
-    fn reviewer_inheritance(
+    /// reviewer spec sections 4.3 and 4.5), less what `budget` for messages
+    /// leaves out. `None` for a root.
+    pub(in crate::runtime) fn reviewer_inheritance(
         &self,
         session: &crate::session::SessionProjection,
+        budget: usize,
     ) -> Result<Option<approval_context::Inherited>, EngineError> {
         let mut origin = session.meta.origin.clone();
         let mut ancestors = Vec::new();
@@ -1149,22 +1151,19 @@ impl Engine {
         else {
             return Ok(None);
         };
-        // An ancestor can be an ACP agent's session, whose log is windowed: a
-        // pass over each, not its model's context.
-        let mut opening = approval_context::RootOpening::new(delegated_at);
-        for event in root.log.history()? {
-            opening.observe(event?);
-        }
-        let (mut entries, agents_md) = opening.finish();
+        let mut inherited = approval_context::root_opening(&root.log, delegated_at, budget)?;
         for ancestor in ancestors.iter().rev() {
-            entries.extend(
+            // A delegated session starts with its instructions.
+            inherited.entries.extend(
                 ancestor
                     .log
-                    .history()?
-                    .find_map_ok(approval_context::delegation_prompt)?,
+                    .state()
+                    .opening_inputs()
+                    .iter()
+                    .find_map(|event| approval_context::delegation_prompt(event)),
             );
         }
-        Ok(Some(approval_context::Inherited { entries, agents_md }))
+        Ok(Some(inherited))
     }
 }
 
