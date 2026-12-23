@@ -208,6 +208,68 @@ async fn a_queued_input_starts_the_next_run_as_its_author_once_the_run_completes
 }
 
 #[tokio::test]
+async fn an_input_sent_as_a_run_ends_goes_behind_the_ones_already_queued() {
+    let (endpoint, _captured, _reached, release) = scripted_server_with_delayed_response(
+        vec![text_response("earlier done"), text_response("late done")],
+        0,
+    )
+    .await;
+    let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
+    let session = fixture.engine.create_session(selection.clone()).unwrap();
+    // The moment between a run's end and its queue's next start: the
+    // session is idle and an input still waits.
+    fixture
+        .engine
+        .append(
+            session.session_id,
+            None,
+            origin("client:tui-a"),
+            EventPayload::UserInputQueued {
+                content: "earlier".into(),
+                selection,
+                client_run_id: ClientRunId::new("earlier").unwrap(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let answer = fixture
+        .engine
+        .submit_input(
+            submit(session.session_id, "late", InputDelivery::Queue, "late"),
+            origin("client:tui-b"),
+        )
+        .await
+        .expect("submit");
+    assert!(
+        matches!(answer, SessionSubmitInputResult::Queued { .. }),
+        "the earlier input's run goes first: {answer:?}"
+    );
+
+    release.notify_one();
+    let projection = await_projection(
+        &fixture.engine,
+        session.session_id,
+        "both runs completed",
+        |projection| projection.status == SessionStatus::Completed && projection.runs.len() == 2,
+    )
+    .await;
+    let order = projection
+        .log
+        .events()
+        .iter()
+        .filter_map(|event| match &event.payload {
+            EventPayload::UserInputSubmitted { content, .. } => {
+                Some(content.as_plain_text().into_owned())
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(order, ["earlier", "late"]);
+    fixture.engine.shutdown().await;
+}
+
+#[tokio::test]
 async fn cancelling_the_run_voids_the_queue_instead_of_starting_it() {
     let (endpoint, _captured, reached, _release) =
         scripted_server_with_delayed_response(vec![text_response("never")], 0).await;

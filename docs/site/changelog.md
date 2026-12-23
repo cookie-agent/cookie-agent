@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: a message sent just as a run ends no longer runs ahead of one already in the [queue](clients/web.md#the-queue-box).
 - Changed: the [terminal](clients/tui.md) and [web](clients/web.md) clients no longer keep the whole history of a session you leave open. Once a finished run leaves them holding a lot of it and you are at the end, they let go of the oldest runs, and scrolling up loads those again, as it does in a session you just opened.
 - Fixed: a finished background call, a subagent's report, and the first approval review of a subagent no longer read a long [session](sessions/index.md)'s whole log, which took seconds each in a very long one.
 - Fixed: a session the daemon only reads, such as a subagent you view or a session no client has resumed since a restart, saves what its log folds to after the first read, so after an upgrade its later opens no longer read its whole log again each time ([Where sessions are stored](sessions/index.md#where-sessions-are-stored)).

@@ -106,6 +106,12 @@ impl Engine {
                 }
                 // The run ended before the input reached it: start one.
             }
+            // Inputs queued behind the run that just ended go first: start
+            // the oldest here, and steer or queue this one behind it.
+            if attempt + 1 < SUBMIT_ATTEMPTS && self.queue_waits_idle(session)? {
+                self.drain_queued_input(session).await;
+                continue;
+            }
             let selection = match &params.selection {
                 Some(selection) => selection.clone(),
                 None => self.current_selection(session)?,
@@ -576,6 +582,18 @@ impl Engine {
                 );
             }
         }
+    }
+
+    /// Whether queued inputs wait on an idle session for runs of their own.
+    /// Ones a restart carried over do not: the next run takes them all. Nor
+    /// do ones whose agent is gone, which wait for a pick.
+    fn queue_waits_idle(&self, session: SessionId) -> Result<bool, EngineError> {
+        let projection = self.inner.store.get(session)?;
+        let state = projection.log.state();
+        Ok(running_run_of(&projection).is_none()
+            && !state.queue().is_empty()
+            && !state.queue().carried()
+            && self.agent_missing_now(session).is_none())
     }
 
     fn running_run(&self, session: SessionId) -> Result<Option<RunId>, EngineError> {
