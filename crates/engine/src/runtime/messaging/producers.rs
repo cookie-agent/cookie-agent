@@ -1917,7 +1917,13 @@ impl Engine {
             &self.inner.config.load().runtime.messaging,
         )
         .map_err(|refusal| refusal.error(&self.message_label(session)))?;
-        // A root whose agent is gone takes no mail (setup spec, section 7).
+        // A session whose agent is gone takes no mail (setup spec, section 7).
+        if let Some(refusal) = self.deleted_subagent_refusal(session) {
+            return Err(super::api::messaging_error(
+                super::api::MESSAGE_RECIPIENT_HELD,
+                refusal,
+            ));
+        }
         if let Some(reason) = self.agent_missing_reason(session) {
             return Err(super::api::messaging_error(
                 super::api::MESSAGE_RECIPIENT_HELD,

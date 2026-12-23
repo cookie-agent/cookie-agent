@@ -481,14 +481,23 @@ A rename is a delete. A missing preset is handled as today.
   new subagent to go on.*
 - A run a restart cut off ends `failed` with that reason instead of
   `interrupted`, and is reported to its parent as failed.
-- The user's input to it waits as a root's does, with the same picker.
+- It shows `agent_missing` as a root does, and the user's input to it waits
+  in its queue until its agent comes back, which runs it. No pick switches
+  its agent: a subagent runs only the agent it was created with, so
+  delegated admission fails with `EngineError::AgentMissing` and a pick
+  of another agent is refused. The banner says the agent was deleted and
+  points to `read_subagent_result` and a new delegation, with no picker.
 - Nothing switches it to its parent's agent or the default agent.
+- Its agent is gone when it is not in the registry for its creation preset
+  (the shared agents when that preset is gone), or is disabled or
+  `internal`.
 
 **Crons and webhooks** queue nothing. A fire or event that targets a
 session whose agent is deleted, or that would create a session with a
 deleted agent, is recorded as `Failed { error }` in the item's history
 (`CronFireOutcome`, `WebhookEventOutcome`) and counts toward
-`max_consecutive_failures`.
+`max_consecutive_failures`. A cron fire into a session that also has a
+recorded hold is skipped for that hold first, as today.
 
 ## 8. Readers of the frozen setup
 

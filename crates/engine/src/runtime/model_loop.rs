@@ -170,7 +170,8 @@ impl Engine {
 
     /// Freezes a later run of a delegated session, re-resolved best-effort
     /// like a root run: its agent by ID in the live registry for its creation
-    /// preset (the default agent when it is gone), and its model from the
+    /// preset (failing with [`EngineError::AgentMissing`] when it is gone),
+    /// and its model from the
     /// request, the agent's own chain, or, for an agent that inherits its
     /// parent's model, the first model it inherited at creation that is still
     /// live. A requested model may be any live model: it runs first, then
@@ -197,13 +198,13 @@ impl Engine {
         let agents = runtime
             .agents_for_preset(creation_preset)
             .or_else(|_| runtime.agents_for_preset(None))?;
+        // Nothing switches a subagent whose agent is gone to another agent
+        // (`docs/site/specs/session-setup.md` section 7).
+        if policy::subagent_agent_gone(&agents, &creation.agent) {
+            return Err(EngineError::AgentMissing(creation.agent.clone()));
+        }
         let agent = agents
             .get(&creation.agent)
-            .filter(|agent| {
-                agent.document.frontmatter.enabled
-                    && agent.document.frontmatter.mode != cookie_agent_config::AgentMode::Internal
-            })
-            .or_else(|| policy::default_root_agent(&agents))
             .ok_or(EngineError::NoRunnableModel)?;
         if agent.acp.is_some() {
             return policy::freeze_acp_agent_policy(
@@ -230,14 +231,11 @@ impl Engine {
             })
             .collect::<Result<Vec<_>, _>>()?;
         // The session's choice belongs to the agent it was created with.
-        let choice = choice
-            .filter(|_| agent.document.id == creation.agent && requested.agent == creation.agent);
+        let choice = choice.filter(|_| requested.agent == creation.agent);
         let model = if agent.resolved_fallback.is_empty() {
             inherited.first().map(|binding| binding.selection.clone())
         } else {
-            (agent.document.id == creation.agent)
-                .then(|| policy::live_model_selection(&runtime, &requested.model))
-                .flatten()
+            policy::live_model_selection(&runtime, &requested.model)
                 // Any live model, not only one of the agent's chain
                 // (`docs/site/specs/delegate-model-effort.md` section 4.1).
                 .filter(|selection| {

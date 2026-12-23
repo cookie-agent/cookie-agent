@@ -988,7 +988,7 @@ impl Engine {
                     engine.forget_reviews(&HashSet::from([session]));
                     // The cut can fall inside a run, with its tool calls, internal
                     // agents or approvals still open: close them as a restart would.
-                    engine.reconcile_session_with(session, "session reverted")?;
+                    engine.reconcile_session_with(session, "session reverted", None)?;
                     for detached in acp_detached {
                         engine.append_direct(
                             session,

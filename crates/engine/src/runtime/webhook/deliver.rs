@@ -529,6 +529,9 @@ impl Engine {
                 session, "webhook",
             ));
         }
+        if let Some(failure) = self.deleted_agent_target_failure(session, "webhook") {
+            return Err(failure);
+        }
         let store = Arc::clone(&self.inner.webhooks);
         let (id, event_id) = (webhook.id.clone(), event.id.clone());
         let body = tokio::task::spawn_blocking(move || store.read_body(&id, &event_id))

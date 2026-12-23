@@ -737,8 +737,8 @@ async fn delegation_completion_triggers_configured_subagent_eviction_after_tease
 }
 
 #[tokio::test]
-async fn delegated_restart_after_agent_removal_falls_back_to_the_default_agent() {
-    let (endpoint, responses, server) = scripted_channel_server(4).await;
+async fn delegated_restart_after_agent_removal_refuses_the_next_run() {
+    let (endpoint, responses, server) = scripted_channel_server(3).await;
     let (mut fixture, selection) =
         custom_fixture_with_endpoint_primary_internal_concurrency_and_context(
             &endpoint,
@@ -842,13 +842,9 @@ async fn delegated_restart_after_agent_removal_falls_back_to_the_default_agent()
     // The reopened engine registers no `test.delegate` and knows no
     // `worker`.
     let engine = reopen_engine_parts(&fixture._directory, &fixture.config, &fixture.manager);
-    responses
-        .send(MatchedScriptedResponse::last_message_contains(
-            "second capped child task",
-            scripted_text_body("second capped child result"),
-        ))
-        .expect("resumed capped child response");
-    engine
+    // No agent stands in for the removed `worker`
+    // (`docs/site/specs/session-setup.md` section 7).
+    let refused = engine
         .start_run(
             RunStartParams {
                 reset_fallback: false,
@@ -859,40 +855,19 @@ async fn delegated_restart_after_agent_removal_falls_back_to_the_default_agent()
             },
             cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
         )
-        .await
-        .expect("resume child after restart");
-    wait_for_session_not_running(&engine, child).await;
-    // The removed `worker` no longer governs the child: its next run resolves
-    // best-effort to the default agent, which carries no 128-token cap.
-    let resumed_run = engine
-        .inner
-        .store
-        .get(child)
-        .expect("resumed child projection")
-        .runs
-        .values()
-        .find(|run| run.client_run_id.as_str() == "resume-capped-child")
-        .expect("resumed child run")
-        .clone();
-    assert_eq!(resumed_run.selection.agent.as_str(), "primary");
-
+        .await;
+    assert!(
+        matches!(&refused, Err(crate::EngineError::AgentMissing(agent)) if agent.as_str() == "worker"),
+        "{refused:?}"
+    );
+    assert_eq!(engine.inner.store.get(child).expect("child").runs.len(), 1);
     let requests = with_watchdog("server fixture completion", server)
         .await
         .expect("capped restart server");
-    let resumed = requests
-        .iter()
-        .find(|request| request.contains("second capped child task"))
-        .expect("resumed child request");
-    let body = resumed
-        .split_once("\r\n\r\n")
-        .expect("resumed HTTP request body")
-        .1;
-    let request: serde_json::Value = serde_json::from_str(body).expect("resumed request JSON");
-    assert_ne!(
-        request
-            .get("max_tokens")
-            .and_then(serde_json::Value::as_u64),
-        Some(128)
+    assert!(
+        !requests
+            .iter()
+            .any(|request| request.contains("second capped child task"))
     );
     engine.shutdown().await;
 }

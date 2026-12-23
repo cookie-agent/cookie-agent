@@ -862,6 +862,9 @@ impl Engine {
         if self.inner.store.archived_location(session).is_some() {
             return Err(archived_target_failure(session, "job"));
         }
+        if let Some(failure) = self.deleted_agent_target_failure(session, "job") {
+            return Err(failure);
+        }
         let authority = ProducerAuthority {
             owner: cron_owner(&job.id),
             connection_epoch: None,

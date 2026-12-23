@@ -159,7 +159,6 @@ pub(super) fn crash_mid_run(
     selection: &RunSelection,
     inputs: bool,
 ) {
-    let projection = engine.inner.store.get(session).unwrap();
     let run = RunId::new_v7();
     let origin = || EventOrigin::new("engine:test").unwrap();
     let append = |run_id: Option<RunId>, payload: EventPayload| {
@@ -174,10 +173,7 @@ pub(super) fn crash_mid_run(
         EventPayload::RunStarted {
             client_run_id: ClientRunId::new(format!("cut-off-{run}")).unwrap(),
             selection: selection.clone(),
-            agent: Some(Box::new(super::support::creation_snapshot(
-                engine,
-                projection.meta.session_id,
-            ))),
+            agent: None,
             revisions: None,
             internal_agents: crate::test_support::internal_agent_definitions(),
             input_through_seq: 1,

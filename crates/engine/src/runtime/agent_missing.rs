@@ -1,6 +1,6 @@
-//! A deleted agent (`docs/site/specs/session-setup.md` section 7). A root
+//! A deleted agent (`docs/site/specs/session-setup.md` section 7). A
 //! session whose agent no longer exists starts no run: its input waits in
-//! its queue until an agent is picked or the agent comes back. Whether its
+//! its queue until the agent comes back or, for a root, another is picked. Whether its
 //! agent is gone is derived on load and on registry changes, never recorded.
 
 use std::sync::Arc;
@@ -11,23 +11,63 @@ use super::Engine;
 
 impl Engine {
     /// The agent `projection` names that no longer exists for it
-    /// ([`crate::policy::root_agent_gone`]). A missing preset is not this.
+    /// ([`crate::policy::root_agent_gone`], or for a subagent
+    /// [`crate::policy::subagent_agent_gone`]). A missing preset is not this.
     pub(in crate::runtime) fn missing_agent(
         &self,
         projection: &crate::session::SessionProjection,
     ) -> Option<AgentId> {
+        let creation = &projection.meta.creation_selection;
         if !matches!(projection.meta.origin, SessionOrigin::Root) {
-            return None;
+            // A subagent's agent is the one it was created with; its preset
+            // falls back to the shared agents, as its admission does.
+            let runtime = self.current_runtime();
+            let agents = runtime
+                .agents_for_preset(creation.preset.as_deref())
+                .or_else(|_| runtime.agents_for_preset(None))
+                .ok()?;
+            return crate::policy::subagent_agent_gone(&agents, &creation.agent)
+                .then(|| creation.agent.clone());
         }
         let selection = projection
             .settings()
             .model
             .as_ref()
-            .map_or(&projection.meta.creation_selection, |model| {
-                &model.selection
-            });
+            .map_or(creation, |model| &model.selection);
         self.root_agent_gone(selection)
             .then(|| selection.agent.clone())
+    }
+
+    /// What `send_message` to subagent `session`, or a `delegate_subagent`
+    /// that resumes it, is refused with when its agent is gone (section 7).
+    pub(in crate::runtime) fn deleted_subagent_refusal(
+        &self,
+        session: SessionId,
+    ) -> Option<String> {
+        let agent = self.agent_missing_now(session)?;
+        let meta = self.inner.store.get(session).ok()?.meta.clone();
+        if matches!(meta.origin, SessionOrigin::Root) {
+            return None;
+        }
+        let handle = meta.short_id.unwrap_or_else(|| meta.session_id.to_string());
+        Some(format!(
+            "{handle}'s agent `{agent}` was deleted, so it cannot take messages. Read what it did \
+             with `read_subagent_result`, and delegate a new subagent to go on."
+        ))
+    }
+
+    /// The failure a cron fire or webhook event (`what`) records instead of
+    /// waiting in `session`, whose agent is gone (section 7).
+    pub(in crate::runtime) fn deleted_agent_target_failure(
+        &self,
+        session: SessionId,
+        what: &str,
+    ) -> Option<String> {
+        let agent = self.agent_missing_now(session)?;
+        Some(format!(
+            "session {session}'s agent `{agent}` was deleted, so the {what} cannot deliver to it; \
+             point the {what} at another session"
+        ))
     }
 
     /// Whether the agent of a root's `selection` no longer exists now. A

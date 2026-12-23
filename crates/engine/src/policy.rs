@@ -334,6 +334,15 @@ pub(crate) fn root_agent_gone(agents: &AgentRegistry, agent: &protocol::AgentId)
     })
 }
 
+/// Whether `agent` no longer exists for a subagent in `agents` (section 7):
+/// it is not there, or is disabled or internal.
+pub(crate) fn subagent_agent_gone(agents: &AgentRegistry, agent: &protocol::AgentId) -> bool {
+    agents.get(agent).is_none_or(|resolved| {
+        !resolved.document.frontmatter.enabled
+            || resolved.document.frontmatter.mode == cookie_agent_config::AgentMode::Internal
+    })
+}
+
 /// Repairs a root selection against the live runtime instead of failing. A
 /// selection carried over from history may name a preset, agent, model, or
 /// variant that no longer exists: an unknown preset falls back to the shared

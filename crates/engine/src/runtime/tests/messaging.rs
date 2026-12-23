@@ -21,6 +21,25 @@ pub(super) fn tree_session(
     parent: SessionId,
     depth: u32,
 ) -> SessionId {
+    let selection = engine
+        .inner
+        .store
+        .get(root)
+        .expect("root projection")
+        .meta
+        .creation_selection
+        .clone();
+    tree_session_on(engine, root, parent, depth, selection)
+}
+
+/// [`tree_session`] created on `selection`.
+pub(super) fn tree_session_on(
+    engine: &crate::Engine,
+    root: SessionId,
+    parent: SessionId,
+    depth: u32,
+    selection: cookie_agent_protocol::RunSelection,
+) -> SessionId {
     // A session delegates only once its first input wrote its log, so
     // every member of a tree the store reopens has one.
     for ancestor in [root, parent] {
@@ -54,11 +73,16 @@ pub(super) fn tree_session(
                     depth,
                 },
                 cwd_identity: source.meta.cwd_identity.clone(),
-                creation_selection: source.meta.creation_selection.clone(),
-                creation_agent: Some(Box::new(super::support::creation_snapshot(
-                    engine,
-                    source.meta.session_id,
-                ))),
+                // The lean shape of history format 9 for another agent.
+                creation_agent: (selection.agent == source.meta.creation_selection.agent).then(
+                    || {
+                        Box::new(super::support::creation_snapshot(
+                            engine,
+                            source.meta.session_id,
+                        ))
+                    },
+                ),
+                creation_selection: selection,
                 revisions: cookie_agent_protocol::RuntimeRevisions {
                     runtime_revision: source.meta.runtime_revision.clone(),
                     catalog_revision: source.meta.catalog_revision.clone(),

@@ -615,6 +615,18 @@ impl Engine {
             .cloned()
             .ok_or_else(|| EngineError::ToolFailed("delegate parent run is not active".into()))?;
         let parent_policy = Arc::clone(&active_parent.policy);
+        // A direct child whose agent is gone cannot be resumed, whatever the
+        // parent's own run still knows of that agent (setup spec, section 7).
+        if let Some(resumed) = resume_session_id
+            && matches!(
+                self.inner.store.origin(resumed),
+                Ok(SessionOrigin::Delegated { parent_session_id, .. })
+                    if parent_session_id == invocation.parent_session_id
+            )
+            && let Some(refusal) = self.deleted_subagent_refusal(resumed)
+        {
+            return Err(EngineError::ToolFailed(refusal));
+        }
         // A cron job's run now names its agent itself: any agent but an
         // internal one, within the depth (cron spec section 8.2).
         let depth_ceiling = self.delegation_ceiling(&parent_policy, cron.is_some())?;
