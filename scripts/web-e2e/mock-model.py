@@ -40,6 +40,8 @@ user text decides.
 - containing "picture": a `read` call on `dot.png`, whose result is a media
   block. With "reviewer scratch", the approval reviewer offers a separate
   scratch write rule and asks the user about the read;
+- containing "read crowd <n>": <n> rounds of sixty `read` calls each,
+  then "crowd done", for a session of many events in a few runs;
 - containing "stream only": a long markdown answer streamed fast, its lines
   named after the word that follows "label" (or "line"), to scroll while it
   streams ("lines <n>" sets its length, 600 by default); containing "stream long": a `bash` call that prints a tick every
@@ -235,6 +237,20 @@ def long_session_step(messages, text):
     return parts()
 
 
+def read_crowd_step(messages, text):
+    """The next step of a "read crowd <n>" reply: sixty `read` calls
+    while fewer than <n> rounds of them ran since the user's message."""
+    rounds = int(re.search(r"read crowd (\d+)", text).group(1))
+    done = 0
+    for message in reversed(messages):
+        if message.get("role") == "user":
+            break
+        done += message.get("role") == "tool"
+    if done >= rounds * 60:
+        return text_reply(["crowd done\n\n", "The files are read.\n\n" * 8])
+    return calls_reply([("read", {"path": "crowd-%d.txt" % (done + index)}) for index in range(60)])
+
+
 def history_turn_step(messages, text):
     """The next step of a "history turn <i>" reply: two `read` calls, each
     after a sentence, then a markdown answer with a heading, a list, a code
@@ -386,6 +402,8 @@ def reply(request):
         ):
             # The run goes on after its compaction with another call.
             return tool_reply("read", {"path": "report.md"})
+        if "read crowd" in last_text(messages).lower():
+            return read_crowd_step(messages, last_text(messages).lower())
         if "long session" in last_text(messages).lower():
             return long_session_step(messages, last_text(messages).lower())
         if "history turn" in last_text(messages).lower():
@@ -520,6 +538,8 @@ def reply(request):
         )
     if "history turn" in text:
         return history_turn_step(messages, text)
+    if "read crowd" in text:
+        return read_crowd_step(messages, text)
     if "long session" in text:
         return long_session_step(messages, text)
     if "stream code" in text:

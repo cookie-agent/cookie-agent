@@ -1691,6 +1691,52 @@ def newest_first(browser):
     browser.check()
 
 
+def watched_history(browser):
+    """A session watched past what a page holds drops its oldest runs as a
+    run ends, while the view follows the end: the page stays as it was
+    there, and scrolling up reads the runs again. Scrolled up, it keeps
+    everything."""
+    row = "#transcript [data-history]"
+    crowds = 0
+
+    def crowd():
+        nonlocal crowds
+        crowds += 1
+        send(browser, "read crowd 7 number %d." % crowds)
+        browser.wait("the crowd's message", lambda: holds_text(browser, "number %d." % crowds))
+        idle(browser, "crowd %d" % crowds, text="crowd done", timeout=120)
+
+    new_session(browser)
+    # Some 880 events a run: more than a trim leaves, short of one.
+    for _ in range(5):
+        crowd()
+    assert count(browser, row) == 0, "the session dropped history early"
+    while count(browser, row) == 0:
+        assert crowds < 14, "the page still holds every run"
+        crowd()
+    state = browser.script(SCROLL_STATE)
+    assert state["gap"] <= 2 and not state["jump"], "the view left the end: %s" % state
+    assert holds_text(browser, "number %d." % crowds), "the newest run is gone"
+    assert not holds_text(browser, "number 1."), "the first run is still there"
+    browser.shot("watched-history")
+    browser.script("document.documentElement.classList.add('dark')")
+    browser.shot("watched-history-dark")
+    browser.script("document.documentElement.classList.remove('dark')")
+    print("after %d runs the page dropped the oldest and stayed at the end" % crowds)
+
+    # A real wheel reads them back, to the first.
+    for _ in range(120):
+        wheel(browser, -1000000)
+        time.sleep(0.25)
+        if count(browser, row) == 0 and holds_text(browser, "number 1."):
+            break
+    assert count(browser, row) == 0, "scrolling up left history not loaded"
+    assert holds_text(browser, "number 1."), "scrolling up did not reach the first run"
+    browser.shot("watched-history-read-back")
+    print("scrolling up read the runs again, to the first")
+    browser.check()
+
+
 def reopen_newest_first(browser):
     """Opens the open session afresh, as newest_first left it: its newest
     runs under a row of history not loaded. Returns that row's `before`."""
@@ -10526,6 +10572,7 @@ SCENARIOS = [
     # It pauses its daemon.
     ("history_reconnect", history_reconnect, "long", ["newest_first"]),
     ("history_page_elsewhere", history_page_elsewhere, "long", ["newest_first"]),
+    ("watched_history", watched_history, "long", []),
     ("near_view", near_view, "long", []),
     # Its daemon has sessions last active months ago (test-web-page.sh).
     ("session_list_older", session_list_older, "long", []),

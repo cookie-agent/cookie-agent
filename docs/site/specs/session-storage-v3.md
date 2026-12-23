@@ -264,6 +264,10 @@ daemon and the clients. Deviations from 3.1 and 3.2, and why:
   anchored. A row of history not loaded loads when it scrolls into view
   or is clicked; the web keeps the rows the user reads in place itself,
   as the browser's scroll anchoring does not act at the view's top.
+  When a run ends with much more held than an opened session holds, and
+  the view follows the end, the oldest whole runs become older history
+  again: what they set folds into the header, `older_cursor` moves to the
+  first run kept, and scrolling up pages them back.
 
 Measured on 2026-10-31 with a debug build of a scratch daemon on copies of
 two real sessions, over a local WebSocket (sizes before compression):

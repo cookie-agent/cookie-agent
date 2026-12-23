@@ -15,8 +15,15 @@
 //! goal, attachments, hold, queued inputs) seeds the projection the held
 //! events then reduce onto, so no row of an older event shows and no older
 //! setting overrides a newer one.
+//!
+//! A session watched for long drops its oldest runs again once it holds
+//! many more events than an opened one ([`StateStore::trim_history`]): they
+//! become older history, read back by the same pages.
 
-use std::collections::{BTreeMap, btree_map::Entry};
+use std::{
+    collections::{BTreeMap, HashSet, btree_map::Entry},
+    sync::Arc,
+};
 
 use cookie_agent_protocol::{
     CutOutput, EventPayload, EventReadParams, EventsPageParams, EventsView, HistoryGap, PageHeader,
@@ -25,7 +32,8 @@ use cookie_agent_protocol::{
 use cookie_agent_protocol_transport::{EventsPage, ReplayWindow};
 
 use crate::{
-    Replayed, SessionState, StateStore, TranscriptItem, push_unknown_event_row,
+    BusyCounts, EventLevel, Replayed, SessionState, StateStore, TranscriptItem,
+    push_unknown_event_row,
     reduce::{push_item, reduce_event_from, reduce_transient},
     transcript_mode::{TranscriptMode, shown_rows},
 };
@@ -164,6 +172,15 @@ struct Page {
 
 /// The most reads one page of the reduced transcript takes.
 pub const PAGE_READS: u32 = 8;
+
+/// What a trim leaves at least ([`StateStore::trim_history`]): about the
+/// most events a window and its [`PAGE_READS`] pages hold, so a trimmed
+/// session holds what a reopened one would, and runs enough to fill the view
+/// when each one's work is folded into a row.
+const TRIM_KEEPS_EVENTS: usize = 2_000;
+const TRIM_KEEPS_RUNS: usize = 5;
+/// The fewest events worth a trim, which folds everything kept again.
+const TRIM_DROPS_EVENTS: usize = 2_000;
 
 impl HeldHistory {
     /// The history a newest-first replay delivered.
@@ -386,6 +403,72 @@ impl HeldHistory {
                 _ => None,
             };
         }
+    }
+
+    /// Drops the oldest whole runs beyond what a trim keeps, leaving what a
+    /// window starting at the oldest run kept would hold. Whether it did.
+    fn trim(&mut self) -> bool {
+        if self.events.len() < TRIM_KEEPS_EVENTS + TRIM_DROPS_EVENTS {
+            return false;
+        }
+        let mut runs = 0;
+        let start = self
+            .events
+            .values()
+            .rev()
+            .enumerate()
+            .filter(|(_, held)| {
+                matches!(held, Replayed::Event(event)
+                    if matches!(event.payload, EventPayload::RunStarted { .. }))
+            })
+            .find_map(|(newer, held)| {
+                runs += 1;
+                (newer + 1 >= TRIM_KEEPS_EVENTS && runs >= TRIM_KEEPS_RUNS)
+                    .then(|| (newer + 1, held.seq()))
+            });
+        let Some((kept, start)) = start else {
+            return false;
+        };
+        if self.events.len() - kept < TRIM_DROPS_EVENTS {
+            return false;
+        }
+        let kept = self.events.split_off(&start);
+        let dropped = std::mem::replace(&mut self.events, kept);
+        // Live events come with the bookkeeping a window leaves out.
+        self.events.retain(|_, held| match held {
+            Replayed::Event(event) => {
+                !cookie_agent_protocol::display_view::leaves_out(&event.payload)
+            }
+            Replayed::Unknown(_) => true,
+        });
+        let before = std::mem::take(&mut self.header)
+            .into_iter()
+            .map(Arc::new)
+            .chain(dropped.into_values().filter_map(|held| match held {
+                Replayed::Event(event) => Some(Arc::new(*event)),
+                Replayed::Unknown(_) => None,
+            }))
+            .collect::<Vec<_>>();
+        self.header = cookie_agent_protocol::display_view::state_events(&before)
+            .into_iter()
+            .map(Arc::unwrap_or_clone)
+            .collect();
+        self.older_cursor = Some(start);
+        self.gap = self.gap.filter(|gap| gap.before_seq > start);
+        self.cut = self.cut.split_off(&start);
+        self.cut_reads.retain(|(_, seq), _| *seq >= start);
+        self.page = None;
+        self.page_read = None;
+        true
+    }
+
+    /// Whether an answer to a read is still to come.
+    fn is_reading(&self) -> bool {
+        self.page_read
+            .iter()
+            .map(|(_, read)| read)
+            .chain(self.cut_reads.values())
+            .any(|read| matches!(read, ReadState::Loading(_)))
     }
 
     /// The projection the held history folds to (see the module docs).
@@ -908,6 +991,47 @@ impl StateStore {
         }
     }
 
+    /// Drops the oldest runs of a session watched for long, as if it had
+    /// just been opened: they become older history, which scrolling up reads
+    /// again. A client calls it when a run of the session ends, unless the
+    /// user is scrolled up, selecting text, or searching in it. Nothing
+    /// happens while the session holds little, or while it runs, waits for
+    /// something, or reads history. Whether it dropped any.
+    pub fn trim_history(&mut self, session_id: SessionId) -> bool {
+        if !self.can_evict(session_id) || !self.can_read_history(session_id) {
+            return false;
+        }
+        let (Some(held), Some(state)) = (
+            self.histories.get_mut(&session_id),
+            self.sessions.get(&session_id),
+        ) else {
+            return false;
+        };
+        if held.is_reading()
+            || !held.in_flight.is_empty()
+            || !held.progress.is_empty()
+            || !state.approvals.is_empty()
+            || !state.questions.is_empty()
+            || state.busy != BusyCounts::default()
+            || !held.trim()
+        {
+            return false;
+        }
+        let warnings = state
+            .transcript
+            .iter()
+            .filter(|item| {
+                matches!(item, TranscriptItem::Event { level, .. } if *level >= EventLevel::Warning)
+            })
+            .filter_map(|item| Some((item.clone(), state.item_time(item.id())?)))
+            .collect();
+        self.refold(session_id);
+        if let Some(state) = self.sessions.get_mut(&session_id) {
+            keep_notices(state, warnings);
+        }
+        true
+    }
+
     /// Folds `session_id`'s held history again and puts the result in place
     /// of its projection, keeping what no event holds: the background
     /// calls, the input owed to the composer, approvals a list added, the
@@ -921,17 +1045,24 @@ impl StateStore {
         };
         let mut state = held.fold(session_id, previous.generation);
         // A call the fold left as it was keeps its revision, so the page
-        // draws its row again only when it changed.
+        // draws its row again only when it changed. One shown whole, as it
+        // arrived live, stays whole, and so does complete content read.
         for (call_id, tool) in &mut state.tools {
-            if let Some(before) = previous.tools.get(call_id)
-                && tool.shows_as(before)
-            {
-                tool.revision = before.revision;
+            if let Some(before) = previous.tools.get(call_id) {
+                if tool.cut.is_some() && before.cut.is_none() {
+                    tool.clone_from(before);
+                } else if tool.display == before.display {
+                    tool.full.clone_from(&before.full);
+                }
+                if tool.shows_as(before) {
+                    tool.revision = before.revision;
+                }
             }
         }
         state.last_seq = state.last_seq.max(previous.last_seq);
         state.background_calls = std::mem::take(&mut previous.background_calls);
         state.voided_inputs = std::mem::take(&mut previous.voided_inputs);
+        state.estimated_cost_usd = previous.estimated_cost_usd;
         for approval in &previous.approvals {
             if approval.escalated
                 && !state
@@ -945,6 +1076,44 @@ impl StateStore {
         state.version = previous.version.max(state.version).wrapping_add(1);
         *previous = state;
         self.seed_settings(session_id);
+    }
+}
+
+/// Puts back, by their times, those of `warnings` that no held event made,
+/// such as a server that is unavailable or a connection that failed: the
+/// user may not have read them yet.
+fn keep_notices(state: &mut SessionState, warnings: Vec<(TranscriptItem, jiff::Timestamp)>) {
+    let shown = state
+        .transcript
+        .iter()
+        .filter_map(|item| match item {
+            TranscriptItem::Event { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .collect::<HashSet<_>>();
+    for (item, time) in warnings {
+        let TranscriptItem::Event { id, text, .. } = &item else {
+            continue;
+        };
+        // Its place is after the last row no newer than it; one older than
+        // every row kept went with the runs dropped.
+        let Some(before) = state.transcript.iter().rposition(|row| {
+            !matches!(row, TranscriptItem::History { .. })
+                && state.item_time(row.id()).is_some_and(|at| at <= time)
+        }) else {
+            continue;
+        };
+        if shown.contains(text) {
+            continue;
+        }
+        state.next_transcript_id = state.next_transcript_id.max(*id);
+        state.item_times.insert(*id, time);
+        for message in state.producer_messages.values_mut() {
+            if message.transcript_index > before {
+                message.transcript_index += 1;
+            }
+        }
+        state.transcript.insert(before + 1, item);
     }
 }
 

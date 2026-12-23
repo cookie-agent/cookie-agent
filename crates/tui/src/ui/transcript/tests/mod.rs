@@ -62,4 +62,5 @@ mod tool_headers;
 mod tool_rows;
 mod undo;
 mod user_menu;
+mod watched_history;
 mod webhook_panel;

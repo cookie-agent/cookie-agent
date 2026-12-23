@@ -1753,6 +1753,9 @@ impl App {
             if let Some(session_id) = refresh_cost {
                 self.refresh_session_cost(session_id);
             }
+            if let Some(session_id) = run_ended {
+                self.trim_watched(session_id);
+            }
         }
         match outcome {
             DeliveryOutcome::Applied => {}

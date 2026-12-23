@@ -241,6 +241,27 @@ impl App {
             .is_none_or(crate::state::SessionState::is_settled)
     }
 
+    /// Drops the oldest runs of a session watched for long
+    /// ([`crate::state::StateStore::trim_history`]) where no one reads them:
+    /// the viewed session's while the view follows its tail, with no text
+    /// selected and nothing searched for, and another root's unless the user
+    /// left it scrolled up. A subagent out of view keeps its rows, whose
+    /// warnings its parent's transcript may show.
+    pub(in crate::ui) fn trim_watched(&mut self, session_id: SessionId) {
+        let unread = if self.selected == Some(session_id) {
+            self.conversation_scroll.following
+                && self.pending_scroll_restore.is_none()
+                && self.selection.is_none()
+                && self.ux.find.is_none()
+        } else {
+            self.permission_mode_root(session_id) == session_id
+                && !self.parked_scrolls.contains_key(&session_id)
+        };
+        if unread {
+            self.store.trim_history(session_id);
+        }
+    }
+
     /// Records `root` as the most recently viewed tree. The tree this pushes
     /// out of the recent set has its settled sessions released; ones still
     /// running are released when their run ends.

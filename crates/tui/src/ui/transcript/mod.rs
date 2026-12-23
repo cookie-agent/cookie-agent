@@ -1644,6 +1644,26 @@ pub(super) fn ensure_cached_transcript_layout_in(
             cache.item_assembly_passes = cache.item_assembly_passes.wrapping_add(1);
         }
     }
+    if !previous.is_empty() {
+        // Rows are gone, such as the oldest ones of a session watched for
+        // long: what is cached of their parts and calls goes with them.
+        let parts = state
+            .transcript
+            .iter()
+            .filter_map(|item| match item {
+                TranscriptItem::Assistant { children, .. } => Some(children),
+                _ => None,
+            })
+            .flatten()
+            .map(AssistantChild::id)
+            .collect::<HashSet<_>>();
+        cache.assistant_parts.retain(|id, _| parts.contains(id));
+        cache.tool_rows.retain(|id, _| match id {
+            BlockId::Tool(call) => state.tools.contains_key(call),
+            BlockId::CommittedTool { turn_seq, .. } => state.turn_items.contains_key(turn_seq),
+            _ => false,
+        });
+    }
     cache.items.truncate(state.transcript.len());
     cache.item_offsets.truncate(state.transcript.len());
     cache.revision = next_layout_revision();

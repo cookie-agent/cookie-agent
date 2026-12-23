@@ -98,7 +98,17 @@ impl Window {
         let find = |id: Option<u64>| id.and_then(|id| order.iter().position(|row| *row == id));
         let start = match self.first {
             None => len.saturating_sub(FIRST_ROWS),
-            Some(_) => find(self.first).unwrap_or(self.at.0.min(len)),
+            Some(_) => find(self.first).unwrap_or_else(|| {
+                let start = self.at.0.min(len);
+                if self.to_end() {
+                    // The first row may have gone with every row before it
+                    // (`StateStore::trim_history`): as many as were mounted
+                    // stay so.
+                    start.min(len.saturating_sub(self.at.1 - self.at.0))
+                } else {
+                    start
+                }
+            }),
         };
         let end = match self.last {
             None => len,
@@ -348,6 +358,14 @@ mod tests {
         let window = Window::over(&rows, 40..60, false);
         let fewer: Vec<u64> = rows.iter().copied().filter(|id| *id != 140).collect();
         assert_eq!(window.range(&fewer), 40..59);
+    }
+
+    #[test]
+    fn a_window_at_the_end_stays_as_long_when_the_rows_above_it_go() {
+        let rows = order(100);
+        let window = Window::over(&rows, 40..100, true);
+        assert_eq!(window.range(&rows[30..]), 10..70);
+        assert_eq!(window.range(&rows[60..]), 0..40);
     }
 
     #[test]

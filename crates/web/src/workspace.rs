@@ -1603,8 +1603,10 @@ impl Workspace {
                 self.syncing.set(None);
             }
         }
-        if let Some(session_id) = run_ended {
-            self.release_if_left(session_id);
+        if let Some(session_id) = run_ended
+            && !self.release_if_left(session_id)
+        {
+            self.trim_watched(session_id);
         }
         // A session whose tree left the recent set during its replay, which
         // kept it then, goes once the replay ends.
@@ -2659,6 +2661,22 @@ impl Workspace {
             self.release(session_id);
         }
         released
+    }
+
+    /// Drops the oldest runs of a session watched for long
+    /// ([`StateStore::trim_history`]), unless the user is scrolled up in it,
+    /// or left it so, or is selecting text.
+    fn trim_watched(self, session_id: SessionId) {
+        let scrolled = self
+            .scroll_marks
+            .with_value(|marks| marks.contains_key(&session_id));
+        let selecting = self.selected.get_untracked() == Some(session_id)
+            && web_sys::window()
+                .and_then(|window| window.get_selection().ok().flatten())
+                .is_some_and(|selection| !selection.is_collapsed());
+        if !scrolled && !selecting {
+            self.update_store(|store| store.trim_history(session_id));
+        }
     }
 
     /// Ends the live tail of a session whose subscription was released,

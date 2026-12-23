@@ -1634,3 +1634,378 @@ mod inbox {
         assert_eq!(merge_inbox(Some(&copy), &nothing), None);
     }
 }
+
+/// `events` once, then all but its first `skip` events again and again,
+/// `copies` times in all, as runs of their own: later sequences, and other
+/// ids and times.
+fn repeated(events: &[Arc<StoredEvent>], skip: usize, copies: usize) -> Vec<Arc<StoredEvent>> {
+    fn renew(value: &mut serde_json::Value, session: &str, shift: u64, copy: usize) {
+        match value {
+            serde_json::Value::Object(members) => {
+                for (key, value) in members {
+                    match value.as_u64() {
+                        Some(seq) if key.ends_with("seq") => *value = (seq + shift).into(),
+                        _ => renew(value, session, shift, copy),
+                    }
+                }
+            }
+            serde_json::Value::Array(values) => {
+                for value in values {
+                    renew(value, session, shift, copy);
+                }
+            }
+            serde_json::Value::String(text)
+                if text.len() == 36 && text != session && text.matches('-').count() == 4 =>
+            {
+                text.replace_range(24.., &format!("{:06x}{}", copy, &text[30..]));
+            }
+            serde_json::Value::String(text) => {
+                if let Ok(at) = text.parse::<jiff::Timestamp>() {
+                    *text = (at + jiff::SignedDuration::from_hours(24 * copy as i64)).to_string();
+                }
+            }
+            _ => {}
+        }
+    }
+    let session = events[0].session_id.to_string();
+    let mut all = events.to_vec();
+    for copy in 1..copies {
+        let shift = all.last().unwrap().seq - events[skip - 1].seq;
+        all.extend(events[skip..].iter().map(|event| {
+            let mut value = serde_json::to_value(&**event).unwrap();
+            renew(&mut value, &session, shift, copy);
+            Arc::new(serde_json::from_value(value).unwrap())
+        }));
+    }
+    all
+}
+
+/// A store that opened `events`' session at its first event, for the rest
+/// to arrive live.
+fn watched(events: &[Arc<StoredEvent>]) -> (StateStore, SessionId) {
+    let mut store = StateStore::default();
+    let window = display_view::tail_window(&events[..1], EventsView::Display, 8 * 1024);
+    let session_id = open(&mut store, events, window);
+    (store, session_id)
+}
+
+fn is_run_end(event: &StoredEvent) -> bool {
+    matches!(event.payload, EventPayload::RunFinished { .. })
+}
+
+/// Watches `events` arrive, trimming as a client that follows the tail
+/// does; `trimmed` sees the store after each trim, with the events so far.
+fn watch(
+    events: &[Arc<StoredEvent>],
+    mut trimmed: impl FnMut(&mut StateStore, SessionId, &[Arc<StoredEvent>]),
+) -> (StateStore, SessionId) {
+    let (mut store, session_id) = watched(events);
+    for (index, event) in events.iter().enumerate().skip(1) {
+        store.apply_event((**event).clone());
+        if is_run_end(event) && store.trim_history(session_id) {
+            trimmed(&mut store, session_id, &events[..=index]);
+        }
+    }
+    (store, session_id)
+}
+
+/// The store a session opened from its tail at `cursor` is in.
+fn opened_at(events: &[Arc<StoredEvent>], cursor: u64) -> StateStore {
+    let start = events.partition_point(|event| event.seq < cursor);
+    let (shown, cut) = display_view::display_events(&events[start..], true);
+    let mut store = StateStore::default();
+    open(
+        &mut store,
+        events,
+        Window {
+            events: shown,
+            cut,
+            header: display_view::state_events(&events[..start]),
+            older_cursor: Some(cursor),
+            gap: None,
+        },
+    );
+    store
+}
+
+#[test]
+fn a_trimmed_session_is_as_one_opened_there_and_reads_the_rest_back() {
+    let goal = goal_history::golden_delegation_events();
+    for events in [
+        repeated(&log(CODING), 3, 60),
+        repeated(&goal, 1, 9_000 / goal.len()),
+    ] {
+        let mut trims = 0;
+        let (mut store, session_id) = watch(&events, |store, session_id, so_far| {
+            trims += 1;
+            let held = &store.histories[&session_id];
+            assert!(held.events.len() < TRIM_KEEPS_EVENTS + TRIM_DROPS_EVENTS);
+            let opened = opened_at(so_far, held.older_cursor.unwrap());
+            assert_eq!(held.header, opened.histories[&session_id].header);
+            let (state, opened) = (&store.sessions[&session_id], &opened.sessions[&session_id]);
+            assert_eq!(rows(state), rows(opened));
+            assert_eq!(settings(state), settings(opened));
+            assert_eq!(state.history, opened.history);
+            assert_eq!(state.last_seq, opened.last_seq);
+            assert_eq!(state.context_tokens, opened.context_tokens);
+        });
+        assert!(trims >= 2, "{trims}");
+        load_all(&mut store, &events, session_id, 64 * 1024);
+        let (whole, _) = display_view::display_events(&events, true);
+        let expected = reduce_session_events(session_id, 0, &whole);
+        let state = &store.sessions[&session_id];
+        // Live events come with replay rows a display view has not.
+        let shown = |state: &SessionState| {
+            let mut rows = rows(state);
+            rows.retain(|row| !row.contains(" replay · "));
+            rows
+        };
+        assert_eq!(shown(state), shown(&expected));
+        assert_eq!(settings(state), settings(&expected));
+    }
+}
+
+/// A store with enough to trim, its latest run over, and its log.
+fn ready_to_trim() -> (StateStore, SessionId, Vec<Arc<StoredEvent>>) {
+    let events = repeated(&log(CODING), 3, 40);
+    let (mut store, session_id) = watched(&events);
+    for event in &events[1..] {
+        store.apply_event((**event).clone());
+    }
+    (store, session_id, events)
+}
+
+#[test]
+fn nothing_is_trimmed_while_the_session_is_busy_or_reads_history() {
+    let (mut store, session_id, events) = ready_to_trim();
+    let refuses = |change: &dyn Fn(&mut StateStore), why: &str| {
+        let mut store = store.clone();
+        change(&mut store);
+        let shown = rows(&store.sessions[&session_id]);
+        assert!(!store.trim_history(session_id), "{why}");
+        assert_eq!(rows(&store.sessions[&session_id]), shown, "{why}");
+    };
+    fn state(store: &mut StateStore) -> &mut SessionState {
+        store.sessions.values_mut().next().unwrap()
+    }
+    // The next run, up to its approval waiting for an answer.
+    let next = repeated(&log(CODING), 3, 41);
+    let next = &next[events.len()..];
+    let asked = next
+        .iter()
+        .position(|event| matches!(event.payload, EventPayload::ApprovalRequested { .. }))
+        .unwrap();
+    refuses(
+        &|store| assert!(store.apply_event((*next[0]).clone())),
+        "a run",
+    );
+    refuses(
+        &|store| {
+            for event in &next[..=asked] {
+                store.apply_event((**event).clone());
+            }
+            state(store).active_run = None;
+            assert!(!state(store).approvals.is_empty());
+        },
+        "an approval",
+    );
+    refuses(
+        &|store| {
+            let mut queued = serde_json::to_value(&*next[0]).unwrap();
+            queued["run_id"] = serde_json::Value::Null;
+            queued["payload"] = serde_json::json!({
+                "type": "user_input_queued",
+                "client_run_id": "queued",
+                "content": [{"type": "text", "text": "next"}],
+                "selection": queued["payload"]["selection"],
+            });
+            assert!(store.apply_event(serde_json::from_value(queued).unwrap()));
+            assert!(!state(store).queued_inputs.is_empty());
+        },
+        "a queued input",
+    );
+    let resolved_model = next
+        .iter()
+        .find_map(|event| match &event.payload {
+            EventPayload::ModelAttemptStarted { resolved_model, .. } => Some(resolved_model),
+            _ => None,
+        })
+        .unwrap();
+    refuses(
+        &|store| {
+            let after_seq = state(store).last_seq;
+            store.apply_transient_for_generation(
+                TransientEvent {
+                    session_id,
+                    run_id: None,
+                    after_seq,
+                    timestamp: jiff::Timestamp::now(),
+                    payload: EventPayload::NativeCompactionStarted {
+                        resolved_model: resolved_model.clone(),
+                    },
+                },
+                0,
+            );
+        },
+        "a compaction",
+    );
+    refuses(
+        &|store| {
+            let (seq, (call, bytes)) = store.histories[&session_id].cut.last_key_value().unwrap();
+            let (seq, call, bytes) = (*seq, *call, *bytes);
+            state(store).update_tool(call, |tool| {
+                tool.cut = Some(CutResult {
+                    seq,
+                    bytes,
+                    state: CutState::Cut,
+                });
+            });
+            store.request_cut_result(session_id, call).unwrap();
+        },
+        "a whole result being read",
+    );
+    refuses(
+        &|store| {
+            store.apply_subscription(cookie_agent_protocol::EventSubscriptionMessage::Rewound {
+                session_id,
+                through_seq: 10,
+            });
+        },
+        "a revert",
+    );
+    assert!(store.trim_history(session_id));
+    assert!(!store.trim_history(session_id), "nothing more to drop");
+
+    // Pages read back until there is enough to trim again.
+    while store.histories[&session_id].events.len() < TRIM_KEEPS_EVENTS + TRIM_DROPS_EVENTS + 500 {
+        let before = store.next_history(session_id).unwrap();
+        load(&mut store, &events, session_id, before, 256 * 1024);
+    }
+    let before = store.next_history(session_id).unwrap();
+    let (params, request) = store
+        .request_history(session_id, before, TranscriptMode::Full)
+        .unwrap();
+    assert!(!store.trim_history(session_id), "a page being read");
+    assert!(store.apply_history_page(request, Ok(page(&events, &params, 8 * 1024))));
+    assert!(store.trim_history(session_id));
+}
+
+#[test]
+fn a_long_run_is_never_cut() {
+    // Forty copies as one run: only the first starts it, only the last ends.
+    let events = repeated(&log(CODING), 3, 40);
+    let start = 3;
+    let last = events.len() - 1;
+    let events = events
+        .iter()
+        .enumerate()
+        .filter(|(index, event)| {
+            *index == start
+                || *index == last
+                || !(is_run_end(event) || matches!(event.payload, EventPayload::RunStarted { .. }))
+        })
+        .map(|(_, event)| Arc::clone(event))
+        .collect::<Vec<_>>();
+    assert!(events.len() > TRIM_KEEPS_EVENTS + TRIM_DROPS_EVENTS);
+    let (mut store, session_id) = watched(&events);
+    for event in &events[1..] {
+        store.apply_event((**event).clone());
+        assert!(!store.trim_history(session_id));
+    }
+}
+
+#[test]
+fn a_trimmed_session_reads_on_and_follows_a_revert_to_before_what_it_kept() {
+    let (mut store, session_id, events) = ready_to_trim();
+    let more = repeated(&log(CODING), 3, 41);
+    assert!(store.trim_history(session_id));
+    let cursor = store.next_history(session_id).unwrap();
+    for delivery in catch_up_deliveries(session_id, &more[events.len()..]) {
+        assert_eq!(store.apply_delivery(delivery), DeliveryOutcome::Applied);
+    }
+    store.refold(session_id);
+    assert_eq!(
+        rows(&store.sessions[&session_id]),
+        rows(&opened_at(&more, cursor).sessions[&session_id])
+    );
+
+    let kept = &events[..200];
+    assert!(kept.last().unwrap().seq < cursor);
+    store.apply_subscription(cookie_agent_protocol::EventSubscriptionMessage::Rewound {
+        session_id,
+        through_seq: kept.last().unwrap().seq,
+    });
+    let window = || display_view::tail_window(kept, EventsView::Display, 64 * 1024);
+    open(&mut store, kept, window());
+    let mut opened = StateStore::default();
+    open(&mut opened, kept, window());
+    assert_eq!(
+        rows(&store.sessions[&session_id]),
+        rows(&opened.sessions[&session_id])
+    );
+    load_all(&mut store, kept, session_id, 64 * 1024);
+}
+
+/// What only the client knows stays through a trim: the errors no event
+/// holds, a call's complete content, a long result that arrived whole, and
+/// the session's cost.
+#[test]
+fn a_trim_keeps_what_no_event_holds() {
+    let (mut store, session_id, _) = ready_to_trim();
+    let errors = |store: &StateStore| {
+        store.sessions[&session_id]
+            .transcript
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| match item {
+                TranscriptItem::Event { text, .. } if text.contains("details: ") => {
+                    Some((index, text.clone()))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    store.push_error_details(session_id, "one", "of the client's");
+    let state = store.sessions.get_mut(&session_id).unwrap();
+    // Another between two rows of the runs dropped, and of those kept.
+    for (name, at) in [("dropped", 10), ("kept", state.transcript.len() - 10)] {
+        let time = state.item_time(state.transcript[at].id()).unwrap();
+        crate::reduce::push_event(state, EventLevel::Error, format!("{name}\ndetails: "), time);
+    }
+    let call = *state
+        .transcript
+        .iter()
+        .rev()
+        .find_map(|item| match item {
+            TranscriptItem::Assistant { children, .. } => {
+                children.iter().rev().find_map(|child| match child {
+                    crate::AssistantChild::Tool { call_id } => Some(call_id),
+                    _ => None,
+                })
+            }
+            _ => None,
+        })
+        .unwrap();
+    let full = vec![crate::FullContent {
+        block: 0,
+        state: crate::FullContentState::Failed("gone".into()),
+    }];
+    state.update_tool(call, |tool| tool.full.clone_from(&full));
+    state.estimated_cost_usd = Some(1.5);
+    let revision = state.tools[&call].revision;
+    assert!(store.trim_history(session_id));
+    let state = &store.sessions[&session_id];
+    assert_eq!(state.tools[&call].full, full);
+    assert_eq!(state.tools[&call].revision, revision);
+    assert!(!store.histories[&session_id].cut.is_empty());
+    assert!(state.tools.values().all(|tool| tool.cut.is_none()));
+    assert_eq!(state.estimated_cost_usd, Some(1.5));
+    let shown = errors(&store);
+    let texts = shown
+        .iter()
+        .map(|(_, text)| text.lines().next().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(texts, ["kept", "one"]);
+    assert!(shown[0].0 + 5 < state.transcript.len(), "in its place");
+    assert_eq!(shown[1].0, state.transcript.len() - 1);
+}
