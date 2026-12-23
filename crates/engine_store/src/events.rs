@@ -4025,6 +4025,16 @@ impl EventLog {
         });
     }
 
+    /// Test-only: drops what the log folded as it opened, as a fold that could
+    /// not keep its projection does.
+    #[cfg(test)]
+    pub(crate) fn forget_opened_folds_for_test(&self) {
+        *self
+            .opened
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+    }
+
     /// Test-only: the log opened without reading its file whole: from its
     /// `state.json`, or a record at a time.
     #[cfg(any(test, feature = "test-support"))]

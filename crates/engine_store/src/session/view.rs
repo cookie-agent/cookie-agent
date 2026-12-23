@@ -485,6 +485,33 @@ impl SessionStore {
         });
     }
 
+    /// Writes `id`'s `state.json` from `log`, a read-only parse of its file,
+    /// when this process holds `id`'s tree and `id` is not in memory, so nothing
+    /// appends to the file: the parse then holds what an owned log would. A
+    /// session that is only read otherwise folds its whole log at every cold
+    /// open until it leaves memory owned, as every session does once after a
+    /// `STATE_VERSION` change. It takes no store lock, as a read can run under
+    /// any of them; a revert after the check leaves a file that does not match,
+    /// as [`write_state_unless_cut`] can.
+    pub(super) fn save_read_only_state(&self, id: SessionId, log: &Arc<EventLog>) {
+        if !self.holds_tree(self.parent_root_of(id).unwrap_or(id)) || self.is_resident(id) {
+            return;
+        }
+        // A fold that could not keep the projection as it opened the log
+        // (`Observed::NeedsRefold`) leaves a pass of it whole, once.
+        let Some(state) = log.read_only_state_file(|| {
+            projection(Arc::clone(log))
+                .ok()
+                .map(|session| session.folds)
+        }) else {
+            return;
+        };
+        crate::blocking::off_worker(|| match write_state(log, &state) {
+            Ok(()) => log.note_state_written(&state),
+            Err(error) => eprintln!("session {id}: state.json was not written: {error}"),
+        });
+    }
+
     /// Brings `id`'s view cache up to `log`, its whole log, when the cache
     /// would start elsewhere than the last one this process wrote. A failure
     /// is only logged: the cache is not needed.

@@ -597,6 +597,41 @@ fn foreign_get_parses_an_unchanged_log_once() {
     assert_eq!(refreshed.meta.last_event_seq, tip + 1);
 }
 
+/// Readers that find a log unparsed wait for one parse of it instead of each
+/// parsing it.
+#[test]
+fn readers_at_once_parse_a_cold_log_once() {
+    let temporary = private_tempdir();
+    let cwd = temporary.path().join("workspace");
+    create_private_test_dir_all(&cwd);
+    let data = temporary.path().join("data");
+    let owner = SessionStore::open(&data, &cwd).expect("owner store");
+    let session_id = persist_test_session(&owner);
+    for index in 0..200 {
+        append_title(&owner, session_id, &format!("title {index}"));
+    }
+    let observer = SessionStore::open(&data, &cwd).expect("observer store");
+    let readers = 8;
+    let start = std::sync::Barrier::new(readers);
+    let logs = std::thread::scope(|scope| {
+        let handles = (0..readers)
+            .map(|_| {
+                scope.spawn(|| {
+                    start.wait();
+                    observer.readable_log(session_id).expect("a read")
+                })
+            })
+            .collect::<Vec<_>>();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().expect("a reader"))
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(observer.log_open_count(session_id), 1);
+    assert!(logs.iter().all(|log| Arc::ptr_eq(log, &logs[0])));
+    assert!(observer.read_only_parses.lock().expect("gates").is_empty());
+}
+
 #[test]
 fn reviewer_permissions_and_suggestion_presets_reopen_without_changing_rule_epoch() {
     use cookie_agent_protocol::{

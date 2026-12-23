@@ -177,6 +177,37 @@ fn a_store_that_only_reads_a_session_writes_no_state_file() {
     assert!(!dir.join(STATE_FILE).exists());
 }
 
+/// A session in a tree this process holds that it only reads gets its file
+/// from that read, so its next cold open does not fold the log again.
+#[test]
+fn an_owner_writes_the_state_file_of_a_session_it_only_reads() {
+    let temporary = private_tempdir();
+    let (root, child) = golden_acp_tree(&temporary);
+    raise_without_state_files(&temporary, &[root, child]);
+    let store = store_in(&temporary);
+    store.open_for_write(root).expect("an adoption");
+    assert!(store.holds_tree(root) && !store.is_resident(child));
+    let dir = store.resolve_dir(child).expect("a session");
+    let _ = fs::remove_file(dir.join(STATE_FILE));
+    store.readable_log(child).expect("a read");
+    assert!(dir.join(STATE_FILE).is_file(), "the read wrote it");
+    let log = crate::events::EventLog::open_read_only(dir.join(crate::session::EVENTS_FILE), child)
+        .expect("the log opens");
+    assert!(log.opened_from_state_for_test());
+    // One whose fold could not keep the projection is folded whole for it.
+    fs::remove_file(dir.join(STATE_FILE)).expect("the file");
+    let parsed = crate::events::EventLog::open_read_only(log.path().to_owned(), child)
+        .expect("the log opens");
+    parsed.forget_opened_folds_for_test();
+    store.save_read_only_state(child, &parsed);
+    let log = crate::events::EventLog::open_read_only(log.path().to_owned(), child)
+        .expect("the log opens");
+    assert!(log.opened_from_state_for_test());
+    // An adoption taking that parse over keeps the file.
+    store.open_for_write(child).expect("an adoption");
+    assert!(dir.join(STATE_FILE).is_file());
+}
+
 /// A log shorter than the least that has a state file leaves memory without
 /// writing one, and opens by folding; one as long writes it.
 #[test]

@@ -677,7 +677,15 @@ impl EventLog {
     /// no checkpoint, has none.
     #[must_use]
     pub fn state_behind(&self) -> Option<u64> {
-        if self.read_only || self.converted || self.render_only.is_some() || !self.is_persisted() {
+        if self.read_only {
+            return None;
+        }
+        self.file_state_behind()
+    }
+
+    /// [`Self::state_behind`] of the file as this log read it, owned or not.
+    fn file_state_behind(&self) -> Option<u64> {
+        if self.converted || self.render_only.is_some() || !self.is_persisted() {
             return None;
         }
         let storage = self.storage();
@@ -707,6 +715,26 @@ impl EventLog {
     #[must_use]
     pub fn state_file(&self, projection: &ProjectionFolds) -> Option<StateFile> {
         self.state_behind()?;
+        self.state_file_of(projection)
+    }
+
+    /// [`Self::state_file`] of a read-only parse, when its file should have one
+    /// and it did not open from an up-to-date one: from what it folded as it
+    /// opened, or else from `projection`, a fold of it whole. Its owner writes
+    /// it when nothing appends to the file (`SessionStore::save_read_only_state`).
+    #[must_use]
+    pub fn read_only_state_file(
+        &self,
+        projection: impl FnOnce() -> Option<ProjectionFolds>,
+    ) -> Option<StateFile> {
+        if !self.read_only || self.torn_tail_ignored {
+            return None;
+        }
+        self.file_state_behind().filter(|behind| *behind > 0)?;
+        self.state_file_of(&self.opened_folds().or_else(projection)?)
+    }
+
+    fn state_file_of(&self, projection: &ProjectionFolds) -> Option<StateFile> {
         let _append = self
             .append
             .lock()

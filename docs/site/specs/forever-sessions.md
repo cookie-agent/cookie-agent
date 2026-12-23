@@ -255,7 +255,10 @@ why the golden ACP scenario is built to reach every fold (section 7).
   load for viewing is no longer needed for ACP trees.
 - **Damage in old records is found later** (section 11): an open no longer
   validates records before the offset. A damaged one shows when `history()` reads it.
-- **A read-only open** uses the file too, and writes none. It holds only its window, through
+- **A read-only open** uses the file too, and writes none, unless this process holds the session's
+  tree and the session is not in memory: nothing appends to the file then, so it writes the file a
+  parse of it gave, and a session that is only read does not fold its whole log at every open
+  (2026-12-23). It holds only its window, through
   the file or through the fallback, so a pass of it checks at its end that the owner has not cut
   the file under it.
 

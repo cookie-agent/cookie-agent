@@ -765,6 +765,9 @@ pub struct SessionStore {
     pinned: marks::MarkedSessions,
     /// Logs parsed for readers that do not own them, see [`Self::snapshot_events`].
     read_only_logs: Mutex<ReadOnlyLogs>,
+    /// Held while a log is parsed into [`Self::read_only_logs`], so readers that
+    /// find it unparsed wait for that parse instead of each doing it.
+    read_only_parses: Mutex<HashMap<SessionId, Arc<Mutex<()>>>>,
     /// Small seek indexes from recent cold tails, never used for adoption.
     page_indexes: Mutex<VecDeque<Arc<view::TailIndex>>>,
     /// The archives of each root's subagents this store has read
@@ -1439,6 +1442,7 @@ impl SessionStore {
             unread: marks::MarkedSessions::open(data_root, marks::UNREAD_FILE, "unread sessions"),
             pinned: marks::MarkedSessions::open(data_root, marks::PINNED_FILE, "pinned sessions"),
             read_only_logs: Mutex::new(ReadOnlyLogs::default()),
+            read_only_parses: Mutex::new(HashMap::new()),
             page_indexes: Mutex::default(),
             archives: Mutex::new(HashMap::new()),
             archive_reads: Mutex::new(HashMap::new()),
@@ -2165,6 +2169,26 @@ impl SessionStore {
         path: PathBuf,
         noted: bool,
     ) -> Result<Arc<EventLog>, SessionError> {
+        // One parse per log: a tree load's, a subscriber's, and an adoption's
+        // head start reading the same cold log at once would each take seconds.
+        let gate = keyed_gate(&self.read_only_parses, id);
+        let log = {
+            let _parsing = gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            self.parse_read_only_log(id, path, noted)
+        };
+        drop(gate);
+        release_gate(&self.read_only_parses, id);
+        log
+    }
+
+    /// [`Self::read_only_log_noted`] under its parse gate: the cached parse
+    /// when the file has not changed since, else a new one.
+    fn parse_read_only_log(
+        &self,
+        id: SessionId,
+        path: PathBuf,
+        noted: bool,
+    ) -> Result<Arc<EventLog>, SessionError> {
         let fingerprint = log_stamp(&path)?;
         if let Some(stamp) = &fingerprint
             && let Some(log) = self
@@ -2190,6 +2214,7 @@ impl SessionStore {
         if let Some(fingerprint) = fingerprint
             && log_stamp(log.path()).ok().flatten().as_ref() == Some(&fingerprint)
         {
+            self.save_read_only_state(id, &log);
             self.read_only_logs
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -2321,6 +2346,14 @@ impl SessionStore {
             return Err(SessionError::Missing(id));
         }
         let capability = self.write_capability(id, false)?;
+        // A subscriber's read-only parse in flight is taken over, not repeated.
+        // Outside every store lock, unlike an adoption's open.
+        drop(
+            keyed_gate(&self.read_only_parses, id)
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        );
+        release_gate(&self.read_only_parses, id);
         self.note_log_open(id);
         let path = session_dir.join(EVENTS_FILE);
         let child_stamp = if self.is_filed_child(id) {
