@@ -382,27 +382,38 @@ async fn bench(target: u64) {
         .log(session)
         .expect("log")
         .event_snapshot();
-    let template = events
+    // A run of history format 9 records its selection alone: the model and
+    // prompt it ran on are in its attempt, its agent in its usage.
+    let run_started = events
+        .iter()
+        .find(|event| matches!(event.payload, EventPayload::RunStarted { .. }))
+        .expect("run started")
+        .payload
+        .clone();
+    let (resolved_model, prompt_fingerprint) = events
         .iter()
         .find_map(|event| match &event.payload {
-            EventPayload::RunStarted { agent, .. } => Some(Template {
-                run_started: event.payload.clone(),
-                resolved_model: agent
-                    .as_deref()
-                    .expect("a format-8 snapshot")
-                    .selected_suffix()[0]
-                    .resolved
-                    .clone(),
-                agent_id: agent.as_deref().expect("a format-8 snapshot").agent.clone(),
-                prompt_fingerprint: agent
-                    .as_deref()
-                    .expect("a format-8 snapshot")
-                    .prompt_fingerprint
-                    .clone(),
-            }),
+            EventPayload::ModelAttemptStarted {
+                resolved_model,
+                prompt_fingerprint,
+                ..
+            } => Some((resolved_model.clone(), prompt_fingerprint.clone())),
             _ => None,
         })
-        .expect("run started");
+        .expect("model attempt");
+    let agent_id = events
+        .iter()
+        .find_map(|event| match &event.payload {
+            EventPayload::ModelUsageRecorded { agent_id, .. } => Some(agent_id.clone()),
+            _ => None,
+        })
+        .expect("model usage");
+    let template = Template {
+        run_started,
+        resolved_model,
+        agent_id,
+        prompt_fingerprint,
+    };
     let next_turn_seq = events
         .iter()
         .filter_map(|event| match event.payload {

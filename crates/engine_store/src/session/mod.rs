@@ -41,15 +41,15 @@ pub use dirs::create_unix_session_directory_all;
 pub use dirs::create_windows_session_directory;
 use dirs::*;
 pub use fold::RunOutcome;
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) use fold::assert_opened_folds_as_parsed;
 pub use fold::projection;
 use fold::refold;
 pub use fold::restart_stable_grant;
 pub use fold::same_place;
-#[cfg(any(test, feature = "test-support"))]
-pub use fold::skip_reference_fold;
 use fold::*;
 #[cfg(any(test, feature = "test-support"))]
-pub(crate) use fold::{assert_opened_folds_as_parsed, reference_fold_skipped};
+pub use fold::{reference_fold_skipped, skip_reference_fold};
 pub use layout::{
     ACTIVITY_DIR, LAYOUT_VERSION, Month, PendingTree, RUNTIME_REVISIONS_FILE, StoreLayout,
     read_layout, root_dir_in,

@@ -8,15 +8,17 @@ pub(super) fn projection_fold_count() -> u64 {
 }
 
 /// Test-only: skips the per-append reference fold for the rest of the
-/// process, so a timing test measures the append path rather than the
-/// differential check, whichever thread appends.
+/// process, and the reads of the whole file that check a native model's
+/// context and its assembly, so a timing test measures the append path
+/// rather than the differential checks, whichever thread appends.
 #[cfg(any(test, feature = "test-support"))]
 pub fn skip_reference_fold() {
     SKIP_REFERENCE_FOLD.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Whether [`skip_reference_fold`] was called.
 #[cfg(any(test, feature = "test-support"))]
-pub(crate) fn reference_fold_skipped() -> bool {
+pub fn reference_fold_skipped() -> bool {
     SKIP_REFERENCE_FOLD.load(std::sync::atomic::Ordering::Relaxed)
 }
 

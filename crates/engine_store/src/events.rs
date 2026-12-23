@@ -3279,7 +3279,7 @@ impl EventLog {
         let (whole, state) = match held {
             Some((held, state, _context)) => {
                 #[cfg(any(test, feature = "test-support"))]
-                if _context {
+                if _context && !crate::session::reference_fold_skipped() {
                     self.assert_context_reads_as_whole(&held, &state);
                 }
                 (held, state)
@@ -3288,7 +3288,9 @@ impl EventLog {
         };
         let selected = model_context::model_context(&whole, &state).map(Arc::new);
         #[cfg(any(test, feature = "test-support"))]
-        self.assert_model_context_holds(&whole, &state, selected.as_ref());
+        if !crate::session::reference_fold_skipped() {
+            self.assert_model_context_holds(&whole, &state, selected.as_ref());
+        }
         Ok((selected.unwrap_or(whole), state))
     }
 

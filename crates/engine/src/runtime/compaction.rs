@@ -1297,6 +1297,9 @@ impl Engine {
         binding: &cookie_agent_protocol::FrozenModelBinding,
         composed_prompt: &str,
     ) {
+        if crate::session::reference_fold_skipped() {
+            return;
+        }
         let Some(tip) = events.last() else {
             return;
         };
