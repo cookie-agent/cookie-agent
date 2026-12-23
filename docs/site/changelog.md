@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: the [terminal](clients/tui.md) and [web](clients/web.md) clients let go of a subagent once its run ends, unless it is open or its warning shows in the transcript, so a session left open while it delegates hundreds of subagents no longer keeps each one in memory.
 - Fixed: [archiving](engine/sessions.md#archiving) a subagent no longer gets slower, and holds up other sessions' writes longer, with every subagent of its session archived before it.
 - Changed: a [revert](sessions/index.md#revert) puts the session's model, and its agent, back to the ones the last kept run ran on; its permission mode, rules, and tool groups stay as they are, as before.
 - Changed: a subagent whose agent was deleted no longer switches to the default agent: messages and resumes to it are refused with a note to read its result and delegate a new subagent, a restart that cuts off its run reports it to its parent as failed, and [scheduled jobs](sessions/scheduling.md) and [webhooks](sessions/webhooks.md) that target a session whose agent was deleted record the fire or event as failed.

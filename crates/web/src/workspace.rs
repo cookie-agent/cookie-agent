@@ -2572,10 +2572,24 @@ impl Workspace {
         });
     }
 
-    /// Releases `session_id` once its tree is no longer recent and the
-    /// store may let it go ([`Self::is_settled`]). Returns whether it did.
+    /// Releases `session_id` once its tree is no longer recent, or it is a
+    /// subagent of the open tree that is not open itself and waits on no
+    /// background work, and the store may let it go ([`Self::is_settled`]).
+    /// Returns whether it did. A settled subagent's projection shows nothing
+    /// in its parent's transcript, and opening the tree afresh would not
+    /// subscribe it: kept, every subagent a long-open tree ran would stay
+    /// in memory.
     fn release_if_left(self, session_id: SessionId) -> bool {
-        let released = !self.is_recent(session_id)
+        let subagent = self.selected.get_untracked() != Some(session_id)
+            && self.tree.with_untracked(|tree| {
+                tree.as_ref()
+                    .and_then(|tree| crate::tree::find(tree, session_id))
+                    .is_some_and(|meta| {
+                        matches!(meta.origin, SessionOrigin::Delegated { .. })
+                            && !cookie_agent_client_state::activity::session_waits_on_background_work(meta)
+                    })
+            });
+        let released = (subagent || !self.is_recent(session_id))
             && self.is_settled(session_id)
             && self
                 .subscriptions

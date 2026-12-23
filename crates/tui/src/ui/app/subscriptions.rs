@@ -207,6 +207,31 @@ impl App {
             .is_recent_tree(self.permission_mode_root(session_id))
     }
 
+    /// Whether `session_id` is a subagent of the viewed tree nothing on
+    /// screen reads once its run ended: not the viewed session, not waiting
+    /// on background work, and without a warning or error row for the
+    /// viewed transcript to splice in. Opening the tree afresh would not
+    /// subscribe it, so a long-viewed tree lets it go too.
+    pub(super) fn is_unshown_subagent(&self, session_id: SessionId) -> bool {
+        let meta = self
+            .tree
+            .as_ref()
+            .and_then(|tree| super::sessions::find_session(tree, session_id));
+        self.selected != Some(session_id)
+            && meta.is_some_and(|meta| {
+                matches!(
+                    meta.origin,
+                    cookie_agent_protocol::SessionOrigin::Delegated { .. }
+                ) && !cookie_agent_client_state::activity::session_waits_on_background_work(meta)
+            })
+            && self.store.sessions.get(&session_id).is_none_or(|state| {
+                !state.transcript.iter().any(|item| {
+                    matches!(item, crate::state::TranscriptItem::Event { level, .. }
+                        if *level >= crate::state::EventLevel::Warning)
+                })
+            })
+    }
+
     /// Whether nothing in `session_id` is still owed to this view: no run, and
     /// no pending or queued input whose start or return it must see.
     pub(super) fn is_settled(&self, session_id: SessionId) -> bool {

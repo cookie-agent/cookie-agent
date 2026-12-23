@@ -1813,6 +1813,77 @@ async fn trees_beyond_the_recent_few_release_settled_subscriptions_but_keep_runn
     assert_eq!(recorded_method_count(&recorded, "event.unsubscribe"), 1);
 }
 
+#[tokio::test]
+async fn a_subagent_of_the_viewed_tree_is_released_when_its_run_ends_unless_it_shows_a_warning() {
+    let (startup_client, _startup) = recording_client();
+    let mut app = App::new(startup_client).await.expect("test app");
+    let (client, recorded, _incoming) = live_recording_client();
+    app.client = client;
+    let root = SessionId::new_v7();
+    let (quiet, warned, opened) = (
+        SessionId::new_v7(),
+        SessionId::new_v7(),
+        SessionId::new_v7(),
+    );
+    app.reroot_tree(root);
+    app.tree = Some(SessionTree {
+        session: session_meta(root),
+        children: [quiet, warned, opened]
+            .map(|child| SessionTree {
+                session: delegated_meta(child, root, "helper"),
+                children: Vec::new(),
+            })
+            .into(),
+    });
+    let mut runs = Vec::new();
+    for child in [quiet, warned, opened] {
+        let run = run_id();
+        let mut state = SessionState {
+            active_run: Some(run),
+            ..SessionState::default()
+        };
+        if child == warned {
+            state.transcript.push(TranscriptItem::Event {
+                id: 1,
+                version: 0,
+                level: crate::state::EventLevel::Warning,
+                text: "provider hiccup".into(),
+                repeat: 1,
+            });
+        }
+        app.store.sessions.insert(child, state);
+        app.subscribe_session(child, SubscribeIntent::Follow);
+        runs.push((child, run));
+    }
+    app.selected = Some(opened);
+    for (child, run) in runs {
+        let finished = event(
+            child,
+            1,
+            run,
+            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
+        );
+        app.handle_delivery(ClientDelivery::Live {
+            message: Box::new(cookie_agent_protocol::EventSubscriptionMessage::Event {
+                event: std::sync::Arc::new(finished),
+            }),
+            generation: 0,
+        })
+        .await;
+    }
+    // Only the subagent nothing shows goes: the viewed one stays, and so
+    // does the one whose warning the root's transcript splices in.
+    wait_for_recorded_request(&recorded, "event.unsubscribe", 1).await;
+    assert_eq!(
+        last_request_params(&recorded, "event.unsubscribe")["session"],
+        serde_json::json!(quiet)
+    );
+    assert_eq!(recorded_method_count(&recorded, "event.unsubscribe"), 1);
+    assert!(!app.store.sessions.contains_key(&quiet));
+    assert!(app.store.sessions.contains_key(&warned));
+    assert!(app.store.sessions.contains_key(&opened));
+}
+
 /// A daemon error shows its message and hint in the status line; its
 /// technical detail waits, collapsed, in an error row of the viewed session.
 #[tokio::test]

@@ -1697,7 +1697,7 @@ impl App {
         // splices it in at render time by its durable time instead.
         let outcome = self.store.apply_delivery(delivery);
         if let Some(session_id) = run_ended
-            && !self.is_recently_viewed(session_id)
+            && (!self.is_recently_viewed(session_id) || self.is_unshown_subagent(session_id))
             && self.is_settled(session_id)
         {
             self.release_subscription(session_id);
