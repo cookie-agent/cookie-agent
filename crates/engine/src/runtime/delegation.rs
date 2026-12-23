@@ -3157,7 +3157,7 @@ impl Engine {
             let queued_event = facts.queued.iter().any(|(run_id, session)| {
                 *run_id == entry.reservation.parent_run_id && *session == child_id
             });
-            let notification_sent = facts
+            let accepted = facts
                 .producer_accepted
                 .contains(&entry.reservation.invocation_id);
             let background = entry.request.background;
@@ -3189,7 +3189,9 @@ impl Engine {
                 DelegationState::Running
             };
             let counts_slot = background && !facts.delegated;
-            let (mut producer_id, mut monitor_started) = self
+            // A silent completion owes no report, so the parent's log never
+            // records it accepted: the record that settled it says so.
+            let (mut producer_id, mut monitor_started, settled) = self
                 .inner
                 .delegation
                 .by_session
@@ -3197,9 +3199,14 @@ impl Engine {
                 .map_err(|_| EngineError::ActorStopped)?
                 .get(&child_id)
                 .filter(|record| record.invocation_id == entry.reservation.invocation_id)
-                .map_or((None, false), |record| {
-                    (record.producer_id, record.monitor_started)
+                .map_or((None, false, false), |record| {
+                    (
+                        record.producer_id,
+                        record.monitor_started,
+                        record.notification_sent,
+                    )
                 });
+            let notification_sent = accepted || settled;
             // A foreground delegation must never own a background producer
             // registration. If a preserved record carries one anyway, drop it and
             // route the registration through the stale sweep so the normal

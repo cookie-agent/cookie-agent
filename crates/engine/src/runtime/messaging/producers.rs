@@ -2376,8 +2376,9 @@ impl Engine {
         &self,
         session: SessionId,
     ) -> Result<(), EngineError> {
+        let log = self.inner.store.log(session)?;
         let mut surviving = HashSet::new();
-        for event in self.inner.store.log(session)?.history()? {
+        for event in log.history()? {
             if let Event::DelegationReserved { reservation, .. } = &event?.payload {
                 surviving.insert(reservation.invocation_id);
             }
@@ -2398,6 +2399,16 @@ impl Engine {
                 .map(|(child, _)| *child)
                 .collect();
             records.retain(|child, _| !removed.contains(child));
+            // A report whose acceptance the cut removed is owed again; the
+            // registry rebuild keeps a settled record's word for it.
+            let state = log.state();
+            for record in records
+                .values_mut()
+                .filter(|record| record.parent_session_id == session)
+            {
+                record.notification_sent &=
+                    state.delegation_completion_accepted(record.invocation_id);
+            }
             removed
         };
         self.inner

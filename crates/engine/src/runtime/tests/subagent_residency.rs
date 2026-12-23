@@ -1078,6 +1078,166 @@ async fn recovery_leaves_a_reported_background_child_out_of_memory() {
     assert!(!fixture.engine.inner.store.is_resident(child));
 }
 
+/// Whether the registry says `child`'s report has reached its parent, or
+/// was owed none.
+fn notification_sent(engine: &crate::Engine, child: cookie_agent_protocol::SessionId) -> bool {
+    engine
+        .inner
+        .delegation
+        .by_session
+        .lock()
+        .expect("delegation registry")
+        .get(&child)
+        .is_some_and(|record| record.notification_sent)
+}
+
+/// A background child that ends silently owes its parent no report, so the
+/// parent's log never records one accepted. The registry rebuild every
+/// adoption in the tree runs keeps it settled, rather than finishing it
+/// again, which reads its whole log.
+#[tokio::test]
+async fn a_silent_background_completion_stays_settled_across_registry_rebuilds() {
+    let (endpoint, responses, _server) = scripted_channel_server(3).await;
+    let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
+    fixture.engine.register_tool_provider(
+        crate::ToolLayer::Base,
+        Arc::new(TestDelegateProvider {
+            engine: fixture.engine.clone(),
+        }),
+    );
+    let parent = fixture.engine.create_session(selection.clone()).unwrap();
+    for response in [
+        MatchedScriptedResponse::last_message_contains(
+            "create a silent child",
+            scripted_tool_body(
+                "delegate-silent",
+                "delegate_subagent",
+                serde_json::json!({
+                    "agent":"worker",
+                    "description":"Silent child",
+                    "prompt":"silent child task",
+                    "background":true
+                }),
+            ),
+        ),
+        MatchedScriptedResponse::last_message_contains(
+            "silent child task",
+            scripted_text_body("<no_reply/>"),
+        ),
+        MatchedScriptedResponse::last_message_role("tool", scripted_text_body("parent goes on")),
+    ] {
+        responses.send(response).expect("scripted response");
+    }
+    fixture
+        .engine
+        .start_run(
+            RunStartParams {
+                reset_fallback: false,
+                session: parent.session_id,
+                client_run_id: ClientRunId::new("parent-silent").expect("run ID"),
+                selection: selection.clone(),
+                content: "create a silent child".into(),
+            },
+            cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
+        )
+        .await
+        .expect("parent run");
+    let child = tokio::time::timeout(test_timeout(30), async {
+        loop {
+            let settled = fixture
+                .engine
+                .children(parent.session_id)
+                .expect("children")
+                .into_iter()
+                .find(|child| {
+                    child.status == SessionStatus::Completed
+                        && notification_sent(&fixture.engine, child.session_id)
+                });
+            if let Some(child) = settled {
+                return child.session_id;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the silent child settles");
+    fixture
+        .engine
+        .rebuild_delegation_registry_for_test(parent.session_id)
+        .expect("registry rebuild");
+    assert!(notification_sent(&fixture.engine, child));
+}
+
+/// A revert of the parent that cuts the acceptance of a child's report
+/// leaves the report owed again.
+#[tokio::test]
+async fn a_revert_that_cuts_a_reports_acceptance_owes_the_report_again() {
+    let (endpoint, responses, _server) = scripted_channel_server(3).await;
+    let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
+    fixture.engine.register_tool_provider(
+        crate::ToolLayer::Base,
+        Arc::new(TestDelegateProvider {
+            engine: fixture.engine.clone(),
+        }),
+    );
+    let parent = fixture.engine.create_session(selection.clone()).unwrap();
+    let child = delegate_idle_child(
+        &fixture,
+        &selection,
+        &responses,
+        parent.session_id,
+        "reverted",
+        &[],
+    )
+    .await;
+    assert!(notification_sent(&fixture.engine, child));
+    let accepted = fixture
+        .engine
+        .inner
+        .store
+        .get(parent.session_id)
+        .expect("parent projection")
+        .log
+        .event_snapshot()
+        .iter()
+        .find(|event| matches!(event.payload, EventPayload::ProducerMessageAccepted { .. }))
+        .expect("the report was accepted")
+        .seq;
+    // A revert is refused while the parent is still busy after its run.
+    tokio::time::timeout(test_timeout(10), async {
+        loop {
+            match fixture
+                .engine
+                .revert_session(
+                    parent.session_id,
+                    accepted - 1,
+                    cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
+                    None,
+                )
+                .await
+            {
+                Err(crate::EngineError::SessionRunning(_)) => {
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+                result => break result,
+            }
+        }
+    })
+    .await
+    .expect("the parent settles")
+    .expect("revert before the acceptance");
+    assert!(
+        fixture
+            .engine
+            .children(parent.session_id)
+            .expect("children")
+            .iter()
+            .any(|kept| kept.session_id == child),
+        "the reservation survives the cut"
+    );
+    assert!(!notification_sent(&fixture.engine, child));
+}
+
 /// Tree-local sessions C10: the resident-subagent cap applies to each tree on
 /// its own. Tree A over the cap pages out its own oldest idle child; tree B,
 /// at the cap, keeps its child resident even though the process holds more
