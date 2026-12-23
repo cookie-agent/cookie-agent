@@ -2517,7 +2517,9 @@ impl SessionStore {
             self.read_only_log(id, path)?
         } else {
             self.note_log_open(id);
-            EventLog::open_read_only(path, id)?
+            let log = EventLog::open_read_only(path, id)?;
+            self.save_read_only_state(id, &log);
+            log
         };
         let snapshot = projection(log)?;
         self.residency

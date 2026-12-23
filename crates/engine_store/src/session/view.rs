@@ -493,15 +493,21 @@ impl SessionStore {
     }
 
     /// Writes `id`'s `state.json` from `log`, a read-only parse of its file,
-    /// when this process holds `id`'s tree and `id` is not in memory, so nothing
+    /// when `id` is not in memory and no other process holds its tree, so nothing
     /// appends to the file: the parse then holds what an owned log would. A
     /// session that is only read otherwise folds its whole log at every cold
     /// open until it leaves memory owned, as every session does once after a
     /// `STATE_VERSION` change. It takes no store lock, as a read can run under
-    /// any of them; a revert after the check leaves a file that does not match,
-    /// as [`write_state_unless_cut`] can.
+    /// any of them, and does not keep the tree's, which would turn away a process
+    /// taking the tree over. One that does so after the check may append, which
+    /// leaves a file of fewer records, or revert, which leaves one that does not
+    /// match, as [`write_state_unless_cut`] can.
     pub(super) fn save_read_only_state(&self, id: SessionId, log: &Arc<EventLog>) {
-        if !self.holds_tree(self.parent_root_of(id).unwrap_or(id)) || self.is_resident(id) {
+        let root = self.parent_root_of(id).unwrap_or(id);
+        if self.is_resident(id)
+            || !(self.holds_tree(root)
+                || crate::ownership::is_unheld(&self.tree_root_dir(root)).unwrap_or(false))
+        {
             return;
         }
         // A fold that could not keep the projection as it opened the log

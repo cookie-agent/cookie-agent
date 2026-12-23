@@ -201,7 +201,8 @@ stands outside the compatibility rules.
 
 After a committed turn, when over 1 MiB of log came since the last write, so a long run
 is covered and a turn does not pay for a write, and when a session leaves memory, which the
-store's release counts as. Only the process that owns the log writes it, and only a log with a
+store's release counts as. The process that owns the log writes it, or one that
+read it whole while no process owned it (section 4.5), and only a log with a
 window has one, a native log once a checkpoint moved its window (section 5.6). The session's slot and the log's locks are
 held to copy what it holds; serializing and writing take no lock. A crash loses nothing: the log
 stays the only source of truth. **A log shorter than 1 MiB has none** (`STATE_MIN_LOG_BYTES`, the user's choice of
@@ -255,10 +256,12 @@ why the golden ACP scenario is built to reach every fold (section 7).
   load for viewing is no longer needed for ACP trees.
 - **Damage in old records is found later** (section 11): an open no longer
   validates records before the offset. A damaged one shows when `history()` reads it.
-- **A read-only open** uses the file too, and writes none, unless this process holds the session's
-  tree and the session is not in memory: nothing appends to the file then, so it writes the file a
-  parse of it gave, and a session that is only read does not fold its whole log at every open
-  (2026-12-23). It holds only its window, through
+- **A read-only open** uses the file too. It writes the file a parse gave when the session is not in
+  memory and no other process holds its tree, as nothing appends to the log then, so a session that
+  is only read, or that nobody has taken over since a restart, does not fold its whole log at every
+  open (2026-12-23). It looks at the tree's lock without keeping it, so a process taking the tree over
+  meanwhile is not turned away; what it writes then is a state of fewer records, or, after a revert,
+  one that does not match and is dropped. It holds only its window, through
   the file or through the fallback, so a pass of it checks at its end that the owner has not cut
   the file under it.
 

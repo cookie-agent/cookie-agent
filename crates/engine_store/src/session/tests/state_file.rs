@@ -158,23 +158,63 @@ fn a_tree_load_parses_only_the_logs_without_a_state_file() {
     if recovery_cache.exists() {
         fs::remove_file(recovery_cache).expect("remove disposable child cache");
     }
+    // Finding the child read it, and no process holds the tree, so it has a state file.
+    fs::remove_file(child_dir.join(STATE_FILE)).expect("remove the child's state file");
+    let store = store_in(&temporary);
     let before = parses();
     store.load_tree(root).expect("a tree load");
     assert_eq!(parses(), before + 1, "the child only");
     assert!(store.get_log_only(child).is_ok());
 }
 
-/// Only the owner writes the file, and a session this process only reads gets none.
+/// A tree no process holds gets its files from the first read of it, so the next
+/// process that reads it, as after a daemon restart, parses none of its logs.
+/// The tree stays free for whoever takes it over.
 #[test]
-fn a_store_that_only_reads_a_session_writes_no_state_file() {
+fn reading_a_tree_nobody_holds_writes_its_state_files() {
     let temporary = private_tempdir();
-    let (root, _) = golden_acp_tree(&temporary);
+    let (root, child) = golden_acp_tree(&temporary);
+    raise_without_state_files(&temporary, &[root, child]);
+    let store = store_in(&temporary);
+    let whole = store.fold_tree(root).expect("a tree load");
+    for id in [root, child] {
+        let dir = store.resolve_dir(id).expect("a session");
+        assert!(dir.join(STATE_FILE).is_file());
+    }
+    drop(store);
+
+    let store = store_in(&temporary);
+    let before = parses();
+    let read = store.fold_tree(root).expect("a tree load");
+    store.readable_log(child).expect("a read");
+    assert_eq!(parses(), before, "no log was read whole again");
+    assert_eq!(read.grants, whole.grants);
+    assert_eq!(read.delegations, whole.delegations);
+    assert!(!store.holds_tree(root));
+    store_in(&temporary)
+        .open_for_write(root)
+        .expect("another process takes the tree over");
+}
+
+/// What another process holds, that process writes the files of.
+#[test]
+fn reading_a_tree_another_process_holds_writes_no_state_file() {
+    let temporary = private_tempdir();
+    let (root, child) = golden_acp_tree(&temporary);
+    raise_without_state_files(&temporary, &[root, child]);
+    let owner = store_in(&temporary);
+    owner.open_for_write(root).expect("an adoption");
+    let dirs = [root, child].map(|id| owner.resolve_dir(id).expect("a session"));
+    for dir in &dirs {
+        let _ = fs::remove_file(dir.join(STATE_FILE));
+    }
     let store = store_in(&temporary);
     store.load_tree(root).expect("a tree load");
-    store.get(root).expect("a read");
-    store.evict(root).expect("an eviction");
-    let dir = store.resolve_dir(root).expect("a session");
-    assert!(!dir.join(STATE_FILE).exists());
+    store.readable_log(root).expect("a read");
+    store.readable_log(child).expect("a read");
+    for dir in &dirs {
+        assert!(!dir.join(STATE_FILE).exists());
+    }
 }
 
 /// A session in a tree this process holds that it only reads gets its file
