@@ -4925,22 +4925,9 @@ impl ValidationState {
         }) {
             self.attempts.remove(&attempt);
         }
-        // What names a run it no longer holds goes with it: what settled does, but
-        // for a call still in view, which only an elision names, by its own run.
-        let terminated = &self.terminated_tools;
-        self.tool_starts.retain(|call, (run, _)| {
-            runs.contains_key(run) || terminated.get(call).is_some_and(|ended| in_view(*ended))
-        });
-        self.terminated_tools
-            .retain(|call, _| self.tool_starts.contains_key(call));
-        self.elided_tools
-            .retain(|call| self.tool_starts.contains_key(call));
-        self.approval_owners
-            .retain(|_, owner| runs.contains_key(&owner.run));
-        self.internal_runs
-            .retain(|_, internal| runs.contains_key(&internal.run_id));
-        self.delegations
-            .retain(|_, delegation| runs.contains_key(&delegation.parent_run_id));
+        // A settled call, approval, delegation, or internal agent stays when its
+        // run goes: were it to go too, how many older ones stay would depend on
+        // when this last let go.
         if self.admissions.len() > ADMISSIONS_KEPT {
             let mut seqs = self.admissions.keys().copied().collect::<Vec<_>>();
             seqs.sort_unstable();
@@ -5094,13 +5081,6 @@ impl ValidationState {
                 .attempts
                 .values()
                 .any(|attempt| !self.runs.contains_key(&attempt.run_id))
-            || self.tool_starts.iter().any(|(call, (run, _))| {
-                !self.runs.contains_key(run)
-                    && !self
-                        .terminated_tools
-                        .get(call)
-                        .is_some_and(|ended| in_view(*ended))
-            })
     }
 
     /// How many entries its maps hold, to tell whether a letting go let go.

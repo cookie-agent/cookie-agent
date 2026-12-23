@@ -4468,6 +4468,102 @@ fn a_replay_base_stays_however_many_attempts_end_after_it_unevaluated() {
     state.assert_agrees_with_whole(&whole, "a whole read", true);
 }
 
+/// Letting go after every record keeps what letting go once at a whole log's end
+/// does, when an old run stays, held open by a delegation that never finished,
+/// while what settled after it settles in runs that go: the newest of each stay,
+/// whichever run they came in.
+#[test]
+fn what_settled_in_a_run_held_open_goes_as_a_whole_read_lets_it_go() {
+    let records = attribution_records();
+    let session = records[0].session_id;
+    let path = Path::new("events.jsonl");
+    let mut each = ValidationState::new(ValidationTaint::default());
+    for record in &records[..2] {
+        validate_record_incremental(path, session, record, &mut each, true).unwrap();
+    }
+    each.letting_go.acp = true;
+    let first = records[1].run_id.expect("a run");
+    let mut run = each.runs.remove(&first).expect("the run");
+    let mut whole = ValidationState {
+        keep_all: true,
+        ..each.clone()
+    };
+    // In every third run, one of each settles: over the kept count in all, but
+    // under it in the runs kept at any time.
+    for index in 0..SETTLED_KEPT as u64 * 6 {
+        let id = |offset: u64| Uuid::from_u128(u128::from(index * 10 + offset));
+        let run_id = RunId(id(1));
+        let seq = index * 10 + 9;
+        run.ended_seq = Some(seq);
+        let delegation = DelegationAttribution {
+            parent_run_id: run_id,
+            child_session_id: session,
+            resume: false,
+            started: true,
+            child_run_id: None,
+            finished: true,
+            finished_seq: Some(seq),
+        };
+        let owner = AssistantToolCallRef {
+            model_turn_seq: 1,
+            content_index: 0,
+            model_call_id: ModelCallId::new("call").unwrap(),
+            provider_item_id: None,
+        };
+        let internal = InternalRunAttribution {
+            start_seq: seq,
+            invocation_id: cookie_agent_protocol::InternalAgentInvocationId(id(2)),
+            kind: InternalAgentKind::Approval,
+            run_id,
+            active_model: None,
+            usage_recorded_in_phase: false,
+            model_phase_taint_seen: 0,
+            usage_phase_taint_seen: 0,
+            finished_seq: Some(seq),
+        };
+        for state in [&mut each, &mut whole] {
+            state.runs.insert(run_id, run.clone());
+            if index == 0 {
+                let open = DelegationAttribution {
+                    finished: false,
+                    finished_seq: None,
+                    ..delegation.clone()
+                };
+                state.delegations.insert(InvocationId(id(3)), open);
+            }
+            if index % 3 == 0 {
+                let call = ToolCallId(id(4));
+                state.tool_starts.insert(call, (run_id, owner.clone()));
+                state.terminated_tools.insert(call, seq);
+                state.approval_owners.insert(
+                    cookie_agent_protocol::ApprovalId(id(5)),
+                    ApprovalOwner {
+                        run: run_id,
+                        settled_seq: Some(seq),
+                    },
+                );
+                state.internal_runs.insert(
+                    cookie_agent_protocol::InternalAgentRunId(id(6)),
+                    internal.clone(),
+                );
+                state
+                    .delegations
+                    .insert(InvocationId(id(7)), delegation.clone());
+            }
+        }
+        if each.may_let_go() {
+            each.let_go_settled();
+        }
+    }
+    whole.finish_whole();
+    each.assert_agrees_with_whole(&whole, "a whole read", false);
+    assert_eq!(each.runs.len(), SETTLED_KEPT + 1, "and the run held open");
+    assert_eq!(each.delegations.len(), SETTLED_KEPT + 1);
+    assert_eq!(each.tool_starts.len(), SETTLED_KEPT);
+    assert_eq!(each.approval_owners.len(), SETTLED_KEPT);
+    assert_eq!(each.internal_runs.len(), SETTLED_KEPT);
+}
+
 /// The line index cuts a revert where scanning the file's sequences would,
 /// across loaded records, a damaged line without a sequence, a dropped
 /// legacy stream record, and records appended after the load.

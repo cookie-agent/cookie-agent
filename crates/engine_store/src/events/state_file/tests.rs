@@ -44,7 +44,7 @@ use crate::session::projection;
 /// an index places the messages a subagent's approval reviewer opens with.
 const RECORDED_DIGEST: (u32, &str) = (
     25,
-    "367ef377f75333af0ea1e33c610f4fb56413cb6cc811a786b795c28a568c417f",
+    "cf9d01276f42953276acacf14158748645cdb9e52833ed64b8e5ee180ab608c8",
 );
 
 fn golden_root() -> PathBuf {
