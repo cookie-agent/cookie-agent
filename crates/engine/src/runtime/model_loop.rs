@@ -1264,6 +1264,8 @@ impl Engine {
 
     /// Records the prompt `active`'s admission composed, once, before the
     /// run's first request (`docs/site/specs/session-setup.md` section 5.2).
+    /// A stop that ended the run first refuses the record; the run goes on
+    /// to its own cancellation, which still tells an ACP agent of the stop.
     pub(super) async fn record_composed_prompt(
         &self,
         run_id: RunId,
@@ -1294,6 +1296,13 @@ impl Engine {
             },
         )
         .await
+        .or_else(|error| {
+            if active.cancellation.is_cancelled() {
+                Ok(())
+            } else {
+                Err(error)
+            }
+        })
     }
 
     pub(super) async fn run_loop(
