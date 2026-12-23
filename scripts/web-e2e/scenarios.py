@@ -7040,6 +7040,8 @@ def offline_cache():
         browser.go("about:blank")
         browser.go(LINK)
         browser.wait("the connection again", lambda: browser.text("#connected") != "")
+        # The list arrives after the connection does.
+        browser.wait("the session's row", lambda: count(browser, 'aside [data-session="%s"]' % session) > 0)
         click_row(browser, 'aside [data-session="%s"]' % session)
         browser.wait("the copy again", lambda: (lambda dump: dump is not None and len(dump["sessions"]) == 1)(idb(browser)))
         browser.script(visibility, "hidden")
