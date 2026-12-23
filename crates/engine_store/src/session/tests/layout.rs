@@ -776,6 +776,59 @@ fn compaction_keeps_each_sessions_last_line_once_a_new_month_starts() {
 }
 
 #[test]
+fn this_months_journal_is_compacted_once_it_far_outgrows_its_sessions() {
+    let (_temporary, data, template) = empty_store_and_template();
+    let month = Month::of(Timestamp::now()).to_string();
+    let busy = entry(&template, "busy", "2025-01-01T00:00:00Z");
+    let quiet = entry(&template, "quiet", "2025-01-01T00:00:00Z");
+    let mut lines = vec![quiet.clone()];
+    let mut bytes = 0;
+    while bytes <= 4 * 1024 * 1024 {
+        let line = retitled(
+            &busy,
+            &format!("turn {}", lines.len()),
+            "2025-01-02T00:00:00Z",
+        );
+        bytes += line.to_string().len() + 1;
+        lines.push(line);
+    }
+    write_journal(&data, &month, &lines);
+    let path = sessions(&data)
+        .join(ACTIVITY_DIR)
+        .join(format!("{month}.jsonl"));
+    let read = |path: &Path| {
+        fs::read_to_string(path)
+            .expect("journal")
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).expect("line"))
+            .collect::<Vec<_>>()
+    };
+
+    // A listing holds the month; the next entry compacts the journal.
+    let store = open_store(&data);
+    assert_eq!(listed_ids(&store.list_roots()).len(), 2);
+    let added = persist_test_session(&store);
+    let compacted = read(&path);
+    let busy_lines = compacted
+        .iter()
+        .filter(|line| id_of(line) == id_of(&busy))
+        .count();
+    assert_eq!(busy_lines, 1);
+    assert!(compacted.iter().any(|line| id_of(line) == added));
+    assert!(compacted.contains(&quiet));
+    assert!(compacted.contains(lines.last().expect("busy's last line")));
+    assert_eq!(
+        listed_ids(&store.list_roots()),
+        sorted(vec![id_of(&busy), id_of(&quiet), added])
+    );
+    drop(store);
+    assert_eq!(
+        listed_ids(&open_store(&data).list_roots()),
+        sorted(vec![id_of(&busy), id_of(&quiet), added])
+    );
+}
+
+#[test]
 fn a_deleted_root_leaves_the_listing_through_its_tombstone() {
     let temporary = private_tempdir();
     let data = temporary.path().join("data");

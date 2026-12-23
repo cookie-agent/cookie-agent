@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: the journal the session list reads is compacted once it grows past a few megabytes, instead of only when a month ends, so the first listing after a daemon start late in a busy month no longer parses tens of megabytes of it ([Where sessions are stored](sessions/index.md#where-sessions-are-stored)).
 - Fixed: the [terminal](clients/tui.md) and [web](clients/web.md) clients let go of a subagent once its run ends, unless it is open or its warning shows in the transcript, so a session left open while it delegates hundreds of subagents no longer keeps each one in memory.
 - Fixed: [archiving](engine/sessions.md#archiving) a subagent no longer gets slower, and holds up other sessions' writes longer, with every subagent of its session archived before it.
 - Changed: a [revert](sessions/index.md#revert) puts the session's model, and its agent, back to the ones the last kept run ran on; its permission mode, rules, and tool groups stay as they are, as before.

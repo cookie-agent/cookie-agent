@@ -62,6 +62,10 @@ fn line_session(line: &[u8]) -> Option<SessionId> {
         .map(|named| named.session_id)
 }
 
+/// The size past which the current month's journal is compacted, once it
+/// holds eight times what its sessions' last lines need.
+const COMPACT_ABOVE: u64 = 4 * 1024 * 1024;
+
 fn journal_name(month: Month) -> String {
     format!("{month}.jsonl")
 }
@@ -180,7 +184,7 @@ impl ActivityJournals {
                     if previous.exists() {
                         // Compaction only saves space: a failure keeps the
                         // whole journal, which reads the same.
-                        if let Err(error) = compact(&previous) {
+                        if let Err(error) = compact(&previous, None) {
                             eprintln!(
                                 "activity journal {} was not compacted: {error}",
                                 previous.display()
@@ -199,6 +203,20 @@ impl ActivityJournals {
                 Some((entries, held)) if *held == before => {
                     entries_mut(entries).0.insert(id, entry);
                     *held = after;
+                    // Every status change appends a whole entry, so a busy
+                    // month's journal grows far past one line a session,
+                    // which a cold listing then parses whole.
+                    let kept = entries.0.len() as u64 * line.len() as u64;
+                    if after > COMPACT_ABOVE && after / 8 > kept {
+                        match compact(&path, Some(after)) {
+                            Ok(Some(length)) => *held = length,
+                            Ok(None) => {}
+                            Err(error) => eprintln!(
+                                "activity journal {} was not compacted: {error}",
+                                path.display()
+                            ),
+                        }
+                    }
                 }
                 Some(_) => {
                     cache.remove(&month);
@@ -276,9 +294,13 @@ fn append_line(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 /// Rewrites a journal keeping each session's last line, in the order of
-/// those lines.
-fn compact(path: &Path) -> std::io::Result<()> {
+/// those lines, and returns its new length. With `expected`, only a journal
+/// of that length: one another process appended to since is left whole.
+fn compact(path: &Path, expected: Option<u64>) -> std::io::Result<Option<u64>> {
     let bytes = fs::read(path)?;
+    if expected.is_some_and(|expected| expected != bytes.len() as u64) {
+        return Ok(None);
+    }
     let lines = bytes
         .split(|byte| *byte == b'\n')
         .filter_map(|line| Some((line_session(line)?, line)))
@@ -297,7 +319,8 @@ fn compact(path: &Path) -> std::io::Result<()> {
     replace_cache_file(path, &compacted, CacheSync::Durable).map_err(|error| match error {
         SessionError::Io { source, .. } => source,
         error => std::io::Error::other(error.to_string()),
-    })
+    })?;
+    Ok(Some(compacted.len() as u64))
 }
 
 fn journal_bytes(entries: &[SessionMeta]) -> Result<Vec<u8>, SessionError> {
