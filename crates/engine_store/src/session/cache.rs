@@ -75,31 +75,24 @@ pub(super) enum HeldMutation {
 pub(super) enum CacheSync {
     /// fsync the staged file before the rename and the parent directory after
     /// it. Used where the file's existence publishes something (a new session
-    /// directory's `metadata`) and for `subagents/index.json`.
+    /// directory's `metadata`).
     Durable,
     /// Atomic rename only: readers never observe a torn file, but a power loss
     /// may leave the previous version behind. Used for the append-path
     /// `metadata` refresh, a rebuildable cache of the event log whose on-disk
-    /// tip may lag the log anyway.
+    /// tip may lag the log anyway, and for `subagents/index.json`, a cache of
+    /// those.
     Atomic,
 }
 
-/// Atomically rewrites a small JSON cache (temp file + rename + parent fsync),
-/// creating its parent directory first.
-pub(super) fn write_index_json<T: serde::Serialize>(
-    path: &Path,
-    value: &T,
-) -> Result<(), SessionError> {
-    let bytes = serde_json::to_vec_pretty(value).map_err(|source| SessionError::Json {
-        path: path.to_owned(),
-        source,
-    })?;
+/// Atomically rewrites `subagents/index.json`, creating its directory first.
+pub(super) fn write_subagent_index(path: &Path, bytes: &[u8]) -> Result<(), SessionError> {
     let parent = cache_parent(path)?;
     #[cfg(unix)]
     create_unix_session_directory_all(parent)?;
     #[cfg(windows)]
     create_windows_session_directory(parent)?;
-    replace_cache_file(path, &bytes, CacheSync::Durable)
+    replace_cache_file(path, bytes, CacheSync::Atomic)
 }
 
 fn cache_parent(path: &Path) -> Result<&Path, SessionError> {

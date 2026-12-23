@@ -2370,6 +2370,133 @@ fn a_child_published_by_its_first_record_writes_the_tree_index_once() {
     );
 }
 
+/// Ends the session's first run.
+fn finish_test_run(store: &SessionStore, id: SessionId) {
+    let run = store
+        .get(id)
+        .expect("session")
+        .log
+        .events()
+        .into_iter()
+        .find_map(|event| event.run_id);
+    store
+        .append(
+            id,
+            run,
+            test_origin(),
+            EventPayload::run_finished(cookie_agent_protocol::RunOutcome::completed(None)),
+        )
+        .expect("finish the run");
+}
+
+/// The tree's index is written when a child changes: as it is published and as
+/// its run ends, and as it leaves memory only when it changed since. A load that
+/// finds the file as it would write it leaves it alone.
+#[test]
+fn the_tree_index_is_written_only_when_a_child_changed() {
+    let temporary = private_tempdir();
+    let store = SessionStore::open(temporary.path(), temporary.path()).expect("store");
+    let root = persist_test_session(&store);
+    let writes = |store: &SessionStore| {
+        store
+            .index_writes
+            .load(std::sync::atomic::Ordering::Relaxed)
+    };
+    let before = writes(&store);
+    let child = persist_test_session_with_origin(&store, delegated_origin(root, root, 1));
+    finish_test_run(&store, child);
+    assert_eq!(writes(&store) - before, 2);
+    assert!(store.evict(child).expect("evict"));
+    assert_eq!(writes(&store) - before, 2, "nothing changed since its end");
+
+    store
+        .append(
+            child,
+            None,
+            test_origin(),
+            EventPayload::UserInputQueueVoided {},
+        )
+        .expect("a record after the run");
+    assert!(store.evict(child).expect("evict"));
+    assert_eq!(writes(&store) - before, 3);
+    let index = store.read_subagent_index(root).expect("index");
+    assert_eq!(
+        index.children[0].summary.meta,
+        cookie_agent_protocol::SessionMeta {
+            attachments: Vec::new(),
+            last_incoming_message: None,
+            settings: Default::default(),
+            ..store.meta(child).expect("child")
+        }
+    );
+    drop(store);
+
+    let store = SessionStore::open(temporary.path(), temporary.path()).expect("reopen");
+    store.load_tree(root).expect("load");
+    assert_eq!(writes(&store), 0, "the file is what the load would write");
+}
+
+/// Nothing syncs the tree's index, so a power loss can leave an older one, an
+/// empty one, or none: the next load answers from the children and rewrites it.
+#[test]
+fn a_tree_index_a_crash_left_behind_is_not_trusted() {
+    let temporary = private_tempdir();
+    let store = SessionStore::open(temporary.path(), temporary.path()).expect("store");
+    let root = persist_test_session(&store);
+    let first = persist_test_session_with_origin(&store, delegated_origin(root, root, 1));
+    let path = store.subagent_index_path(root);
+    let older = fs::read(&path).expect("index of the first child, running");
+    finish_test_run(&store, first);
+    let second = persist_test_session_with_origin(&store, delegated_origin(root, root, 1));
+    finish_test_run(&store, second);
+    let expected = store.children(root).expect("children");
+    let latest = fs::read(&path).expect("index of both, ended");
+    drop(store);
+
+    for left in [Some(older), Some(Vec::new()), None] {
+        match &left {
+            Some(bytes) => fs::write(&path, bytes).expect("leave an older index"),
+            None => fs::remove_file(&path).expect("leave no index"),
+        }
+        let store = SessionStore::open(temporary.path(), temporary.path()).expect("reopen");
+        assert_eq!(store.children(root).expect("children"), expected);
+        for child in [first, second] {
+            assert_eq!(
+                store.summary(child).expect("summary").meta.status,
+                SessionStatus::Completed
+            );
+        }
+        assert_eq!(fs::read(&path).expect("rewritten index"), latest);
+    }
+}
+
+/// Reading a tree another process holds answers from the children too, but leaves
+/// that process its index.
+#[test]
+fn a_tree_index_is_left_to_the_process_that_holds_the_tree() {
+    let temporary = private_tempdir();
+    let store = SessionStore::open(temporary.path(), temporary.path()).expect("store");
+    let root = persist_test_session(&store);
+    let child = persist_test_session_with_origin(&store, delegated_origin(root, root, 1));
+    let path = store.subagent_index_path(root);
+    let older = fs::read(&path).expect("index of the child, running");
+    finish_test_run(&store, child);
+    let expected = store.children(root).expect("children");
+    let root_dir = store.tree_root_dir(root);
+    drop(store);
+    fs::write(&path, &older).expect("an index the holder has yet to write");
+
+    let holder = crate::ownership::try_acquire(&root_dir).expect("hold the tree");
+    let store = SessionStore::open(temporary.path(), temporary.path()).expect("reopen");
+    assert_eq!(store.children(root).expect("children"), expected);
+    assert_eq!(fs::read(&path).expect("index"), older);
+    drop((store, holder));
+
+    let store = SessionStore::open(temporary.path(), temporary.path()).expect("reopen");
+    assert_eq!(store.children(root).expect("children"), expected);
+    assert_ne!(fs::read(&path).expect("index"), older);
+}
+
 /// Creates a delegated child that stays buffered (published nowhere).
 fn create_buffered_child(store: &SessionStore, root: SessionId) -> SessionId {
     let session_id = SessionId::new_v7();

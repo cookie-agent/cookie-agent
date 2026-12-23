@@ -127,6 +127,28 @@ fn is_canonical_uuid(value: &str) -> bool {
     uuid::Uuid::parse_str(value).is_ok_and(|id| id.hyphenated().to_string() == value)
 }
 
+/// How long [`try_acquire`] waits for a held lock: far longer than
+/// [`is_unheld`] holds one to look, and nothing beside an owner, which holds it
+/// until it exits.
+const LOOK_BUDGET: std::time::Duration = std::time::Duration::from_millis(20);
+
+/// Whether no process, this one included, holds the lock of the tree rooted at
+/// `root_dir`. A lock can only be looked at by taking it, so this takes it and
+/// lets go at once.
+pub fn is_unheld(root_dir: &Path) -> std::io::Result<bool> {
+    let file = match fs::File::open(owner_lock_path(root_dir)) {
+        Ok(file) => file,
+        // Whoever holds a tree's lock made the file.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(true),
+        Err(error) => return Err(error),
+    };
+    let unheld = cookie_agent_models::secure_store::try_lock_once(&file)?;
+    if unheld {
+        cookie_agent_models::secure_store::unlock(&file)?;
+    }
+    Ok(unheld)
+}
+
 /// Classifies ownership of the tree rooted at `root_dir`, taking its lock when
 /// the lock is free.
 pub fn try_acquire(root_dir: &Path) -> std::io::Result<SessionOwnership> {
@@ -149,7 +171,7 @@ pub fn try_acquire(root_dir: &Path) -> std::io::Result<SessionOwnership> {
         options.mode(0o600);
         options.open(path)?
     };
-    match cookie_agent_models::secure_store::try_lock_once(&file) {
+    match cookie_agent_models::secure_store::lock_within_file(&file, LOOK_BUDGET) {
         Ok(true) => {
             #[cfg(unix)]
             repair_unix_lock_permissions(&file)?;
@@ -192,7 +214,7 @@ fn repair_windows_lock_acl(file: &fs::File) -> std::io::Result<()> {
 mod tests {
     use std::{fs, path::Path};
 
-    use super::{SessionOwnership, is_owner_lock_path, owner_lock_path, try_acquire};
+    use super::{SessionOwnership, is_owner_lock_path, is_unheld, owner_lock_path, try_acquire};
 
     #[cfg(unix)]
     #[test]
@@ -250,6 +272,37 @@ mod tests {
         ] {
             assert!(!is_owner_lock_path(&path), "accepted {path:?}");
         }
+    }
+
+    /// Looking at a lock never makes another process take the tree for held.
+    #[test]
+    fn looking_at_a_lock_does_not_keep_anyone_from_taking_it() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let root = directory.path();
+        assert!(is_unheld(root).expect("a tree never locked"));
+        assert!(!owner_lock_path(root).exists(), "looking makes no file");
+        let SessionOwnership::Owned(lock) = try_acquire(root).expect("the lock") else {
+            panic!("the lock is free");
+        };
+        assert!(!is_unheld(root).expect("a held tree"));
+        drop(lock);
+        assert!(is_unheld(root).expect("a released tree"));
+
+        let done = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                    is_unheld(root).expect("a look");
+                    // A look comes with a read of a whole log, never back to back.
+                    std::thread::sleep(std::time::Duration::from_micros(500));
+                }
+            });
+            let taken = (0..1000)
+                .filter(|_| matches!(try_acquire(root), Ok(SessionOwnership::Owned(_))))
+                .count();
+            done.store(true, std::sync::atomic::Ordering::Relaxed);
+            assert_eq!(taken, 1000);
+        });
     }
 
     #[test]

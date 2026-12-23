@@ -8,11 +8,14 @@ use super::*;
 pub struct TreeState {
     /// The one-time bulk child pass completed *and* the engine accepted its
     /// products. Publication order is
-    /// `Unloaded -> Loading -> (products applied + index durable) -> Loaded`:
+    /// `Unloaded -> Loading -> (products applied + index written) -> Loaded`:
     /// a stale fold, a failed pass or a rejected observer never sets this.
     pub(super) loaded: bool,
-    /// A discovery repair has not yet durably refreshed `index.json`.
+    /// A discovery repair has not yet refreshed `index.json`.
     pub(super) index_repair_pending: bool,
+    /// The digest of each entry of `index.json` as this store last wrote or found
+    /// it; `None` before.
+    pub(super) indexed: Option<HashMap<SessionId, u64>>,
     /// Direct children keyed by parent session, covering the whole tree. Edges
     /// come from child `origin` metadata, not from directory nesting: every
     /// descendant of a root is filed one level under `<root>/subagents/`.
@@ -920,7 +923,7 @@ impl SessionStore {
         Err(SessionError::TreeContended(root))
     }
 
-    /// One full turn: fold, install, make the index durable, then hand the
+    /// One full turn: fold, install, write the index, then hand the
     /// products to the engine. `Loaded` is published last, and only if all of it
     /// succeeded (§3.1, review L2).
     pub(super) fn run_tree_load(
@@ -933,8 +936,8 @@ impl SessionStore {
         // tasks of an async worker.
         crate::blocking::off_worker(|| {
             let products = self.fold_tree(root)?;
-            // The cache rewrite stays inside the driver's claim: `Loaded` promises a
-            // durable `index.json` that matches what was installed (§3.4).
+            // The cache rewrite stays inside the driver's claim: `Loaded` promises an
+            // `index.json` that matches what was installed (§3.4).
             self.persist_subagent_index(root)?;
             self.publish_load_products(products, driver)
         })

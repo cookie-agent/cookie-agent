@@ -13,6 +13,7 @@ next version so far.
 
 - Fixed: a finished background call, a subagent's report, and a revert no longer read a long [session](sessions/index.md)'s whole log.
 - Fixed: a session the daemon only reads, such as a subagent you view in a session the daemon holds, saves what its log folds to after the first read, so after an upgrade its later opens no longer read its whole log again each time ([Where sessions are stored](sessions/index.md#where-sessions-are-stored)).
+- Fixed: a [session](sessions/index.md) with hundreds of subagents writes far less to disk as they finish: its list of them is rewritten only when a subagent changed, not each time one leaves memory, and no longer waits for a disk sync.
 - Fixed: requests that open the same paged-out [session](sessions/index.md) at once, such as a client subscribing to it while another resumes it, read its log once between them instead of once each, which took seconds apiece on a large log.
 - Fixed: opening or resuming a session no longer loads every finished background subagent of its tree that already reported, or that ended with a silent reply, reads its whole log, and pages it out again, which made each open in a large tree take seconds and sometimes wait the full 5 seconds for delegation recovery.
 - Fixed: the journal the session list reads is compacted once it grows past a few megabytes, instead of only when a month ends, so the first listing after a daemon start late in a busy month no longer parses tens of megabytes of it ([Where sessions are stored](sessions/index.md#where-sessions-are-stored)).

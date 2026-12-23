@@ -376,6 +376,13 @@ fn count(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
+fn entry_digest(entry: &[u8]) -> u64 {
+    use std::hash::{DefaultHasher, Hasher as _};
+    let mut hasher = DefaultHasher::new();
+    hasher.write(entry);
+    hasher.finish()
+}
+
 /// Persisted child-summary cache (`subagents/index.json`, §3.4). A missing or
 /// corrupt file only means "children unknown until tree load".
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
@@ -3038,8 +3045,7 @@ impl SessionStore {
         };
         // What syncs happens after the exclusive lock, which every other
         // session's writes wait behind (section 4.4 of the store locks spec):
-        // closing the log syncs what no commit point covered, and the
-        // subagent index is a durable write.
+        // closing the log syncs what no commit point covered.
         let Some((projection, reviewer)) = removed else {
             return Ok(false);
         };
@@ -3054,7 +3060,12 @@ impl SessionStore {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .remove(&id);
         if let Some(root) = parent_root {
-            self.persist_subagent_index(root)?;
+            let gate = keyed_gate(&self.index_locks, root);
+            let _rebuilding = gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            // What it left memory as is nearly always what its run's end wrote.
+            if !self.subagent_index_holds(root, id)? {
+                self.persist_subagent_index_locked(root)?;
+            }
         }
         Ok(true)
     }
@@ -4884,9 +4895,11 @@ impl SessionStore {
         self.path_for(SessionLocation::Child { root }, id).is_dir()
     }
 
-    /// Rebuilds and atomically rewrites a root's child-summary cache. Whole-file
-    /// rewrite on purpose (§3.4). Required refreshes are part of the durability
-    /// contract, so callers must handle failures.
+    /// Rebuilds a root's child-summary cache and atomically rewrites it, whole
+    /// (§3.4), when it changed. Nothing syncs it: each entry read is checked
+    /// against its child's own `metadata`, and a missing or damaged file is
+    /// rebuilt. A tree another process holds keeps the file that process wrote,
+    /// unless it leaves out a child.
     fn persist_subagent_index(&self, root: SessionId) -> Result<(), SessionError> {
         // Rebuilt from shared state and written whole: two rebuilds of one
         // root run one at a time, so the later state is the one that lands.
@@ -4904,37 +4917,41 @@ impl SessionStore {
             .get(&root)
             .map(|state| state.terminal_runs.clone())
             .unwrap_or_default();
-        let children = self
-            .tree_members(root)
-            .into_iter()
-            .filter_map(|id| {
-                // Only a published child may be named: the cache is rewritten
-                // from inside tree loads and appends, and an entry for a session
-                // whose directory does not exist yet is exactly the crash-window
-                // staleness startup then has to reject (§3.4, review L10).
-                if !self.is_published_child(root, id) {
-                    return None;
-                }
-                let mut summary = self.cached_summary(id)?;
-                // A seed takes these fields from the child's own `metadata`
-                // cache, not this index. Leave them out so folding an old
-                // tree for a read does not rewrite its index to add them.
-                summary.meta.attachments.clear();
-                summary.meta.last_incoming_message = None;
-                summary.meta.settings = Default::default();
-                Some(IndexedChild {
-                    summary,
-                    terminal_runs: cached.get(&id).cloned().unwrap_or_default(),
-                })
-            })
-            .collect::<Vec<_>>();
+        let holds = self.holds_tree(root);
         let path = self.subagent_index_path(root);
-        if !children.is_empty() || path.is_file() {
-            let index = SubagentIndex {
-                version: SUBAGENT_INDEX_VERSION,
-                children,
+        // A `SubagentIndex`, written one entry at a time to digest each.
+        let mut bytes =
+            format!("{{\"version\":{SUBAGENT_INDEX_VERSION},\"children\":[").into_bytes();
+        let mut indexed = HashMap::new();
+        for id in self.tree_members(root) {
+            let runs = cached.get(&id).cloned().unwrap_or_default();
+            let Some(entry) = self.subagent_index_entry(root, id, runs)? else {
+                continue;
             };
-            write_index_json(&path, &index)?;
+            if !indexed.is_empty() {
+                bytes.push(b',');
+            }
+            bytes.extend_from_slice(&entry);
+            indexed.insert(id, entry_digest(&entry));
+        }
+        bytes.extend_from_slice(b"]}");
+        let (repair, written) = self
+            .trees
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&root)
+            .map(|state| (state.index_repair_pending, state.indexed.clone()))
+            .unwrap_or_default();
+        let unchanged = match written {
+            Some(written) => !repair && written == indexed && path.is_file(),
+            // The first time, as after a restart, the file itself says.
+            None => fs::read(&path).is_ok_and(|held| held == bytes),
+        };
+        if !unchanged
+            && (!indexed.is_empty() || path.is_file())
+            && (repair || !self.held_elsewhere(root))
+        {
+            write_subagent_index(&path, &bytes)?;
             #[cfg(any(test, feature = "test-support"))]
             self.index_writes
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -4946,8 +4963,82 @@ impl SessionStore {
             .get_mut(&root)
         {
             state.index_repair_pending = false;
+            // Another process may write the file of a tree this one does not hold.
+            state.indexed = holds.then_some(indexed);
         }
         Ok(())
+    }
+
+    /// Whether a process other than this one holds the tree rooted at `root`.
+    fn held_elsewhere(&self, root: SessionId) -> bool {
+        let held_here = self
+            .ownership
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .trees
+            .get(&root)
+            .is_some_and(|tree| tree.authority().is_some());
+        !held_here && !crate::ownership::is_unheld(&self.tree_root_dir(root)).unwrap_or(false)
+    }
+
+    /// What `subagents/index.json` holds of the child `id`; `None` for one it
+    /// leaves out.
+    fn subagent_index_entry(
+        &self,
+        root: SessionId,
+        id: SessionId,
+        terminal_runs: BTreeMap<String, SessionStatus>,
+    ) -> Result<Option<Vec<u8>>, SessionError> {
+        // Only a published child may be named: the cache is rewritten
+        // from inside tree loads and appends, and an entry for a session
+        // whose directory does not exist yet is exactly the crash-window
+        // staleness startup then has to reject (§3.4, review L10).
+        if !self.is_published_child(root, id) {
+            return Ok(None);
+        }
+        let Some(mut summary) = self.cached_summary(id) else {
+            return Ok(None);
+        };
+        // A seed takes these fields from the child's own `metadata`
+        // cache, not this index, and its usage from its log. Leave them out so
+        // folding an old tree for a read does not rewrite its index to add them.
+        summary.meta.attachments.clear();
+        summary.meta.last_incoming_message = None;
+        summary.meta.settings = Default::default();
+        summary.usage = None;
+        serde_json::to_vec(&IndexedChild {
+            summary,
+            terminal_runs,
+        })
+        .map(Some)
+        .map_err(|source| SessionError::Json {
+            path: self.subagent_index_path(root),
+            source,
+        })
+    }
+
+    /// Whether `subagents/index.json`, as last written, holds the child `id` as it
+    /// is now. The caller holds the root's index gate.
+    fn subagent_index_holds(&self, root: SessionId, id: SessionId) -> Result<bool, SessionError> {
+        let (written, runs) = {
+            let trees = self
+                .trees
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some(state) = trees.get(&root).filter(|state| !state.index_repair_pending) else {
+                return Ok(false);
+            };
+            (
+                state
+                    .indexed
+                    .as_ref()
+                    .and_then(|indexed| indexed.get(&id).copied()),
+                state.terminal_runs.get(&id).cloned().unwrap_or_default(),
+            )
+        };
+        let entry = self.subagent_index_entry(root, id, runs)?;
+        Ok(entry.map(|entry| entry_digest(&entry)) == written
+            && self.subagent_index_path(root).is_file())
     }
 
     /// Remembers a terminal run status for the delegation registry cache, then
