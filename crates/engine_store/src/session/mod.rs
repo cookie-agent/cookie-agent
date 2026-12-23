@@ -735,6 +735,11 @@ pub struct SessionStore {
     /// [`Self::record_live_waiting`]. Never persisted: a daemon restart ends
     /// every one of them.
     live_waiting: Mutex<HashMap<SessionId, Vec<WaitingOn>>>,
+    /// The agent of each session that no longer exists for it, see
+    /// [`Self::record_agent_missing`]. Never persisted: the engine derives it
+    /// on load and on registry changes (`docs/site/specs/session-setup.md`
+    /// section 7).
+    agent_missing: Mutex<HashMap<SessionId, cookie_agent_protocol::AgentId>>,
     /// The approvals and questions waiting for the user in each session,
     /// folded from the records as they are appended. Never persisted.
     needs_you: needs_you::NeedsYouSessions,
@@ -1055,6 +1060,13 @@ impl SessionStore {
                 },
             ));
         }
+        // A missing agent shows over a recorded hold, which shows again once
+        // it clears.
+        if let Some(agent) = self.agent_missing(meta.session_id) {
+            meta.held = Some(cookie_agent_protocol::Open::Known(
+                cookie_agent_protocol::HeldReason::AgentMissing { agent },
+            ));
+        }
         meta.unread = root && self.unread.contains(meta.session_id);
         meta.pinned = root && self.pinned.contains(meta.session_id);
         let live = self
@@ -1240,6 +1252,35 @@ impl SessionStore {
         previous.unwrap_or_default() != kinds
     }
 
+    /// Records whether `id`'s agent no longer exists for it, and returns
+    /// whether that changed; [`Self::announce_live_waiting`] then tells
+    /// clients.
+    pub fn record_agent_missing(
+        &self,
+        id: SessionId,
+        agent: Option<cookie_agent_protocol::AgentId>,
+    ) -> bool {
+        let mut missing = self
+            .agent_missing
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let previous = match agent.clone() {
+            Some(agent) => missing.insert(id, agent),
+            None => missing.remove(&id),
+        };
+        previous != agent
+    }
+
+    /// The agent `id` names that no longer exists for it, while it does not.
+    #[must_use]
+    pub fn agent_missing(&self, id: SessionId) -> Option<cookie_agent_protocol::AgentId> {
+        self.agent_missing
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&id)
+            .cloned()
+    }
+
     /// Announces `id` with what it waits on now. An evicted session is
     /// announced from its in-memory summary, never reloaded for it.
     pub fn announce_live_waiting(&self, id: SessionId) {
@@ -1296,6 +1337,10 @@ impl SessionStore {
     pub fn forget_live_waiting(&self, deleted: &HashSet<SessionId>) {
         self.needs_you.forget(deleted);
         self.live_waiting
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .retain(|id, _| !deleted.contains(id));
+        self.agent_missing
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .retain(|id, _| !deleted.contains(id));
@@ -1365,6 +1410,7 @@ impl SessionStore {
             publications: publication::Publications::default(),
             index_changes: tokio::sync::broadcast::channel(INDEX_CHANGE_CAPACITY).0,
             live_waiting: Mutex::default(),
+            agent_missing: Mutex::default(),
             needs_you: needs_you::NeedsYouSessions::default(),
             cache_compactions: Mutex::default(),
             wake_delays: Mutex::default(),

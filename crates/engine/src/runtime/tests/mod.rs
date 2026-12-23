@@ -9,6 +9,7 @@ mod acp_onboarding;
 mod acp_templates;
 mod agent_documents;
 mod agent_memory;
+mod agent_missing;
 mod agents;
 mod approvals;
 mod archive;

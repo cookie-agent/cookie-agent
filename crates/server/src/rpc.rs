@@ -488,7 +488,9 @@ pub(crate) fn engine_fault(error: EngineError) -> RpcFault {
         EngineError::UnreadableModelBinding(model) => errors::UNREADABLE_MODEL_BINDING
             .error()
             .field("model", model),
-        EngineError::IneligibleAgent(agent) | EngineError::DisabledAgent(agent) => {
+        EngineError::IneligibleAgent(agent)
+        | EngineError::DisabledAgent(agent)
+        | EngineError::AgentMissing(agent) => {
             errors::AGENT_UNAVAILABLE.error().field("agent", agent)
         }
         EngineError::AgentUnavailable { agent, reason } => errors::AGENT_UNAVAILABLE

@@ -17,27 +17,16 @@ impl Engine {
     /// (`docs/site/specs/session-setup.md` section 6.2): the agent of its
     /// selection as the registry has it now, with that agent's current
     /// permissions and internal agents, running first the model of the run's
-    /// last attempt, else the session's current model. What is gone is
-    /// repaired as a run of the session repairs it.
+    /// last attempt, else the session's current model. A model that is gone
+    /// is repaired as a run of the session repairs it; an agent that is gone
+    /// fails with [`EngineError::AgentMissing`] (section 7).
     pub(crate) fn resolved_run_policy(
         &self,
         projection: &crate::session::SessionProjection,
         run: RunId,
     ) -> Result<FrozenRunPolicy, EngineError> {
         let mut selection = run_selection(projection, run)?;
-        let runtime = self.current_runtime();
-        let current = projection
-            .settings()
-            .model
-            .as_ref()
-            .map(|model| &model.selection)
-            .filter(|current| current.agent == selection.agent)
-            .map(|current| current.model.clone());
-        if let Some(model) = last_attempt_model(projection, run)?
-            .into_iter()
-            .chain(current)
-            .find_map(|model| policy::live_model_selection(&runtime, &model))
-        {
+        if let Some(model) = self.run_model_now(projection, run, &selection)? {
             selection.model = model;
         }
         let memory = self.memory_variables(projection.meta.session_id);
@@ -53,6 +42,29 @@ impl Engine {
         };
         policy.internal_agents = self.freeze_internal_agent_definitions(&policy)?;
         Ok(policy)
+    }
+
+    /// The model `run`'s setup runs first now: the model of its last
+    /// attempt, else the session's current model for the run's agent, when
+    /// it is live.
+    pub(crate) fn run_model_now(
+        &self,
+        projection: &crate::session::SessionProjection,
+        run: RunId,
+        selection: &cookie_agent_protocol::RunSelection,
+    ) -> Result<Option<cookie_agent_protocol::ModelSelection>, EngineError> {
+        let runtime = self.current_runtime();
+        let current = projection
+            .settings()
+            .model
+            .as_ref()
+            .map(|model| &model.selection)
+            .filter(|current| current.agent == selection.agent)
+            .map(|current| current.model.clone());
+        Ok(last_attempt_model(projection, run)?
+            .into_iter()
+            .chain(current)
+            .find_map(|model| policy::live_model_selection(&runtime, &model)))
     }
 
     pub(super) async fn maybe_generate_session_title(
@@ -195,7 +207,11 @@ impl Engine {
         let Some((run, input_through_seq)) = projection.log.state().latest_turn() else {
             return Ok(());
         };
-        let resolved = self.resolved_run_policy(&projection, run)?;
+        // A session whose agent is gone gets no automatic title (section 7).
+        let resolved = match self.resolved_run_policy(&projection, run) {
+            Err(EngineError::AgentMissing(_)) => return Ok(()),
+            resolved => resolved?,
+        };
         let internal = self.internal_agent_policy(
             InternalAgentKind::SessionTitle,
             &resolved,
@@ -235,7 +251,7 @@ fn title_prompt<'a>(
 }
 
 /// The selection `run` started with, by its `run_started`.
-fn run_selection(
+pub(crate) fn run_selection(
     projection: &crate::session::SessionProjection,
     run: RunId,
 ) -> Result<cookie_agent_protocol::RunSelection, EngineError> {

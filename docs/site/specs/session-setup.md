@@ -388,6 +388,10 @@ two changes:
   `session_created` (section 5.3), its agent from its settings, and no
   longer falls back to the default root agent when its agent is gone
   (section 7).
+- **A root session whose agent is gone** is not repaired to the default
+  agent either (`best_effort_root_selection` fails with
+  `EngineError::AgentMissing`); an agent that exists but has no model it
+  can run still is, and so is a selection whose preset is gone.
 
 A retried `session.submit_input` for a run that already started answers
 with that run's `selection` instead of recomputing a continuation from the
@@ -410,15 +414,17 @@ its first model is the one it resolved. `Engine::governing_agent` takes the
 live run's policy, else lays the session's agent's current rules and tool
 exposure over the latest stored snapshot, or, in a log of format 9, which
 stores none, over the agent as the registry resolves it now, with no agent
-rules when the agent is gone. **Until phase 6,** a past run whose agent is gone is repaired as
-admission repairs it, to the default agent. The history views
+rules when the agent is gone. A past run whose agent is gone is not
+repaired to another agent: `resolved_run_policy` fails with
+`EngineError::AgentMissing`, so a session whose agent is gone gets no
+automatic title and `session.compact` is refused, while the handoff's
+outgoing run gives way to the incoming one, as for an ACP agent. The history views
 (`sessions/history.rs`: `session.history`, and the context a delegated child
 inherits) assemble a run of format 8 and older with the binding it recorded
 for its last attempt, so such a log reads as recorded whatever the registry
 has now. A format-9 run records no binding: its last attempt's model is
-bound against the current registry (the first binding of
-`resolved_run_policy`), or the session's current model when that one is
-gone.
+bound against the current registry, or the session's current model when
+that one is gone, whether or not its agent still exists.
 
 **Finding a run's records without reading the whole log.** A run's
 selection and, in format 8, its snapshot come from the projection's runs
@@ -451,6 +457,19 @@ A rename is a delete. A missing preset is handled as today.
 - An agent of the same name coming back clears it: at the next registry
   change for the sessions this process has loaded, at load for the rest,
   and the queued input runs.
+- A pick is a user action: it clears `agent_missing` and runs the queue at
+  once, carried entries included: when a restart carried input over, the
+  pick resumes the restart's hold as Resume does, and the one run that
+  starts takes it all. The agent coming back is not a user
+  action: it only clears `agent_missing`, and whatever hold remains then
+  applies as it does today. A carried queue waits for its Resume, and a
+  queue that was not carried runs. An input queued while the agent was gone
+  runs on the session's current selection when its own agent is still
+  gone, and as queued when that agent came back; a wake of the session
+  (a producer's message, a goal) follows the same rule.
+- `agent_missing` shows over a recorded hold, and the recorded hold shows
+  again once it clears. Plugin and runtime producers are refused with the
+  held refusal, its reason `agent_missing`, and agent mail is refused.
 - A run cut off by a restart ends `interrupted` with the restart notice, as
   today; its inputs stay queued and the session shows `agent_missing`.
 

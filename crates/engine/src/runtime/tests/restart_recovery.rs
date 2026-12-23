@@ -26,7 +26,7 @@ fn events(engine: &Engine, session: SessionId) -> Vec<StoredEvent> {
     engine.inner.store.get(session).unwrap().log.events()
 }
 
-fn outcomes(engine: &Engine, session: SessionId) -> Vec<&'static str> {
+pub(super) fn outcomes(engine: &Engine, session: SessionId) -> Vec<&'static str> {
     events(engine, session)
         .into_iter()
         .filter_map(|event| match event.payload {
@@ -80,7 +80,7 @@ fn restarted(how: RestartHow, subagents: u32) -> Option<Open<HeldReason>> {
 
 /// What `run` was given, in order: each admitted producer message as
 /// `notice` or `message`, and each submitted input as its text.
-fn run_inputs(engine: &Engine, session: SessionId, run: RunId) -> Vec<String> {
+pub(super) fn run_inputs(engine: &Engine, session: SessionId, run: RunId) -> Vec<String> {
     let all = events(engine, session);
     let restart_notices = notices(engine, session)
         .into_iter()
@@ -105,7 +105,7 @@ fn run_inputs(engine: &Engine, session: SessionId, run: RunId) -> Vec<String> {
 }
 
 /// The latest run of `session`.
-fn latest_run(engine: &Engine, session: SessionId) -> RunId {
+pub(super) fn latest_run(engine: &Engine, session: SessionId) -> RunId {
     events(engine, session)
         .into_iter()
         .rev()
@@ -153,7 +153,12 @@ async fn send(
 /// Leaves `session` as a crash leaves it: a run started and given its
 /// input, with, when `inputs`, a message queued behind it and one steered
 /// into it that it never reached, and nothing that ends it.
-fn crash_mid_run(engine: &Engine, session: SessionId, selection: &RunSelection, inputs: bool) {
+pub(super) fn crash_mid_run(
+    engine: &Engine,
+    session: SessionId,
+    selection: &RunSelection,
+    inputs: bool,
+) {
     let projection = engine.inner.store.get(session).unwrap();
     let run = RunId::new_v7();
     let origin = || EventOrigin::new("engine:test").unwrap();
@@ -205,7 +210,7 @@ fn crash_mid_run(engine: &Engine, session: SessionId, selection: &RunSelection, 
 }
 
 /// `fixture`'s engine stopped and a new one opened on its store.
-async fn restart(fixture: &mut Fixture) {
+pub(super) async fn restart(fixture: &mut Fixture) {
     fixture.engine.shutdown().await;
     fixture.engine = reopen_engine(fixture);
 }

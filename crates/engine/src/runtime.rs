@@ -48,6 +48,7 @@ pub(crate) mod acp;
 mod admission;
 pub(crate) mod agent_documents;
 pub(crate) mod agent_md;
+mod agent_missing;
 mod approval;
 pub(crate) mod artifacts;
 pub(crate) mod assets;
@@ -223,6 +224,10 @@ pub enum EngineError {
     UnavailableAgentModel { agent: AgentId, model: ModelKey },
     #[error("agent `{0}` is disabled")]
     DisabledAgent(AgentId),
+    /// The session's agent no longer exists for it
+    /// (`docs/site/specs/session-setup.md` section 7).
+    #[error("this session's agent `{0}` no longer exists; pick another agent to go on")]
+    AgentMissing(AgentId),
     /// An agent that cannot run now, with why
     /// (`docs/site/specs/acp-onboarding.md` section 8).
     #[error("agent `{agent}` cannot run: {reason}")]
@@ -2122,6 +2127,8 @@ impl Engine {
         self.inner
             .published_runtime
             .store(Arc::clone(&publication.runtime));
+        // A session's agent may have gone or come back (setup spec 7).
+        self.refresh_agents_missing();
         self.publish_onboarding_state(&publication.runtime.models);
         let _ = self
             .inner

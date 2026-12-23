@@ -40,8 +40,8 @@ impl Engine {
             Some(stored) => (*stored).clone(),
             // A log of history format 9 froze no agent: the base is the
             // session's agent as the registry resolves it now, or, for one
-            // that is gone, the default agent admission would repair it to,
-            // whose rules are then dropped.
+            // that is gone, the default agent's snapshot under the gone
+            // agent's name, whose rules are then dropped (section 7).
             None => {
                 let agents = agents
                     .as_deref()

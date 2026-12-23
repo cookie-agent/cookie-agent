@@ -342,6 +342,7 @@ impl Engine {
                 });
         }
         self.refresh_live_waiting(session);
+        self.refresh_agent_missing(session);
         self.reconcile_goal_registration(session, harvested.as_ref())?;
         self.record_recovery_diagnostics(session)?;
         if self
@@ -364,6 +365,12 @@ impl Engine {
             // sent to it waits for the run that starts with its brief.
             || self.delegation_not_started(session)
         {
+            return Ok(());
+        }
+        // Nothing starts a run of a session whose agent is gone: what waits
+        // in it goes on once an agent is picked or the agent comes back
+        // (`docs/site/specs/session-setup.md` section 7).
+        if self.inner.store.agent_missing(session).is_some() {
             return Ok(());
         }
         // Nothing that could only fail a run is left to start one.
@@ -695,13 +702,19 @@ impl Engine {
                 )
             })
             .and(goal.selection.clone());
-        let selection = goal_selection.unwrap_or_else(|| {
+        let mut selection = goal_selection.unwrap_or_else(|| {
             state
                 .model()
                 .selection
                 .clone()
                 .unwrap_or_else(|| projection.meta.creation_selection.clone())
         });
+        // A root whose agent was gone runs on the agent picked since
+        // (`docs/site/specs/session-setup.md` section 7).
+        if matches!(projection.meta.origin, SessionOrigin::Root) && self.root_agent_gone(&selection)
+        {
+            selection = self.session_model_selection(session)?;
+        }
         {
             let mut registry = self
                 .inner
@@ -1641,7 +1654,9 @@ impl Engine {
         // until it is resumed; the engine's own reports wait in it
         // (`docs/site/specs/held-sessions.md` section 2).
         if matches!(authority.owner, ProducerOwner::External { .. })
-            && let Some(reason) = self.held_reason(session)
+            && let Some(reason) = self
+                .agent_missing_reason(session)
+                .or_else(|| self.held_reason(session))
         {
             return Err(EngineError::Producer(format!(
                 "the session is held ({}); it takes messages again once the user resumes it",
@@ -1902,6 +1917,17 @@ impl Engine {
             &self.inner.config.load().runtime.messaging,
         )
         .map_err(|refusal| refusal.error(&self.message_label(session)))?;
+        // A root whose agent is gone takes no mail (setup spec, section 7).
+        if let Some(reason) = self.agent_missing_reason(session) {
+            return Err(super::api::messaging_error(
+                super::api::MESSAGE_RECIPIENT_HELD,
+                format!(
+                    "the session is held ({}), so nothing was sent; it takes mail once the \
+                     user picks another agent for it",
+                    held_text(&reason)
+                ),
+            ));
+        }
         // Mail to a held session resumes it when its parent sends it, and is
         // refused from any other agent (`docs/site/specs/held-sessions.md`).
         if let Some(reason) = self.held_reason(session) {
@@ -2542,14 +2568,27 @@ fn held_text(reason: &Open<HeldReason>) -> String {
             format!("its runs failed {failures} times in a row")
         }
         Open::Known(HeldReason::Restarted { .. }) => "interrupted by a daemon restart".to_owned(),
+        Open::Known(HeldReason::AgentMissing { agent }) => {
+            format!("its agent `{agent}` no longer exists")
+        }
         _ => "held".to_owned(),
     }
 }
 
 impl Engine {
-    /// Why `session`'s automatic runs are held, while they are.
+    /// Why `session`'s automatic runs are held, while they are, as its log
+    /// records it.
     pub(in crate::runtime) fn held_reason(&self, session: SessionId) -> Option<Open<HeldReason>> {
         self.inner.store.get(session).ok()?.meta.held.clone()
+    }
+
+    /// `agent_missing`, while `session`'s agent is gone (setup spec,
+    /// section 7).
+    fn agent_missing_reason(&self, session: SessionId) -> Option<Open<HeldReason>> {
+        self.inner
+            .store
+            .agent_missing(session)
+            .map(|agent| Open::Known(HeldReason::AgentMissing { agent }))
     }
 
     /// Whether something could start a run of `session` on its own: a

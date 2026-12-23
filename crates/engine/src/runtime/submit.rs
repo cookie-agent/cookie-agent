@@ -54,6 +54,17 @@ impl Engine {
             if let Some(done) = self.submitted_input(session, &params.client_run_id)? {
                 return Ok(done);
             }
+            // While the session's agent is gone, input on it waits in its
+            // queue, which a pick or the agent's return runs (setup spec 7).
+            if let Some(agent) = self.agent_missing_now(session)
+                && params
+                    .selection
+                    .as_ref()
+                    .is_none_or(|selection| selection.agent == agent)
+                && let Some(queued_seq) = self.queue_input(&params, origin.clone(), true).await?
+            {
+                return Ok(SessionSubmitInputResult::Queued { queued_seq });
+            }
             if let Some(run_id) = self.running_run(session)? {
                 match params.mode {
                     InputDelivery::Steer => {
@@ -86,7 +97,9 @@ impl Engine {
                         }
                     }
                     InputDelivery::Queue => {
-                        if let Some(queued_seq) = self.queue_input(&params, origin.clone()).await? {
+                        if let Some(queued_seq) =
+                            self.queue_input(&params, origin.clone(), false).await?
+                        {
                             return Ok(SessionSubmitInputResult::Queued { queued_seq });
                         }
                     }
@@ -209,6 +222,11 @@ impl Engine {
                     settled_fallback: false,
                 });
             })?;
+            // Picking an agent for a session whose agent is gone runs what
+            // waits in it (`docs/site/specs/session-setup.md` section 7).
+            if engine.refresh_agent_missing(session) {
+                engine.spawn_go_on(session, Some(origin));
+            }
             Ok(true)
         })
         .await
@@ -273,7 +291,9 @@ impl Engine {
             let Ok(projection) = self.inner.store.get(session) else {
                 return;
             };
-            if projection.status == SessionStatus::Running {
+            if projection.status == SessionStatus::Running
+                || self.agent_missing_now(session).is_some()
+            {
                 return;
             }
             let state = projection.log.state();
@@ -283,9 +303,18 @@ impl Engine {
             if state.queue().carried() {
                 return;
             }
-            let Some(head) = state.queue().head().cloned() else {
+            let Some(mut head) = state.queue().head().cloned() else {
                 return;
             };
+            // An input queued while its agent was gone runs on the agent
+            // picked since.
+            if matches!(
+                projection.meta.origin,
+                cookie_agent_protocol::SessionOrigin::Root
+            ) && self.root_agent_gone(&head.selection)
+            {
+                head.selection = self.current_selection(session).unwrap_or(head.selection);
+            }
             let origin = head
                 .origin
                 .clone()
@@ -316,8 +345,9 @@ impl Engine {
                 // won the race keeps the queue waiting for its completion.
                 Ok(_) | Err(EngineError::SessionRunning(_)) => return,
                 // A restart that is due: the queue waits for the restarted
-                // daemon, which drains it when the session resumes.
-                Err(EngineError::Restarting) => return,
+                // daemon, which drains it when the session resumes. One
+                // whose agent went meanwhile waits for a pick.
+                Err(EngineError::Restarting | EngineError::AgentMissing(_)) => return,
                 // A plugin took the input: drop it and try the next one.
                 Err(EngineError::InputHandled(_)) => {
                     self.append(
@@ -357,11 +387,13 @@ impl Engine {
     }
 
     /// Appends `params` to the session's queue on its actor, or returns
-    /// `None` when no run is active to queue behind.
+    /// `None` when no run is active to queue behind, unless the session's
+    /// agent is gone (`agent_missing`), when it queues while idle too.
     async fn queue_input(
         &self,
         params: &SessionSubmitInputParams,
         origin: EventOrigin,
+        agent_missing: bool,
     ) -> Result<Option<u64>, EngineError> {
         let session = params.session;
         let selection = match &params.selection {
@@ -374,7 +406,9 @@ impl Engine {
         self.on_actor(session, move |engine| {
             let _input_artifacts = input_artifacts;
             let projection = engine.inner.store.get(session)?;
-            if running_run_of(&projection).is_none() {
+            if running_run_of(&projection).is_none()
+                && !(agent_missing && engine.inner.store.agent_missing(session).is_some())
+            {
                 return Ok(None);
             }
             let state = projection.log.state();

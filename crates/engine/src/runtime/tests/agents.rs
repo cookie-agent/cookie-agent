@@ -954,16 +954,18 @@ async fn history_selections_fall_back_best_effort_and_explicit_ones_stay_strict(
     let mut gone_preset = selection.clone();
     gone_preset.preset = Some("retired".into());
     assert_eq!(repair(&gone_preset), selection);
-    // An agent that is gone falls back to the default agent and its model.
+    // An agent that is gone is not repaired: the session waits for the user
+    // to pick another (section 7).
     let gone_agent = RunSelection {
         agent: AgentId::new("retired").expect("agent"),
         model: missing_model,
         preset: None,
         acp_runtime: None,
     };
-    let repaired = repair(&gone_agent);
-    assert_eq!(repaired.agent.as_str(), "primary");
-    assert_eq!(repaired.model, selection.model);
+    assert!(matches!(
+        crate::policy::best_effort_root_selection(&runtime, &gone_agent),
+        Err(crate::EngineError::AgentMissing(agent)) if agent.as_str() == "retired"
+    ));
 
     // An explicit request that differs from the session's history is not
     // repaired: naming a missing agent still fails.

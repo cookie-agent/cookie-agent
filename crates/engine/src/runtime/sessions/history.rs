@@ -116,13 +116,19 @@ impl Engine {
                 _ => None,
             },
         };
+        // A run of history format 9 records no binding: its model as the
+        // registry binds it now, whether or not its agent still exists.
         let Some(agent) = frozen else {
-            return self
-                .resolved_run_policy(projection, run)?
-                .selected_suffix
-                .into_iter()
-                .next()
-                .ok_or(EngineError::NoRunnableModel);
+            let selection = crate::runtime::titles::run_selection(projection, run)?;
+            let model = self
+                .run_model_now(projection, run, &selection)?
+                .ok_or(EngineError::NoRunnableModel)?;
+            let runtime = self.current_runtime();
+            return crate::model_snapshots::binding_for_selection(
+                &runtime.current_manifest,
+                &runtime.models,
+                &model,
+            );
         };
         let index = active_fallback_index(projection, run)?;
         let binding = agent

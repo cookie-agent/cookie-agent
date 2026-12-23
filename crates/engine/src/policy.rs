@@ -321,12 +321,27 @@ pub(crate) fn default_root_agent(registry: &AgentRegistry) -> Option<&ResolvedAg
         .or_else(|| runnable().next())
 }
 
+/// Whether `agent` no longer exists for a root session in `agents`
+/// (`docs/site/specs/session-setup.md` section 7): it is not there, or is
+/// disabled, or is of a mode a root cannot run.
+pub(crate) fn root_agent_gone(agents: &AgentRegistry, agent: &protocol::AgentId) -> bool {
+    agents.get(agent).is_none_or(|resolved| {
+        !resolved.document.frontmatter.enabled
+            || !matches!(
+                resolved.document.frontmatter.mode,
+                cookie_agent_config::AgentMode::Primary | cookie_agent_config::AgentMode::All
+            )
+    })
+}
+
 /// Repairs a root selection against the live runtime instead of failing. A
 /// selection carried over from history may name a preset, agent, model, or
 /// variant that no longer exists: an unknown preset falls back to the shared
-/// agents, an agent that cannot run as root to the default agent, and a model
-/// that is gone (or any model, once the agent changed) to the agent's default
-/// model. The transcript keeps showing what earlier turns actually used.
+/// agents, an agent that exists but cannot run as root to the default agent,
+/// and a model that is gone (or any model, once the agent changed) to the
+/// agent's default model. An agent that is gone fails with
+/// [`EngineError::AgentMissing`] (section 7). The transcript keeps showing
+/// what earlier turns actually used.
 pub(crate) fn best_effort_root_selection(
     runtime: &PublishedRuntime,
     selection: &protocol::RunSelection,
@@ -335,6 +350,9 @@ pub(crate) fn best_effort_root_selection(
         Ok(agents) => (agents, selection.preset.clone()),
         Err(_) => (runtime.agents_for_preset(None)?, None),
     };
+    if preset == selection.preset && root_agent_gone(&agents, &selection.agent) {
+        return Err(EngineError::AgentMissing(selection.agent.clone()));
+    }
     // An ACP agent is never swapped for another: when its runtime is away,
     // the run is refused instead (`docs/site/specs/acp-agents.md`
     // section 3).
