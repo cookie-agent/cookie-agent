@@ -49,6 +49,14 @@ textual reference may name a manifest before it exists; a separate bounded
 list tracks these cases. If Cookie cannot account for all of them, it pauses
 collection for that tree rather than deleting on a guess.
 
+A journal past 256 KiB that is also more than four times what it needs is
+compacted when its session's `state.json` is written, as at a checkpoint
+(2026-12-23): one rename puts a fresh journal in its place that names each
+live file once, at the earliest event naming it. A revert only ever removes
+the latest events, so a file stays owned for as long as the earliest one
+stays, and the later mentions decide nothing. A crash leaves the old journal
+or the new, which own the same.
+
 The list of cleanup candidates survives restart. The daemon checks a page at
 a time and leaves a candidate in place while a durable owner or a live upload
 protects it. The last 64 finished background jobs also keep the output they

@@ -4357,6 +4357,15 @@ impl EventLog {
         Ok(ArtifactJournalGuard(state))
     }
 
+    /// Compacts the log's artifact owner journal when it far outgrew what it
+    /// says. The caller proved this process writes the log.
+    pub(crate) fn compact_artifact_owners(&self) -> Result<(), EventLogError> {
+        match self.artifact_owners()?.as_mut() {
+            Some(journal) => journal.compact(&self.path),
+            None => Ok(()),
+        }
+    }
+
     fn write_owned_record(
         &self,
         journal: Option<&mut artifact_owners::Journal>,

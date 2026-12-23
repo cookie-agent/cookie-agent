@@ -6,6 +6,12 @@
 //! syncs its owner commit. The intent is replaceable after that commit. On
 //! recovery we compare journal heads and redo using only offsets, lengths and
 //! bytes in the intent, never records read from the log.
+//!
+//! A journal that far outgrew what it says is compacted: one rename replaces it
+//! with a header of the live owners, less the later mentions of a digest an
+//! earlier record names, since a cut only ever removes the latest records. The
+//! header's generation is the last commit's ID, which tells the intent still
+//! beside it apart from one to redo.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -23,6 +29,11 @@ pub(crate) mod stamp;
 const INDEX: &str = ".artifact-owners";
 const INTENT: &str = ".artifact-owners.pending";
 const FORMAT: u32 = 1;
+
+/// A journal is compacted once it is longer than this and than
+/// [`COMPACT_RATIO`] times what it would be compacted.
+const COMPACT_ABOVE: u64 = 256 * 1024;
+const COMPACT_RATIO: u64 = 4;
 
 type Digests = BTreeSet<String>;
 pub(crate) type Snapshot = BTreeMap<u64, Digests>;
@@ -151,18 +162,7 @@ impl Journal {
             head: initial.hash,
             last: generation,
             length,
-            owners: owners
-                .into_iter()
-                .map(|(seq, digests)| {
-                    (
-                        seq,
-                        Owner {
-                            _introduced: generation,
-                            digests,
-                        },
-                    )
-                })
-                .collect(),
+            owners: initial_owners(generation, owners),
             synced_values: Digests::new(),
             uncertain: false,
         };
@@ -189,9 +189,10 @@ impl Journal {
         if intent.is_none() && state.last != generation {
             return Err(invalid("artifact owner commit is missing its intent"));
         }
+        // A compacted journal no longer holds the commit its intent is of.
         if let Some(intent) = intent
             .as_ref()
-            .filter(|intent| intent.commit.id == state.last)
+            .filter(|intent| intent.commit.id == state.last && state.last != generation)
             && Frame::encode(&intent.commit)?.hash != state.head
         {
             return Err(invalid("artifact owner intent disagrees with its commit"));
@@ -341,6 +342,49 @@ impl Journal {
         self.apply(commit, frame.hash)
     }
 
+    /// Compacts the journal when it far outgrew what it says. A crash leaves the
+    /// old one or the new, which own the same through any later cut.
+    pub(super) fn compact(&mut self, log: &Path) -> Result<(), EventLogError> {
+        let length = fs::metadata(log.with_file_name(INDEX))
+            .map_err(|source| index_error(log, source))?
+            .len();
+        if self.uncertain || length <= COMPACT_ABOVE {
+            return Ok(());
+        }
+        let mut named = Digests::new();
+        let mut owners = Snapshot::new();
+        for (seq, owner) in &self.owners {
+            let first = owner
+                .digests
+                .iter()
+                .filter(|digest| named.insert((*digest).clone()))
+                .cloned()
+                .collect::<Digests>();
+            if !first.is_empty() {
+                owners.insert(*seq, first);
+            }
+        }
+        let initial = Initial {
+            version: FORMAT,
+            generation: self.last,
+            length: self.length,
+            owners,
+        };
+        let frame = Frame::encode(&initial).map_err(|source| index_error(log, source))?;
+        if length / COMPACT_RATIO <= frame.data.len() as u64 {
+            return Ok(());
+        }
+        if let Err(error) = atomic_write(log, INDEX, &frame) {
+            // Whether the rename landed decides what the next commit chains to.
+            self.uncertain = !Self::load(log, false)
+                .is_ok_and(|journal| journal.is_some_and(|journal| journal.head == self.head));
+            return Err(error);
+        }
+        self.head = frame.hash;
+        self.owners = initial_owners(initial.generation, initial.owners);
+        Ok(())
+    }
+
     fn validate_change(&self, commit: &Commit) -> io::Result<()> {
         if commit.previous != self.head || commit.id == self.last {
             return Err(invalid("broken artifact owner journal chain"));
@@ -405,6 +449,21 @@ impl Journal {
         self.length = commit.length;
         Ok(())
     }
+}
+
+fn initial_owners(generation: SessionId, owners: Snapshot) -> BTreeMap<u64, Owner> {
+    owners
+        .into_iter()
+        .map(|(seq, digests)| {
+            (
+                seq,
+                Owner {
+                    _introduced: generation,
+                    digests,
+                },
+            )
+        })
+        .collect()
 }
 
 pub(super) struct Pending(Commit);
@@ -690,6 +749,177 @@ mod tests {
                 Digests::from([shared, new_grant])
             );
         }
+    }
+
+    /// A log of ten records of ten bytes, whose journal records at 2 to 9 the
+    /// same thousand digests, at 5 one more, and at 9 another; its last commit's
+    /// intent is beside it.
+    fn repetitive(dir: &Path) -> (PathBuf, Journal, [String; 3]) {
+        let log = dir.join("events.jsonl");
+        fs::write(&log, "record  0\n").unwrap();
+        initialize(&log, 10, Snapshot::new()).unwrap();
+        let mut journal = contents(&log);
+        let shared = (0..1000)
+            .map(|index| blobs::digest(format!("shared {index}").as_bytes()))
+            .collect::<Digests>();
+        let [middle, last] = ["middle", "last"].map(|name| blobs::digest(name.as_bytes()));
+        for seq in 2..=9 {
+            let mut digests = shared.clone();
+            digests.extend((seq == 5).then(|| middle.clone()));
+            digests.extend((seq == 9).then(|| last.clone()));
+            append(&log, &mut journal, seq, digests);
+        }
+        let first = shared.first().unwrap().clone();
+        (log, journal, [first, middle, last])
+    }
+
+    fn append(log: &Path, journal: &mut Journal, seq: u64, digests: Digests) {
+        let before = fs::metadata(log).unwrap().len();
+        let record = format!("record {seq:2}\n");
+        let pending = journal
+            .append(log, before, seq, digests, record.as_bytes())
+            .unwrap();
+        let mut file = OpenOptions::new().append(true).open(log).unwrap();
+        file.write_all(record.as_bytes()).unwrap();
+        journal.commit(log, pending).unwrap();
+    }
+
+    fn cut(log: &Path, journal: &mut Journal, through: u64) {
+        let after = through * 10;
+        let pending = journal.cut(log, through, after).unwrap();
+        let file = OpenOptions::new().write(true).open(log).unwrap();
+        file.set_len(after).unwrap();
+        journal.commit(log, pending).unwrap();
+    }
+
+    #[test]
+    fn a_compacted_journal_owns_the_same_after_any_cut() {
+        for through in [1, 4, 5, 8] {
+            // Compacted, reopened or not, against the same journal left alone.
+            let [plain, live, reopened] = [0, 1, 2].map(|kind| {
+                let dir = tempfile::tempdir().unwrap();
+                let (log, mut journal, _) = repetitive(dir.path());
+                let whole = committed_digests(&log).unwrap();
+                let length = fs::metadata(path(&log)).unwrap().len();
+                if kind > 0 {
+                    journal.compact(&log).unwrap();
+                    assert!(fs::metadata(path(&log)).unwrap().len() < length / 4);
+                    assert_eq!(committed_digests(&log).unwrap(), whole);
+                    let held = |journal: &Journal| {
+                        journal
+                            .owners
+                            .values()
+                            .map(|owner| owner.digests.len())
+                            .sum::<usize>()
+                    };
+                    assert_eq!(held(&journal), 1002, "one mention of each");
+                }
+                if kind == 2 {
+                    journal = contents(&log);
+                }
+                cut(&log, &mut journal, through);
+                let cut_to = committed_digests(&log).unwrap();
+                // The sequences the cut freed are used again.
+                let again = blobs::digest(b"again");
+                append(&log, &mut journal, through + 1, Digests::from([again]));
+                assert_eq!(
+                    contents(&log).digests(),
+                    committed_digests(&log).unwrap(),
+                    "the journal reopens"
+                );
+                (cut_to, committed_digests(&log).unwrap())
+            });
+            assert_eq!(live, plain, "cut through {through}");
+            assert_eq!(reopened, plain, "cut through {through}, reopened");
+        }
+    }
+
+    #[test]
+    fn a_crash_around_a_compaction_keeps_every_owner() {
+        let dir = tempfile::tempdir().unwrap();
+        let (log, mut journal, [shared, middle, last]) = repetitive(dir.path());
+        let whole = committed_digests(&log).unwrap();
+        assert!(
+            [&shared, &middle, &last]
+                .iter()
+                .all(|digest| whole.contains(*digest))
+        );
+        let old = fs::read(path(&log)).unwrap();
+        journal.compact(&log).unwrap();
+        let new = fs::read(path(&log)).unwrap();
+
+        // Before the rename: the old journal, and a temporary perhaps torn.
+        fs::write(path(&log), &old).unwrap();
+        let stage = log.with_file_name(format!("{INDEX}.{}.tmp", SessionId::new_v7()));
+        fs::write(&stage, &new[..new.len() / 2]).unwrap();
+        assert_eq!(committed_digests(&log).unwrap(), whole);
+        assert_eq!(contents(&log).digests(), whole);
+
+        // After it: the new one, beside the intent of a commit it folded in.
+        fs::write(path(&log), &new).unwrap();
+        assert!(log.with_file_name(INTENT).exists());
+        assert_eq!(committed_digests(&log).unwrap(), whole);
+        assert_eq!(contents(&log).digests(), whole);
+
+        // Then amid the first append after it, which the next open finishes.
+        let mut journal = contents(&log);
+        let added = blobs::digest(b"added");
+        let before = fs::metadata(&log).unwrap().len();
+        let pending = journal
+            .append(
+                &log,
+                before,
+                10,
+                Digests::from([added.clone()]),
+                b"record 10\n",
+            )
+            .unwrap();
+        drop((journal, pending));
+        assert!(committed_digests(&log).is_err(), "not a deletion proof");
+        let mut finished = whole.clone();
+        finished.insert(added);
+        assert_eq!(contents(&log).digests(), finished);
+        assert_eq!(committed_digests(&log).unwrap(), finished);
+
+        // A commit lost after it is still found out.
+        let mut journal = contents(&log);
+        append(&log, &mut journal, 11, Digests::from([shared]));
+        fs::write(path(&log), &new).unwrap();
+        assert!(committed_digests(&log).is_err());
+    }
+
+    #[test]
+    fn a_compaction_that_fails_leaves_the_journal_writable() {
+        let dir = tempfile::tempdir().unwrap();
+        let (log, mut journal, _) = repetitive(dir.path());
+        let whole = committed_digests(&log).unwrap();
+        let small = tempfile::tempdir().unwrap();
+        let other = small.path().join("events.jsonl");
+        fs::write(&other, PREFIX).unwrap();
+        initialize(&other, PREFIX.len() as u64, Snapshot::new()).unwrap();
+        let before = fs::read(path(&other)).unwrap();
+        contents(&other).compact(&other).unwrap();
+        assert_eq!(fs::read(path(&other)).unwrap(), before, "too short to gain");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = |mode| fs::set_permissions(dir.path(), fs::Permissions::from_mode(mode));
+            mode(0o500).unwrap();
+            let failed = journal.compact(&log);
+            mode(0o700).unwrap();
+            if failed.is_ok() {
+                return; // Root writes anywhere.
+            }
+        }
+        assert_eq!(committed_digests(&log).unwrap(), whole);
+        append(
+            &log,
+            &mut journal,
+            10,
+            Digests::from([blobs::digest(b"after")]),
+        );
+        assert_eq!(committed_digests(&log).unwrap().len(), whole.len() + 1);
     }
 
     #[test]

@@ -2305,6 +2305,7 @@ impl SessionStore {
                     SESSION_META_FILE,
                     SETTINGS_FILE,
                     child_recovery::FILE,
+                    "artifact-owners",
                 ],
             );
         }

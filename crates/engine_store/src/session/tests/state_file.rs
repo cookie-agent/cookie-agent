@@ -377,3 +377,88 @@ fn an_owned_open_sweeps_the_temporaries_a_crash_left() {
     assert!(in_flight.exists(), "a write in flight");
     assert!(other.exists(), "what no cache write names so");
 }
+
+/// The artifact owner journal is compacted as the state file is written. What it
+/// owned stays through cleanups, until a revert takes the first record naming it.
+#[test]
+fn a_state_write_compacts_the_artifact_owners_and_cleanup_keeps_what_they_own() {
+    use crate::events::{artifact_owners, blobs};
+    let temporary = private_tempdir();
+    let (root, _) = golden_acp_tree(&temporary);
+    let store = store_in(&temporary);
+    store.open_for_write(root).expect("an adoption");
+    let log = store.session_dir(root).join(EVENTS_FILE);
+    let blob_dir = blobs::tree_blob_dir(&log);
+    let digest = |name: &str| blobs::digest(name.as_bytes());
+    let entries = (0..1000)
+        .map(|index| cookie_agent_protocol::FolderEntry {
+            path: format!("{index}.txt"),
+            sha256: digest(&format!("file {index}")),
+            byte_length: 1,
+            media_type: "text/plain".into(),
+        })
+        .collect();
+    let folder = cookie_agent_protocol::FolderManifest::new("0.txt".into(), entries)
+        .expect("a folder")
+        .to_canonical_json();
+    let folder_digest = blobs::digest(&folder);
+    blobs::write_synced(
+        &blob_dir,
+        &blobs::Blobs::from([
+            (folder_digest.clone(), folder),
+            (digest("file 7"), b"file 7".to_vec()),
+            (digest("abandoned"), b"abandoned".to_vec()),
+        ]),
+    )
+    .expect("the blobs");
+    for name in ["file 7", "abandoned"] {
+        store
+            .queue_artifact_candidate(root, &digest(name))
+            .expect("a candidate");
+    }
+    let mentions = (0..8)
+        .map(|index| {
+            let mention = EventPayload::UserInputQueued {
+                content: format!("artifact://sha256/{folder_digest}").into(),
+                selection: crate::test_support::run_selection("test"),
+                client_run_id: ClientRunId::new(format!("mention-{index}")).unwrap(),
+            };
+            let event = store.append(root, None, test_origin(), mention);
+            event.expect("a record naming the folder").seq
+        })
+        .collect::<Vec<_>>();
+    let journal = artifact_owners::path(&log);
+    let length = || fs::metadata(&journal).expect("the journal").len();
+    let owned = || artifact_owners::committed_digests(&log).expect("the owners");
+    let (long, whole) = (length(), owned());
+    assert!(
+        store
+            .artifact_is_reachable(root, &digest("file 7"))
+            .unwrap()
+    );
+
+    assert!(store.evict(root).expect("an eviction"));
+    assert!(length() * 4 < long, "{} of {long} bytes", length());
+    assert_eq!(owned(), whole);
+    assert_eq!(
+        store.reap_artifact_candidates(root, 16, |_| false).unwrap(),
+        1,
+        "the abandoned one"
+    );
+    assert!(blob_dir.join(digest("file 7")).is_file());
+
+    // The first record that names the folder is left: it still owns the file.
+    store.open_for_write(root).expect("an adoption");
+    store.truncate(root, mentions[0]).expect("a revert");
+    assert_eq!(owned(), whole);
+    assert_eq!(
+        store.reap_artifact_candidates(root, 16, |_| false).unwrap(),
+        0
+    );
+    store.truncate(root, mentions[0] - 1).expect("a revert");
+    assert_eq!(
+        store.reap_artifact_candidates(root, 16, |_| false).unwrap(),
+        1
+    );
+    assert!(!blob_dir.join(digest("file 7")).exists());
+}

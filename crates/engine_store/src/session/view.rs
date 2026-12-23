@@ -439,7 +439,8 @@ impl SessionStore {
     /// section 4.2). Only the owner writes it, a log that should have none is left
     /// alone, and appends are held off only while what it holds is copied: the
     /// file is written outside every lock. A failure is only logged: the file is
-    /// not needed.
+    /// not needed. The log's artifact owner journal is compacted then too, under
+    /// the session's slot as an append writes it.
     pub(super) fn refresh_state(&self, id: SessionId, due: impl FnOnce(&EventLog) -> bool) {
         if !self.is_owned(id) {
             return;
@@ -462,6 +463,12 @@ impl SessionStore {
                     .get_resident(id)
                     .filter(|session| Arc::ptr_eq(&session.log, &log))
                     .and_then(|session| log.state_file(&session));
+                if state.is_some()
+                    && self.is_owned(id)
+                    && let Err(error) = log.compact_artifact_owners()
+                {
+                    eprintln!("session {id}: its artifact owners were not compacted: {error}");
+                }
                 (state, cuts)
             };
             let Some(state) = state else {
