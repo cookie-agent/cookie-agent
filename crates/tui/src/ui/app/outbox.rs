@@ -129,6 +129,14 @@ impl App {
                 self.pending_fallback_resets.remove(&key);
             }
         }
+        match cookie_agent_client_state::ownership::owned_after_send(&result) {
+            // A settled subagent shown as a snapshot goes live.
+            Some(true) if self.owned_sessions.insert(session_id) => {
+                self.subscribe_session(session_id, SubscribeIntent::Follow);
+            }
+            Some(false) => self.classify_again_background(session_id),
+            _ => {}
+        }
         let refused = result
             .as_ref()
             .err()

@@ -14,7 +14,7 @@ use cookie_agent_client_state::{
     ComposerInput, DeliveryOutcome, EventLevel, FullContentState, RuntimeState, StateStore,
     model_draft::{DRAFT_PUBLISH_DELAY, DraftPublish, draft_to_show},
     outbox::Message,
-    ownership::{SessionOwnershipOutcome, classify_session},
+    ownership::{SessionOwnershipOutcome, classify_session, resumes_on_open},
     queue_box::{QueueRow, QueueRowAction, queue_rows},
     subscriptions::{
         SUBSCRIPTION_RETRY_DELAY, Subscribe, SubscribeIntent, SubscriptionOutcome, Subscriptions,
@@ -1274,7 +1274,9 @@ impl Workspace {
                 .expect("the subscriptions live");
             self.send_subscribe(subscribe);
             // Owned again, the snapshot subscription becomes live.
-            self.classify_again(session_id);
+            if self.resumes_on_open(session_id) {
+                self.classify_again(session_id);
+            }
             // A replay that never says it ended leaves no "Syncing…" up.
             set_timeout(
                 move || {
@@ -2262,7 +2264,14 @@ impl Workspace {
         self.usage.set(None);
         self.user_menu.set(None);
         self.text_menu.set(None);
-        let generation = self.begin_ownership_classification(session_id);
+        // A settled subagent is only shown: the daemon takes it for the
+        // first input sent to it.
+        let resumes = self.resumes_on_open(session_id);
+        let generation = if resumes {
+            self.begin_ownership_classification(session_id)
+        } else {
+            self.next_ownership_generation()
+        };
         let connection = self.connection.get_value();
         // A root still being asked for is recorded once the daemon
         // answers, rather than as the tree shown before.
@@ -2301,12 +2310,58 @@ impl Workspace {
             }
             return;
         };
+        if !resumes {
+            return;
+        }
         spawn_local(async move {
             let outcome = classify_session(&client, session_id).await;
             if self.is_current(connection) {
                 self.apply_ownership_classification(session_id, generation, outcome);
             }
         });
+    }
+
+    /// Whether opening `session_id` resumes it
+    /// ([`cookie_agent_client_state::ownership::resumes_on_open`]), as the
+    /// page last heard of it.
+    fn resumes_on_open(self, session_id: SessionId) -> bool {
+        if let Some(resumes) = self.live_metas.with_untracked(|metas| {
+            metas
+                .get(&session_id)
+                .map(|meta| resumes_on_open(Some(meta)))
+        }) {
+            return resumes;
+        }
+        self.tree.with_untracked(|tree| {
+            resumes_on_open(
+                tree.as_ref()
+                    .and_then(|tree| crate::tree::find(tree, session_id)),
+            )
+        })
+    }
+
+    /// Takes in what the answer to input sent to `session_id` says of who
+    /// owns it ([`cookie_agent_client_state::ownership::owned_after_send`]):
+    /// a settled subagent shown as a snapshot goes live.
+    pub(super) fn note_sent(self, session_id: SessionId, owned: Option<bool>) {
+        match owned {
+            Some(true) if !self.owned(session_id) => {
+                self.owned.update_value(|owned| {
+                    owned.insert(session_id);
+                });
+                if let Some(subscribe) = self
+                    .subscriptions
+                    .try_update_value(|subscriptions| {
+                        subscriptions.subscribe(session_id, true, SubscribeIntent::Follow)
+                    })
+                    .flatten()
+                {
+                    self.send_subscribe(subscribe);
+                }
+            }
+            Some(false) => self.classify_again(session_id),
+            _ => {}
+        }
     }
 
     /// Records the tree rooted at `root` as the most recently viewed: its
@@ -2374,14 +2429,19 @@ impl Workspace {
     /// Makes the classification started now `session_id`'s current one: an
     /// earlier one's answer is dropped.
     fn track_ownership_classification(self, session_id: SessionId) -> u64 {
-        self.next_ownership_classification
-            .update_value(|next| *next = next.wrapping_add(1));
-        let generation = self.next_ownership_classification.get_value();
+        let generation = self.next_ownership_generation();
         self.ownership_classifications
             .update_value(|classifications| {
                 classifications.insert(session_id, generation);
             });
         generation
+    }
+
+    /// A number no classification or tree opening has used.
+    fn next_ownership_generation(self) -> u64 {
+        self.next_ownership_classification
+            .update_value(|next| *next = next.wrapping_add(1));
+        self.next_ownership_classification.get_value()
     }
 
     fn apply_ownership_classification(

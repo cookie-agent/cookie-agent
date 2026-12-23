@@ -239,9 +239,27 @@ impl App {
         } else {
             self.reroot_tree(session_id);
         }
-        self.classify_session_background(session_id);
+        // A settled subagent is only shown, and an earlier snapshot of it
+        // read again: the daemon takes it for the first input sent to it.
+        let intent = if self.resumes_on_open(session_id) {
+            self.classify_session_background(session_id);
+            SubscribeIntent::Follow
+        } else {
+            SubscribeIntent::Open
+        };
         // Watching a child can paint a read-only snapshot before adoption.
-        self.subscribe_session(session_id, SubscribeIntent::Follow);
+        self.subscribe_session(session_id, intent);
+    }
+
+    /// Whether opening `session_id` resumes it
+    /// ([`cookie_agent_client_state::ownership::resumes_on_open`]), as the
+    /// viewed tree last showed it.
+    pub(super) fn resumes_on_open(&self, session_id: SessionId) -> bool {
+        cookie_agent_client_state::ownership::resumes_on_open(
+            self.tree
+                .as_ref()
+                .and_then(|tree| find_session(tree, session_id)),
+        )
     }
 
     /// Intentionally reroot the delegation tree at a separate session. The

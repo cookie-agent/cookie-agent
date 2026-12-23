@@ -337,7 +337,9 @@ impl App {
         {
             self.resubscribe_from_scratch(selected);
             // Owned again, the snapshot subscription becomes live.
-            self.classify_again_background(selected);
+            if self.resumes_on_open(selected) {
+                self.classify_again_background(selected);
+            }
             self.refresh_approvals(selected);
             self.refresh_permission_mode_for_session(selected);
         }

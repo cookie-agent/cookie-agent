@@ -3,8 +3,13 @@
 //! `session_owned_elsewhere`; such a session is shown as a read-only
 //! snapshot, which no live tail keeps current.
 
-use cookie_agent_protocol::{SessionId, SessionMeta, SessionResumeParams, SessionResumeResult};
+use cookie_agent_protocol::{
+    SessionId, SessionMeta, SessionOrigin, SessionResumeParams, SessionResumeResult, SessionStatus,
+    SessionSubmitInputResult,
+};
 use cookie_agent_protocol_transport::{Client, ClientError};
+
+use crate::send::Unsent;
 
 /// What resuming a session said about who owns it.
 pub enum SessionOwnershipOutcome {
@@ -66,6 +71,35 @@ impl SessionOwnershipOutcome {
     }
 }
 
+/// Whether a client opening `session` resumes it to learn who owns it. A
+/// subagent with nothing running is only shown: `event.subscribe` reads
+/// it, and the first input sent to it says who owns it
+/// ([`owned_after_send`]). Resuming adopts a session, and a tree's
+/// adoptions wait on each other, so opening many of a tree's subagents at
+/// once queued each for seconds. A session the client knows nothing of is
+/// resumed.
+#[must_use]
+pub fn resumes_on_open(session: Option<&SessionMeta>) -> bool {
+    session.is_none_or(|meta| {
+        !matches!(meta.origin, SessionOrigin::Delegated { .. })
+            || meta.status == SessionStatus::Idle
+            || crate::activity::session_has_live_work(meta)
+    })
+}
+
+/// What the daemon's answer to input sent to a session says of who owns
+/// it: the daemon takes a session for the input it is sent, so one that
+/// took the input is owned here now, and one another cookie process owns
+/// refuses it. `None` when the answer says neither.
+#[must_use]
+pub fn owned_after_send(result: &Result<SessionSubmitInputResult, Unsent>) -> Option<bool> {
+    match result {
+        Ok(_) => Some(true),
+        Err(Unsent::Failed(error)) if session_owned_by_another_process(error) => Some(false),
+        Err(_) => None,
+    }
+}
+
 /// Resumes `session_id` and classifies who owns it.
 pub async fn classify_session(client: &Client, session_id: SessionId) -> SessionOwnershipOutcome {
     SessionOwnershipOutcome::of_resume(
@@ -81,4 +115,67 @@ pub async fn classify_session(client: &Client, session_id: SessionId) -> Session
 /// session.
 pub fn session_owned_by_another_process(error: &ClientError) -> bool {
     error.is(&cookie_agent_protocol::errors::SESSION_OWNED_ELSEWHERE)
+}
+
+#[cfg(test)]
+mod tests {
+    use cookie_agent_protocol::{
+        InvocationId, RunId, SessionOrigin, SessionStatus, ToolCallId, WaitingOn,
+    };
+
+    use super::{owned_after_send, resumes_on_open};
+    use crate::activity::tests::meta;
+    use crate::send::Unsent;
+
+    #[test]
+    fn only_a_subagent_with_nothing_running_opens_without_a_resume() {
+        assert!(resumes_on_open(None));
+        let root = meta(SessionStatus::Completed, &[]);
+        assert!(resumes_on_open(Some(&root)));
+        let mut subagent = meta(SessionStatus::Completed, &[]);
+        subagent.origin = SessionOrigin::Delegated {
+            root_session_id: root.session_id,
+            parent_session_id: root.session_id,
+            parent_run_id: RunId::new_v7(),
+            parent_tool_call_id: ToolCallId::new_v7(),
+            invocation_id: InvocationId::new_v7(),
+            depth: 1,
+        };
+        for status in [
+            SessionStatus::Completed,
+            SessionStatus::Failed,
+            SessionStatus::Cancelled,
+            SessionStatus::Interrupted,
+        ] {
+            subagent.status = status;
+            assert!(!resumes_on_open(Some(&subagent)), "{status:?}");
+        }
+        for status in [SessionStatus::Idle, SessionStatus::Running] {
+            subagent.status = status;
+            assert!(resumes_on_open(Some(&subagent)), "{status:?}");
+        }
+        subagent.status = SessionStatus::Completed;
+        subagent.waiting_on = vec![WaitingOn::BackgroundCall];
+        assert!(resumes_on_open(Some(&subagent)));
+    }
+
+    #[test]
+    fn input_the_daemon_took_says_it_owns_the_session() {
+        let started = cookie_agent_protocol::SessionSubmitInputResult::Started {
+            run_id: RunId::new_v7(),
+        };
+        assert_eq!(owned_after_send(&Ok(started)), Some(true));
+        let elsewhere = cookie_agent_protocol_transport::ClientError::Rpc(
+            cookie_agent_protocol::JsonRpcError {
+                code: -32000,
+                message: "owned elsewhere".into(),
+                data: Some(serde_json::json!({"code": "session_owned_elsewhere"})),
+            },
+        );
+        assert_eq!(
+            owned_after_send(&Err(Unsent::Failed(elsewhere))),
+            Some(false)
+        );
+        assert_eq!(owned_after_send(&Err(Unsent::NotConnected)), None);
+    }
 }

@@ -25,8 +25,13 @@ impl Workspace {
             return;
         };
         self.persist_outbox();
+        let session = params.session;
         spawn_local(async move {
             let result = cookie_agent_client_state::send::submit_input(Some(&client), params).await;
+            self.note_sent(
+                session,
+                cookie_agent_client_state::ownership::owned_after_send(&result),
+            );
             let handled = self.update_store(|store| {
                 cookie_agent_client_state::send::record(
                     &mut store.outbox,

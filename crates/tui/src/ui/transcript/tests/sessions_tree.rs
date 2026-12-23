@@ -1202,6 +1202,72 @@ async fn tree_children_use_their_own_ownership_classification() {
 }
 
 #[tokio::test]
+async fn a_settled_subagent_is_shown_without_a_resume_until_input_goes_to_it() {
+    let mut app = test_app().await;
+    let (client, recorded) = answering_client(|method, _| match method {
+        "session.submit_input" => Ok(serde_json::json!({
+            "outcome": "started",
+            "run_id": run_id(),
+        })),
+        _ => Err(serde_json::json!({"code": -32000, "message": "not in this test"})),
+    });
+    app.client = client;
+    let root = SessionId::new_v7();
+    let child = SessionId::new_v7();
+    let mut settled = delegated_meta(child, root, "worker");
+    settled.status = SessionStatus::Completed;
+    app.tree_root = Some(root);
+    app.selected = Some(root);
+    app.tree = Some(SessionTree {
+        session: session_meta(root),
+        children: vec![SessionTree {
+            session: settled.clone(),
+            children: Vec::new(),
+        }],
+    });
+    app.owned_sessions.insert(root);
+    app.watch_session(child);
+    assert_eq!(app.selected, Some(child));
+    assert!(app.subscriptions.contains(child));
+    assert!(!app.ownership_classifications.contains_key(&child));
+    assert!(app.composer_focused());
+
+    // The daemon took the first input for it: it is owned here now.
+    app.store.sessions.insert(
+        child,
+        SessionState {
+            active_run: Some(run_id()),
+            run_agent: Some(agent_id()),
+            ..SessionState::default()
+        },
+    );
+    app.submit_prompt("go on".into());
+    updates_until(&mut app, |app| app.owned_sessions.contains(&child)).await;
+    assert_eq!(recorded_method_count(&recorded, "session.resume"), 0);
+
+    // Woken by its parent instead, it is live: it shares the root's
+    // ownership.
+    app.owned_sessions.remove(&child);
+    let mut woken = settled;
+    woken.status = SessionStatus::Running;
+    let generation = app.selection_generation;
+    app.tree_refresh_in_flight = Some((generation, 11));
+    app.handle_rpc_update(RpcUpdate::Tree {
+        session_id: root,
+        generation,
+        request_id: 11,
+        tree: Box::new(SessionTree {
+            session: session_meta(root),
+            children: vec![SessionTree {
+                session: woken,
+                children: Vec::new(),
+            }],
+        }),
+    });
+    assert!(app.owned_sessions.contains(&child));
+}
+
+#[tokio::test]
 async fn session_picker_selection_always_runs_per_session_classification() {
     let mut app = test_app().await;
     let session = SessionId::new_v7();

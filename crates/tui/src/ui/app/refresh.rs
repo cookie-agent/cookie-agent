@@ -1402,7 +1402,13 @@ impl App {
     pub(super) fn subscribe_tree_sessions(&mut self, tree: &SessionTree) {
         let mut sessions = Vec::new();
         collect_live_tree_sessions(tree, &mut sessions);
+        // Live sessions share the root's ownership: a settled subagent shown
+        // as a snapshot goes live once it is woken.
+        let owned = self.owned_sessions.contains(&tree.session.session_id);
         for session_id in sessions {
+            if owned {
+                self.owned_sessions.insert(session_id);
+            }
             if !self.ownership_classifications.contains_key(&session_id) {
                 self.subscribe_session(session_id, SubscribeIntent::Follow);
             }
