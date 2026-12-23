@@ -1,6 +1,7 @@
 # Session settings outside the log, setup resolved live
 
-Status: **approved** (2026-12-21), for 0.4.0. The decisions in
+Status: **implemented** (2026-12-22, in phases 1 to 7 of section 12), for
+0.4.0; approved 2026-12-21. The decisions in
 [section 2](#2-decisions) are the user's, of 2026-12-21. Section 10 lists
 where they meet the code, section 11 the user's answers to the questions it
 raised (keep each as simple as possible). History format 9;
@@ -720,7 +721,12 @@ own.
    outcomes, the cron and webhook failures.
 7. **Golden format-9 tree and documents.** Record
    `crates/engine/tests/fixtures/history/9/` with its own recorder run;
-   update the documents of section 14 and the changelog.
+   update the documents of section 14 and the changelog. The golden tests
+   that read the newest format read format 9's trees, but one: the check
+   that the reviewer's logs hold what its render gives stays on format 8,
+   whose runs froze the approval agent its bounds come from. A format-9 run
+   records none, and the live one would tie a frozen tree to the build's
+   approval prompt.
 
 ## 13. Tests
 

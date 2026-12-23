@@ -484,3 +484,14 @@ spec index.
   checkpoint is still decided only at a run's admission. See that spec's
   section 12.
 
+- **Session settings** (history format 9, 2026-12-22) moved where the
+  prompt is kept: `run_started` no longer freezes the agent, so the prompt
+  is a `system_prompt_composed` record, written at a run's admission when
+  the run is a refresh point and composes a prompt that differs from the
+  one in force, and at a checkpoint inside a run as before. It stays in
+  force across runs until the next one; a run that is no refresh point
+  writes nothing and carries it. A revert that cuts it leaves the earlier
+  record in force, the one the kept turns were made with. The run's
+  permissions, models, and limits are resolved from the live registry at
+  its admission and held in memory for the run, not recorded. See
+  [session settings](session-setup.md#52-the-composed-prompt).

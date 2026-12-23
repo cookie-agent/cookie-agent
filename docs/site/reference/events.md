@@ -238,6 +238,32 @@ The formats:
   its record unreadable, as a missing blob does. A format-7 log is not
   converted: a format-8 build keeps appending format-7 records to it. The
   converter from 7 changes only the creation stamp.
+- **9** keeps a session's own settings (its model pick, permission rules,
+  tool exposure, and a root's permission mode and tree grants) in
+  `settings.json` beside its log, and copies no shared setup into the log
+  ([session settings](../specs/session-setup.md)):
+  - `run_started` holds only `client_run_id`, `selection`, and
+    `input_through_seq`: no agent snapshot, internal agents, or revisions,
+    and no blob;
+  - the run's system prompt is a `system_prompt_composed`, written when a
+    run composes a prompt that differs from the one in force, which stays
+    in force until the next; `prompt_blocks_recorded` is not written;
+  - `session_created` keeps `creation_selection` and drops
+    `creation_agent`; a delegated child records `delegation_ceiling` and
+    `inherited_models` instead. `delegation_reserved` drops `child_agent`
+    and `revisions` and records the child's `selection` and
+    `inherited_models`;
+  - `session_model_selected`, `permission_mode_set`,
+    `session_permission_overlay_set`,
+    `session_permission_suggestions_set`, `session_tool_exposure_set`, and
+    `tree_approval_grant_committed` are not written.
+
+  No log is converted. A log of format 7 or 8 opened for writing gets its
+  `settings.json` from its setting events and then a
+  `history_format_raised { history_format: 9 }`, after which it reads as
+  format 9; the records before it keep their format. A read-only open
+  derives the settings in memory. Logs of format 6 and older convert to
+  format 8 and are then raised the same way.
 
 Changes to events follow the additive rules of
 [Compatibility](compatibility.md#session-history).
@@ -255,17 +281,17 @@ never stored.
 
 | Event | Class | Run scope | Records |
 |---|---|---|---|
-| `session_created` | state | runless | The session's creation: origin, handle, workspace, selection, agent, revisions, `history_format` |
+| `session_created` | state | runless | The session's creation: origin, handle, workspace, selection, revisions, `history_format`; in format 8 and older also the agent |
 | `history_format_raised` | state | runless | The log reads as `history_format` from here on (6.1.0): appended once, when a build of that format first opens for writing a log whose `session_created` names an older one; the records before it keep their format ([session settings](../specs/session-setup.md)) |
-| `session_permission_overlay_set` | state | runless | The session's permission overlay |
-| `session_permission_suggestions_set` | state | runless | The session’s suggestion presets; no active rules change |
-| `session_tool_exposure_set` | state | runless | The session's tool group and skill choices, whole |
+| `session_permission_overlay_set` | state | runless | The session's permission overlay (format 8 and older; format 9 keeps it in `settings.json`) |
+| `session_permission_suggestions_set` | state | runless | The session’s suggestion presets; no active rules change (format 8 and older) |
+| `session_tool_exposure_set` | state | runless | The session's tool group and skill choices, whole (format 8 and older) |
 | `runtime_attached`, `runtime_detached` | state | runless | The session's [runtime attachments](#runtime-attachments) |
 | `skill_loaded` | state | either | A loaded skill body |
 | `skill_invocation_noted` | audit | either | A repeat of an identical skill load |
 | `session_title_committed` | state | either | A title change |
 | `session_project_set` | state | runless | The root session's [project](#projects) |
-| `permission_mode_set` | state | runless | The root session tree's [permission mode](../concepts/permissions.md#modes-and-approvals), restored when the tree loads |
+| `permission_mode_set` | state | runless | The root session tree's [permission mode](../concepts/permissions.md#modes-and-approvals), restored when the tree loads (format 8 and older) |
 | `acp_session_started` | state | either | The ACP session the session's [ACP agent](../specs/acp-agents.md) talks in: new, resumed, or loaded; `seeded_by_checkpoint` names the checkpoint whose summary a new session's first prompt carried, when another agent's turns came before it ([switching agents](../extend/acp-agents.md#switching-agents)) |
 | `acp_session_updated` | state | either | What the ACP agent reported of its session: its commands, options, or plan; a notice; input steered into its turn; the starting options the session was created with; the context use a run ended with; or, in an older log, a tool call's new presentation and every change of its context use |
 | `elicitation_requested` | state | run | An agent of the run asks the user a question, a form or a URL (see [Questions](protocol.md#questions)) |
@@ -287,15 +313,15 @@ never stored.
 | `user_input_recalled` | state | run or runless | A withdrawn admission |
 | `user_input_applied` | state | run | Where an admitted input took effect |
 | `user_input_queued`, `user_input_queue_recalled`, `user_input_queue_voided` | state | runless | The [queued-input lane](#the-queued-input-lane) |
-| `session_model_selected` | state | runless | The session's model selection |
+| `session_model_selected` | state | runless | The session's model selection (format 8 and older) |
 | `delegated_context_seeded` | state | runless | A child's inherited context |
 | `run_started`, `run_finished` | state | run | A run's start and end |
 | `model_attempt_started`, `attempt_abandoned`, `model_fallback` | state | run | A model attempt's lifecycle |
 | `model_request_prepared`, `model_tools_published`, `model_output_started`, `model_replay_evaluated` | audit | run | Request and streaming bookkeeping |
 | `tool_round_started`, `deferred_tools_announced`, `tools_availability_announced` | audit | run | [Deferred tools](#deferred-tools): a tool round's eager tools, what the model was told it can load, and which of the round's tools left or came back |
-| `prompt_blocks_recorded`, `prompt_blocks_announced` | audit | run | [Prompt blocks](#prompt-blocks): where a run's prompt carries its blocks, and what changed since |
+| `prompt_blocks_recorded`, `prompt_blocks_announced` | audit | run | [Prompt blocks](#prompt-blocks): where a run's prompt carries its blocks (format 8 and older), and what changed since |
 | `context_refreshed` | audit | run | [Prompt blocks](#prompt-blocks): the context before the conversation was composed again between compactions, and why |
-| `system_prompt_composed` | audit | run | [Prompt blocks](#prompt-blocks): a checkpoint inside a run composed the run's system prompt afresh |
+| `system_prompt_composed` | audit | run | [Prompt blocks](#prompt-blocks): a run composed a system prompt that differs from the one in force, at its admission or at a checkpoint inside it |
 | `reviewer_turn_recorded` | state | runless | A turn of the [approval reviewer's own log](#approvals), which only that log holds |
 | `model_turn_committed`, `model_usage_recorded` | state | run | A committed turn and its usage |
 | `native_replay_cut` | state | run | Reasoning at or before `through_seq` is no longer replayed, because the request before it changed since it was made; see [Stale reasoning](#stale-reasoning) |
@@ -304,7 +330,7 @@ never stored.
 | `tool_call_started`, `tool_call_terminated`, `tool_output_elided`, `tool_call_linked` | state | run | A tool call's lifecycle |
 | `delegation_reserved`, `delegation_progressed`, `delegation_finished` | state | run | A [delegation](#delegation) on the parent |
 | `delegate_child_terminated` | state | runless | A delegation ended the child before it ran |
-| `approval_requested`, `approval_finalized`, `tree_approval_grant_committed` | state | run | An [approval](#approvals) |
+| `approval_requested`, `approval_finalized`, `tree_approval_grant_committed` | state | run | An [approval](#approvals); format 9 keeps the tree's grants in the root's `settings.json` instead of `tree_approval_grant_committed` |
 | `approval_step` | state; audit for `doom_loop` | run | An approval step |
 | `internal_agent_started`, `internal_agent_usage_recorded`, `internal_agent_finished`, `internal_agent_fallback` | state | run | An internal agent invocation |
 | `context_checkpoint_committed` | state | run | A [compaction checkpoint](#compaction-checkpoints) |
@@ -708,6 +734,15 @@ version. `session_created` also carries a delegated session's
 `delegation_ceiling` and `inherited_models`, and `delegation_reserved` the
 child's `selection` and `inherited_models`, when the writer records them.
 
+In format 9 the engine resolves a run's agent, fallbacks, and internal
+agents from the live registry at its admission and records none of them:
+the run falls back along its agent's current list with its model first
+([session settings](../specs/session-setup.md#61-at-run-admission)). A
+run's first attempt names `selection.model`, each `model_fallback` moves
+to a model the run has not already left, and each later attempt names the
+latest fallback's `to`. Format-9 `run_started` and `delegation_reserved`
+carry no `revisions`.
+
 `session_created` records the seven revisions of the runtime the session was
 created against as `revisions` (`runtime_revision`, `catalog_revision`,
 `provider_state_revision`, `model_revision`, `agent_revision`,
@@ -1103,14 +1138,17 @@ pending input and preserves the others.
 
 `session_model_selected` (`selection`) is the session-level model pick a client
 made with `session.select_model`; it is runless and its origin names the client.
-Later runs that name no selection of their own use it.
+Later runs that name no selection of their own use it. Format 9 writes it no
+more: the pick is the session's `settings.json` `model`, which clients read
+from `SessionMeta.settings`.
 
 
 ### Prompt blocks
 
 [The frozen context](system-prompt.md#the-frozen-context):
 
-- `prompt_blocks_recorded` comes before a run's first request, unless the
+- `prompt_blocks_recorded` (format 8 and older; format 9 writes the blocks
+  in `system_prompt_composed`) comes before a run's first request, unless the
   run is an ACP agent's or a plugin replaced its prompt. `blocks` lists `key`
   (`runtimes`, `tool_instructions`, or `skills`), `start`, and `len`, in
   bytes of the run's `composed_prompt`; `composed_live` says whether the run
@@ -1135,17 +1173,19 @@ Later runs that name no selection of their own use it.
   it in place as a user turn; a checkpoint leaves earlier ones out of the
   messages it keeps, and the next request announces afresh.
 - `system_prompt_composed { composed_prompt, prompt_fingerprint, blocks? }`
-  comes right after a native run's
-  `context_checkpoint_committed` when the checkpoint composed the run's system
-  prompt afresh and it differs from the one in force. Every later request of
-  the run carries it instead of its `run_started` agent's `composed_prompt`,
-  until a later one; the rest of that agent (permissions, models, limits) stays
-  as the run started. The prompt in force is the latest of this record and of
-  the latest `run_started` that carries `agent`, whatever run wrote it
-  (client protocol 6.0.0). `blocks` is as for `prompt_blocks_recorded`, absent when
-  a plugin replaced the prompt. Clients show it in the system prompt row. A
-  run that does not outlive its engine is the only reader, so an engine that
-  does not know it skips it.
+  records a system prompt a run composed that differs from the one in
+  force: in format 9 at a run's admission when the run composes its prompt
+  (the session's first run, a change of agent or preset, an eager tool
+  change), before its first request; and right after a native run's
+  `context_checkpoint_committed` when the checkpoint composed the prompt
+  afresh. A run that composes a prompt equal to the one in force writes
+  nothing. Every later request carries it, until a later one; the rest of the
+  run's setup (permissions, models, limits) stays as the run started. The
+  prompt in force is the latest of this record and, in a log of format 8 or
+  older, of the latest `run_started` that carries `agent`, whatever run
+  wrote it (client protocol 6.0.0); a revert that cuts it leaves the earlier
+  one in force. `blocks` is as for `prompt_blocks_recorded`, absent when a
+  plugin replaced the prompt. Clients show it in the system prompt row.
 
 They are audit events: an engine that does not know them composes every
 prompt afresh.

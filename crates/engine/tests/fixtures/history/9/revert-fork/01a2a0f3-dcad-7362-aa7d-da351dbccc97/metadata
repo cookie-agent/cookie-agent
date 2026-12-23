@@ -1,0 +1,70 @@
+{
+  "session_id": "01a2a0f3-dcad-7362-aa7d-da351dbccc97",
+  "origin": {
+    "type": "root"
+  },
+  "short_id": "primary_d615b669",
+  "cwd_identity": "/tmp/.tmpCcEn4g",
+  "creation_selection": {
+    "agent": "primary",
+    "model": {
+      "model": "custom.test/group/model",
+      "variant": null
+    }
+  },
+  "runtime_revision": "sha256:bfdf3c350f8e2b1d673cde1eb035ee20beab0b77da90d9db90c44d9310df89ec",
+  "catalog_revision": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "provider_state_revision": "sha256:3be0c2581babb8a1d49d3e91052fdfef6cf0b9e7f1d3777da45e3c69229bdd01",
+  "model_revision": "sha256:5c66422f5ea6c39187fee3523c9f355b8ee581a7d5a373336229702f6f34ce2b",
+  "agent_revision": "sha256:86997aa530e5c8aabca3b456109eec42b73714d2b10d4233f5aa85a27255912f",
+  "recipe_registry_revision": "sha256:132d96c484536348b2b6422b5788eb0bb2b0bdc99702acf609e95e27321f684a",
+  "manifest_revision": "sha256:21854ff9b83d3435216e817ed86511498e8ebc5469f32eed52c911635eaa7d2c",
+  "title": null,
+  "title_updated_seq": 0,
+  "last_event_seq": 26,
+  "last_activity": "2026-12-23T03:31:09.926773437Z",
+  "last_agent_activity": "2026-12-23T03:31:09.863106265Z",
+  "last_incoming_message": "2026-12-23T03:31:09.860748305Z",
+  "status": "completed",
+  "skipped_events": [],
+  "attachments": [
+    {
+      "name": "global",
+      "runtime_id": "global",
+      "capability": "global",
+      "kind": "global"
+    },
+    {
+      "name": "local_tmpccen4g",
+      "runtime_id": "local",
+      "capability": "coding",
+      "kind": "coding",
+      "workspace": "/tmp/.tmpCcEn4g"
+    }
+  ],
+  "settings": {
+    "model": {
+      "selection": {
+        "agent": "primary",
+        "model": {
+          "model": "custom.test/group/model",
+          "variant": null
+        }
+      }
+    },
+    "permission_mode": "auto_approve"
+  },
+  "browse": {
+    "fingerprint": {
+      "len": 42277,
+      "modified": {
+        "secs_since_epoch": 1797996669,
+        "nanos_since_epoch": 925991388
+      }
+    },
+    "facts": {
+      "acp_subagent": false,
+      "children": {}
+    }
+  }
+}

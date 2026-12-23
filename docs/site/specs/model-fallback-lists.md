@@ -199,6 +199,9 @@ to a reference.
   model lists affect only new sessions (section 3.1). Before, a delegated
   session whose model had left its agent's chain moved to the agent's new
   default, and a root session put the current chain behind its model.
+  Superseded on 2026-12-21 by [session settings](session-setup.md)
+  decision 4: no session keeps a chain; each run falls back along its
+  agent's current list with its model first.
 
 ## 9. Implementation notes
 

@@ -527,3 +527,16 @@ Where the implementation differs from the text above, this section wins.
 - **Sorting** needed no change: both clients already sort every held
   session, restart holds and the listing's guess included, with the
   sessions at work.
+
+## 12. A deleted agent (2026-12-22)
+
+[Session settings](session-setup.md#7-a-deleted-agent) section 7 adds a
+held reason that no log records, `agent_missing { agent }`. A root whose
+agent was deleted queues its input in the queue box as a held session's
+does; a pick of another agent resumes a restart's hold as Resume does,
+carried entries included, while the agent coming back only clears
+`agent_missing` and leaves the restart's hold to its Resume. A run a
+restart cut off ends `interrupted` for a root, as here, and `failed`, with
+the deletion as its reason, for a subagent, whose parent is told it
+failed. The banner names the agent; a root's offers the agent picker in
+place of Resume.

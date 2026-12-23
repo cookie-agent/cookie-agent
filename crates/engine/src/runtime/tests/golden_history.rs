@@ -55,9 +55,8 @@ use crate::{Engine, EngineHistoryView};
 
 const GOLDEN_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/history");
 
-/// The newest golden trees; format 9's are recorded in phase 7 of
-/// `docs/site/specs/session-setup.md`.
-const GOLDEN_FORMAT: u32 = 8;
+/// The newest golden trees.
+const GOLDEN_FORMAT: u32 = 9;
 const OUT_VARIABLE: &str = "COOKIE_GOLDEN_HISTORY_OUT";
 const SNAPSHOT_FILE: &str = "snapshot.json";
 
@@ -518,7 +517,7 @@ async fn golden_history_reads_as_recorded() {
             without_file_labels(&mut read);
             assert_eq!(
                 without_raise_markers(&mut read) > 0,
-                matches!(opening, Opening::Owned),
+                matches!(opening, Opening::Owned) && format < HISTORY_FORMAT,
                 "{} ({opening:?}): an owned open raises its roots",
                 scenario.display()
             );
@@ -633,9 +632,9 @@ fn golden_logs_send_from_the_reviewer_log_what_the_render_gives() {
 #[test]
 fn the_golden_reviewer_logs_hold_what_the_render_gives() {
     use crate::runtime::approval::context::{Bounds, Inherited, RootOpening, render};
-    let scenario = Path::new(GOLDEN_ROOT)
-        .join(GOLDEN_FORMAT.to_string())
-        .join("reviewer");
+    // Format 8, whose runs froze the approval agent the bounds come from; a
+    // format-9 run resolves it from the live registry and records none.
+    let scenario = Path::new(GOLDEN_ROOT).join("8").join("reviewer");
     let logs = scenario_logs(&scenario);
     let read = |log: &crate::events::EventLog| {
         log.history()
@@ -955,13 +954,11 @@ async fn golden_logs_assemble_from_their_model_context_as_from_the_whole_log() {
             let mut bindings = vec![crate::test_support::model_binding()];
             for (index, event) in events.iter().enumerate() {
                 state.observe(event);
-                // The model the run bound, as its log recorded it.
+                // The model the run bound, as a log of format 8 or older
+                // recorded it; a format-9 run records none.
                 if let EventPayload::RunStarted { agent, .. } = &event.payload
-                    && let Some(binding) = agent
-                        .as_deref()
-                        .expect("a format-8 snapshot")
-                        .selected_suffix()
-                        .first()
+                    && let Some(agent) = agent.as_deref()
+                    && let Some(binding) = agent.selected_suffix().first()
                     && let Ok(binding) = crate::policy::decode_binding(binding)
                 {
                     bindings.push(binding);
@@ -3176,14 +3173,15 @@ async fn a_fork_of_a_session_that_delegated_leaves_its_subagents_behind() {
             assert!(fork_events.iter().any(|event| kept(&event.payload)));
         }
         // The prefix ends between runs: the fork adds only its title, and
-        // raises a source still in format 8, which only taking it for
-        // writing raises (`docs/site/specs/session-setup.md` section 4.6).
+        // raises a source of an older format still unraised, which only
+        // taking it for writing raises (`docs/site/specs/session-setup.md`
+        // section 4.6).
         let added = &fork_events[source_events.len()..];
         assert!(matches!(
             added[0].payload,
             EventPayload::SessionTitleCommitted { .. }
         ));
-        let raised = matches!(opening, Opening::ReadOnly);
+        let raised = GOLDEN_FORMAT < HISTORY_FORMAT && matches!(opening, Opening::ReadOnly);
         assert_eq!(added.len(), 1 + usize::from(raised), "{opening:?}");
         assert_eq!(
             raised,

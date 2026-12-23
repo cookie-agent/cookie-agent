@@ -1844,3 +1844,9 @@ a review in the golden scenario.
   and a run that a later revert cut away ends the wait as not compacted
   (`a_compaction_after_a_racing_revert_finds_its_run_end`, with a test hook that holds the compaction
   before its run).
+- **`system_prompt_composed` outside checkpoints** ([session settings](session-setup.md#52-the-composed-prompt),
+  history format 9, 2026-12-22). A run's admission writes it too, when the run composes a prompt (its
+  session's first run, a change of agent or preset, an eager tool change) that differs from the one in
+  force, and `prompt_blocks_recorded` is no longer written. The prompt in force is then read across runs,
+  so "only its own run reads it" above no longer holds. It stays an audit event: a build that does not
+  know it is of format 8 or older, which refuses a store of format 9 (`sessions/layout.json`).

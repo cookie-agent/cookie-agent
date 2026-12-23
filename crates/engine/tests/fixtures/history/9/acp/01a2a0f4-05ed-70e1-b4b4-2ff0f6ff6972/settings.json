@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "revision": 6,
+  "model": {
+    "selection": {
+      "agent": "second",
+      "model": {
+        "model": "acp/second",
+        "variant": null
+      }
+    }
+  },
+  "permission_overlay": {
+    "rules": []
+  },
+  "tool_exposure": {},
+  "permission_mode": "auto_approve_y"
+}

@@ -37,16 +37,18 @@ use crate::session::projection;
 /// recordings: no fold changed, so a format-7 log's state file stays valid.
 /// Version 22: the index notes, of the checkpoints after the latest memory
 /// snapshot, whether one's summary carries memory (`memory_in_summary`).
+/// Re-recorded under version 24 for the format-9 golden logs, which are new
+/// recordings: no fold changed, so a format-8 log's state file stays valid.
 const RECORDED_DIGEST: (u32, &str) = (
     24,
-    "71322bec15c4397ffc9b3d2282611c481e4bba584cd265614c8bd945cce89ac5",
+    "0cf7ffbd8100d6778b1778879deab38669abf73901d63214c7035311bad423d9",
 );
 
 fn golden_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../engine/tests/fixtures/history")
-        // The newest recorded goldens; format 9's are recorded in phase 7.
-        .join(cookie_agent_protocol::CONVERTED_HISTORY_FORMAT.to_string())
+        // The newest recorded goldens.
+        .join(cookie_agent_protocol::HISTORY_FORMAT.to_string())
 }
 
 fn logs_under(directory: &Path, logs: &mut Vec<PathBuf>) {

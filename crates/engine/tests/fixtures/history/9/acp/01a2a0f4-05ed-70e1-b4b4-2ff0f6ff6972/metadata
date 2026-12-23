@@ -1,0 +1,72 @@
+{
+  "session_id": "01a2a0f4-05ed-70e1-b4b4-2ff0f6ff6972",
+  "origin": {
+    "type": "root"
+  },
+  "short_id": "fixture_984d5682",
+  "cwd_identity": "/tmp/.tmpKdGJ4n/workspace/project",
+  "creation_selection": {
+    "agent": "fixture",
+    "model": {
+      "model": "acp/fixture",
+      "variant": null
+    }
+  },
+  "runtime_revision": "sha256:f7b41f191d895fe4d82736bc4d188abc729a9ac3cd9f1c1511ad5639414835a5",
+  "catalog_revision": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "provider_state_revision": "sha256:3be0c2581babb8a1d49d3e91052fdfef6cf0b9e7f1d3777da45e3c69229bdd01",
+  "model_revision": "sha256:0f42e7b4a7a5a31440763fdd660622e9502471733f0177467f7172c68d2b12e6",
+  "agent_revision": "sha256:2ea5bd900bddd68df80391b9bab37a223aad2f02cfd3a7661679f939cf12482b",
+  "recipe_registry_revision": "sha256:132d96c484536348b2b6422b5788eb0bb2b0bdc99702acf609e95e27321f684a",
+  "manifest_revision": "sha256:cf183c6115820da983700a42c52cb81000954657657226b04daeb05151f7ccf8",
+  "title": "Golden title",
+  "title_updated_seq": 40,
+  "last_event_seq": 270,
+  "last_activity": "2026-12-23T03:31:48.57672964Z",
+  "last_agent_activity": "2026-12-23T03:31:46.926890215Z",
+  "last_incoming_message": "2026-12-23T03:31:46.840309647Z",
+  "status": "completed",
+  "skipped_events": [],
+  "attachments": [
+    {
+      "name": "global",
+      "runtime_id": "global",
+      "capability": "global",
+      "kind": "global"
+    },
+    {
+      "name": "local_project",
+      "runtime_id": "local",
+      "capability": "coding",
+      "kind": "coding",
+      "workspace": "/tmp/.tmpKdGJ4n/workspace/project"
+    }
+  ],
+  "settings": {
+    "model": {
+      "selection": {
+        "agent": "second",
+        "model": {
+          "model": "acp/second",
+          "variant": null
+        }
+      }
+    },
+    "permission_mode": "auto_approve_y"
+  },
+  "browse": {
+    "fingerprint": {
+      "len": 160225,
+      "modified": {
+        "secs_since_epoch": 1797996708,
+        "nanos_since_epoch": 576642806
+      }
+    },
+    "facts": {
+      "acp_subagent": false,
+      "children": {
+        "b4ec777c-ba5c-049a-fdc6-2c3acb91553c": "01a2a0f4-378a-7290-85a0-71325045f490"
+      }
+    }
+  }
+}

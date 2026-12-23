@@ -60,8 +60,10 @@ The clients revert, and fork, at these points:
 - **The end of a reply.** The cut keeps the reply and drops what came
   after it: the next run, or a producer's message, a goal, or a compaction
   that started before the next run. Settings changed after the reply, such
-  as the model, the permission mode, or the tool groups, stay. The last reply has nothing
-  after it to revert; a fork there copies the whole session.
+  as the permission mode, the session's rules, or the tool groups, stay; the
+  model, and the agent with it, go back to the ones the last kept run ran
+  on. The last reply has nothing after it to revert; a fork there copies the
+  whole session.
 - **A text the agent wrote inside a finished run** (web client only),
   before its reply, such as between tool calls. The cut keeps the text
   and the rest of the model turn that wrote it, and drops what came
@@ -80,9 +82,10 @@ compaction rows; see the [TUI](../clients/tui.md) and the
 
 Fork copies a saved session up to a point into a new, independent session,
 cutting where a revert to the same point would (see [Revert](#revert)); the
-source may be running. The fork keeps the history as it was, and links the
-stored files into its own tree without copying their bytes, so deleting the
-source loses none of them.
+source may be running. The fork keeps the history as it was, takes the
+source's settings as they are when it forks (its model as a revert to the
+same point would set it), and links the stored files into its own tree
+without copying their bytes, so deleting the source loses none of them.
 
 A fork does not take its source's subagents. The conversation comes along,
 including what the subagents reported, but the subagents stay the source's:
@@ -201,7 +204,13 @@ a read-only snapshot (see [Ownership](../concepts/sessions.md#ownership)).
 A new empty session exists only in memory: its folder is created when the
 first message is submitted, so closing an empty session leaves nothing.
 History is an append-only log, `events.jsonl`; the `metadata` file beside
-it is a cache, rebuilt from the log when it is missing or stale. A build
+it is a cache, rebuilt from the log when it is missing or stale. The
+session's own settings (its model pick, permission rules and mode, tool
+groups, and approvals for the tree) are in `settings.json` beside it,
+written when they change; it is not a cache, and a damaged one stops the
+session from loading. The agent, its models, and the rest of the shared
+setup are not copied into the session: each run reads them as they are
+then, so an edited agent reaches existing sessions at their next run. A build
 reads what a newer build wrote tolerantly, skipping what it does not know
 ([Reading a log](../reference/events.md#reading-a-log)).
 
@@ -220,7 +229,11 @@ sessions as it starts, before it accepts connections, keeping each original
 log beside the new one as `events.jsonl.v<N>.bak`; a session another cookie
 process holds then is converted when this one first takes it for writing.
 A build cannot open a session a newer build wrote, and asks for a newer
-cookie.
+cookie. History format 9 rewrites no log: a format-7 or format-8 session
+gets its `settings.json`, from the settings its log recorded, when it is
+first opened for writing, and its log is marked as format 9 from there on;
+until then it lists without its settings. Older formats convert to format 8
+first.
 
 **Before upgrading, stop every older process that can write the store**,
 including daemons and `cookie sessions upgrade` commands on other hosts that

@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Changed: a [revert](sessions/index.md#revert) puts the session's model, and its agent, back to the ones the last kept run ran on; its permission mode, rules, and tool groups stay as they are, as before.
 - Changed: a subagent whose agent was deleted no longer switches to the default agent: messages and resumes to it are refused with a note to read its result and delegate a new subagent, a restart that cuts off its run reports it to its parent as failed, and [scheduled jobs](sessions/scheduling.md) and [webhooks](sessions/webhooks.md) that target a session whose agent was deleted record the fire or event as failed.
 - New: the [terminal](clients/tui.md) and [web](clients/web.md) clients name a session's deleted agent above the message box, with a button that opens the agent picker; for a subagent the note points to `read_subagent_result` or a new delegation instead.
 - Changed: a session whose [agent](concepts/agents.md) was deleted no longer switches to the default agent. It waits, held as `agent_missing`, keeps the messages you send it, and runs them once you pick another agent or the agent comes back; meanwhile it gets no automatic title and `/compact` is refused.

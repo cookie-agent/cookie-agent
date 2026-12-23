@@ -36,7 +36,8 @@ fn golden_acp_tree(temporary: &tempfile::TempDir) -> (SessionId, SessionId) {
     let store = store_in(temporary);
     let scenario = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../engine/tests/fixtures/history")
-        // The newest recorded goldens; format 9's are recorded in phase 7.
+        // Format 8's, which an owned open raises: the revert race below
+        // cuts the raise and checks it comes back.
         .join(cookie_agent_protocol::CONVERTED_HISTORY_FORMAT.to_string())
         .join("acp");
     let golden = fs::read_dir(scenario)

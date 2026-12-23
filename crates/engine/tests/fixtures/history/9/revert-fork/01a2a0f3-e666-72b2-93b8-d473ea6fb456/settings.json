@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "revision": 0,
+  "model": {
+    "selection": {
+      "agent": "primary",
+      "model": {
+        "model": "custom.test/group/model",
+        "variant": null
+      }
+    }
+  },
+  "permission_overlay": {
+    "rules": []
+  },
+  "tool_exposure": {}
+}

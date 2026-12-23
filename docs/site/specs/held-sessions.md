@@ -197,3 +197,12 @@ A held session can be paged out with messages waiting. Nothing starts a run for
 them until the user comes back, its log holds them, and loading the session
 finds them for the next run (2026-11-05). Before this, one stopped session with
 a report waiting stayed in memory until the next message or a daemon restart.
+
+A session whose agent was deleted is held too, as `agent_missing { agent }`
+([session settings](session-setup.md#7-a-deleted-agent), 2026-12-22). That
+reason is derived when the session loads and when the agent registry
+changes, and is never recorded: `SessionMeta.held` reports it, over a
+recorded hold, which shows again once it clears. A resume does not clear
+it; picking another agent does for a root, and the agent coming back does
+for either. Producers are refused with `session_held` and its reason, and
+agent mail is refused. The clients read it from the session's listing.

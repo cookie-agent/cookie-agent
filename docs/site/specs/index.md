@@ -31,7 +31,7 @@ Each record's status is the word on its own Status line: **implemented**,
 - [Responsive session loading and session storage v3](session-storage-v3.md): implemented
 - [Sessions that run forever](forever-sessions.md): implemented
 - [Very large sessions: a size figure, and archiving](large-sessions.md): implemented
-- [Session settings outside the log, setup resolved live](session-setup.md): approved
+- [Session settings outside the log, setup resolved live](session-setup.md): implemented
 - [Lean session logs: history format 8](lean-session-log.md): implemented
 - [History format 6: artifact ownership](history-format-6.md): implemented
 - [Artifact ownership and cleanup](artifact-ownership.md): implemented

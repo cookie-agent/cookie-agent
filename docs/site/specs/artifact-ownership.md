@@ -36,7 +36,11 @@ digests the event owns. A revert records a cut instead. The log change is
 synced before committing the ownership change. Recovery uses these operation
 records; it does not replay the conversation to reconstruct ownership. Events
 without artifact references do not add an ownership record, and streaming a
-tool's output does not write one per chunk.
+tool's output does not write one per chunk. Since history format 9 a
+`run_started` names no blob (it no longer copies the agent's model lists),
+so a run start adds no ownership record either; the owners older logs'
+`run_started` records hold stay, and a revert drops them as before
+([session settings](session-setup.md#56-blobs-and-artifact-ownership)).
 
 The journal stores the files reached by an owner's manifest along with the
 manifest itself. This makes cleanup independent of the old log, at the cost

@@ -25,9 +25,8 @@ event changes.
 A session's setup is no longer frozen into its log: a run's agent, prompt,
 and models are resolved from its `selection` against the agent's current
 definition, and its settings travel in its metadata
-([session settings](../specs/session-setup.md)). This daemon still writes
-every member below; a later history format stops writing the optional
-ones, so readers must not need them.
+([session settings](../specs/session-setup.md)). History format 9 stops
+writing the optional members below, so readers must not need them.
 
 - `run_started.agent` and `run_started.internal_agents` become optional,
   written only by history format 8 and older. Attribute a run to
@@ -42,14 +41,21 @@ ones, so readers must not need them.
   per inherited model.
 - A `system_prompt_composed` stays in force until the next one, whatever
   run wrote it: the prompt in force is the latest of it and of the latest
-  `run_started.agent`'s `composed_prompt`.
+  `run_started.agent`'s `composed_prompt`. Format 9 also writes it at a
+  run's admission when the run composes a prompt that differs from the one
+  in force, and no longer writes `prompt_blocks_recorded`.
 - `SessionMeta.settings`: what the session's next run starts from, its
   `model` (`selection`, `choice`, `settled_fallback`), `tool_exposure`, and,
   for a root, `permission_mode` (the tree's, `auto_approve` when it recorded
   none). Read the session's model and tool choices from it rather than by
   folding `session_model_selected` and `session_tool_exposure_set`.
 - `HeldReason` gains `agent_missing { agent }`: the session's agent no longer
-  exists, and its input waits until an agent is picked.
+  exists, and its input waits until another agent is picked (a root) or the
+  agent comes back. Only `SessionMeta.held` reports it; no event records it.
+- Format 9 no longer writes `session_model_selected`, `permission_mode_set`,
+  `session_permission_overlay_set`, `session_permission_suggestions_set`,
+  `session_tool_exposure_set`, or `tree_approval_grant_committed`; their
+  types stay for older logs.
 
 ## 5.3.0
 

@@ -225,7 +225,7 @@ fn splicing_finds_whole_parts_and_shortened_starts() {
     assert!(range.is_some_and(|(_, end)| wide.is_char_boundary(end)));
 }
 
-/// The golden coding log, recorded in format 8, read from every record on as a
+/// The newest golden coding log, read from every record on as a
 /// pass over the file reads an older page: each pass reads what a whole read
 /// does, seeking only for the records still open where it starts.
 #[test]
@@ -233,13 +233,12 @@ fn a_pass_from_any_record_of_a_lean_golden_log_reads_as_the_whole_log() {
     use crate::events::{EventLog, history::History};
     let golden = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../engine/tests/fixtures/history")
-        // The newest recorded goldens; format 9's are recorded in phase 7.
-        .join(cookie_agent_protocol::CONVERTED_HISTORY_FORMAT.to_string())
-        .join("coding/01a276c0-6d2a-7303-93a7-7994c35c96c6");
+        .join(cookie_agent_protocol::HISTORY_FORMAT.to_string())
+        .join("coding/01a2a0f3-7f3a-76d3-81a2-72a1ff13d2c8");
     let directory = tempfile::tempdir().expect("a temporary directory");
     let root = directory
         .path()
-        .join("01a276c0-6d2a-7303-93a7-7994c35c96c6");
+        .join("01a2a0f3-7f3a-76d3-81a2-72a1ff13d2c8");
     fs::create_dir_all(root.join("blobs")).unwrap();
     fs::copy(golden.join("events.jsonl"), root.join("events.jsonl")).unwrap();
     for entry in fs::read_dir(golden.join("blobs"))
@@ -255,7 +254,7 @@ fn a_pass_from_any_record_of_a_lean_golden_log_reads_as_the_whole_log() {
         .filter(|line| has_references(line) && memchr::memmem::find(line, b"\"back\":").is_some())
         .count();
     assert!(referring > 0, "the golden log refers across records");
-    let session = "01a276c0-6d2a-7303-93a7-7994c35c96c6".parse().unwrap();
+    let session = "01a2a0f3-7f3a-76d3-81a2-72a1ff13d2c8".parse().unwrap();
     let log = EventLog::open_read_only(root.join("events.jsonl"), session).expect("opens");
     let whole = log.event_snapshot();
     let tip = whole.last().unwrap().seq;

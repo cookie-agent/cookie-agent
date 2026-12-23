@@ -565,7 +565,7 @@ follows:
 - **Same format:** read under 8.4 and 8.5.
 - **Higher format:** the open fails with `data.code`
   `session_requires_newer_engine`.
-- **Lower format:** converted, unless every record of it is one the current format reads as it is (format 7 under format 8, see the notes on history format 8): such a log is read and appended to as it is.
+- **Lower format:** converted, unless every record of it is one the current format reads as it is (format 7 under format 8, see the notes on history format 8): such a log is read and appended to as it is. Under format 9 a log of format 7 or 8 is raised instead, when first opened for writing (notes on history format 9).
 
 The history format bumps only when a change cannot follow 8.4's additive
 rules.
@@ -2752,3 +2752,19 @@ to them: a format-8 build reads and appends to a format-7 log as it is,
 writing format-7 records there, and the store's layout keeps format 7. The
 `v7_to_v8` step is the identity, ending the chain from older formats. None of
 the three protocol versions change.
+
+### History format 9
+
+[Session settings](session-setup.md) keep a session's own settings in
+`settings.json` beside its log and copy no shared setup into it:
+`run_started` records only its selection, `session_created` and
+`delegation_reserved` drop their agent snapshots, and the setting events
+are no longer written. A format-8 reader would find no agent where it
+requires one, so the format bumps, and `sessions/layout.json` records
+format 9, so a format-8 build refuses the store. No log is converted and
+the converter chain still ends at format 8: a log of format 7 or 8 that a
+format-9 build opens for writing gets its `settings.json` from its setting
+events and then `history_format_raised`, after which it reads as format 9.
+A read-only open derives the settings in memory. Client protocol 6.0.0 and
+plugin protocol 5.0.0 made the snapshots optional; the runtime protocol is
+unchanged.

@@ -1,0 +1,64 @@
+{
+  "session_id": "01a2a0f3-ae8d-7e90-be06-e62bdaadb197",
+  "origin": {
+    "type": "root"
+  },
+  "short_id": "primary_39dd176e",
+  "cwd_identity": "/tmp/.tmp526W8a",
+  "creation_selection": {
+    "agent": "primary",
+    "model": {
+      "model": "custom.test/group/model",
+      "variant": null
+    }
+  },
+  "runtime_revision": "sha256:838d5fc3ce0325f63f371cffcc896c6f525d075b9c5f92b9dc600a1c59658bc0",
+  "catalog_revision": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "provider_state_revision": "sha256:3be0c2581babb8a1d49d3e91052fdfef6cf0b9e7f1d3777da45e3c69229bdd01",
+  "model_revision": "sha256:c4c4f86e40fe2e11d6ab062b7e724aedca0df18af5bf694218e6fef6bd6e03de",
+  "agent_revision": "sha256:782e99288baa6a5c83b81ebe015430a15960b8a74082a9011e56f5e80ae1c4c9",
+  "recipe_registry_revision": "sha256:132d96c484536348b2b6422b5788eb0bb2b0bdc99702acf609e95e27321f684a",
+  "manifest_revision": "sha256:9b9f10741b7655776932e1367c459b39834271979ff1793b9acc1efd55d34993",
+  "title": null,
+  "title_updated_seq": 0,
+  "last_event_seq": 184,
+  "last_activity": "2026-12-23T03:31:03.082067303Z",
+  "last_agent_activity": "2026-12-23T03:31:02.968623453Z",
+  "last_incoming_message": "2026-12-23T03:31:01.137654528Z",
+  "status": "completed",
+  "skipped_events": [],
+  "attachments": [
+    {
+      "name": "global",
+      "runtime_id": "global",
+      "capability": "global",
+      "kind": "global"
+    },
+    {
+      "name": "local_tmp526w8a",
+      "runtime_id": "local",
+      "capability": "coding",
+      "kind": "coding",
+      "workspace": "/tmp/.tmp526W8a"
+    }
+  ],
+  "settings": {
+    "permission_mode": "auto_approve"
+  },
+  "browse": {
+    "fingerprint": {
+      "len": 127636,
+      "modified": {
+        "secs_since_epoch": 1797996663,
+        "nanos_since_epoch": 80875947
+      }
+    },
+    "facts": {
+      "acp_subagent": false,
+      "children": {
+        "65b92496-406e-3a51-bca0-9df018a30432": "01a2a0f3-af39-7470-ab78-1152880cd89d",
+        "7847693e-10a6-26ff-5294-2cb259ed0b60": "01a2a0f3-b06a-7353-b9cd-16df724fe6b1"
+      }
+    }
+  }
+}

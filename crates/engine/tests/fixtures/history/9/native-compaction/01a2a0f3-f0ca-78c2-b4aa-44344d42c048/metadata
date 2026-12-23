@@ -1,0 +1,61 @@
+{
+  "session_id": "01a2a0f3-f0ca-78c2-b4aa-44344d42c048",
+  "origin": {
+    "type": "root"
+  },
+  "short_id": "primary_8ce91458",
+  "cwd_identity": "/tmp/.tmpXSS7Jn",
+  "creation_selection": {
+    "agent": "primary",
+    "model": {
+      "model": "openai/gpt-test",
+      "variant": null
+    }
+  },
+  "runtime_revision": "sha256:1ec88d23f971a396321f83cb53362a65aa668325877759d42520afd24fd1c39e",
+  "catalog_revision": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "provider_state_revision": "sha256:3be0c2581babb8a1d49d3e91052fdfef6cf0b9e7f1d3777da45e3c69229bdd01",
+  "model_revision": "sha256:9d70c03553ca218ffa9b21fac89ae0573003b7a6e3e851b9f80d313fb4e50f36",
+  "agent_revision": "sha256:d09781f1391b49cd92916e1b8b46a2275e4383d34702214414e7d59da24fd0d9",
+  "recipe_registry_revision": "sha256:132d96c484536348b2b6422b5788eb0bb2b0bdc99702acf609e95e27321f684a",
+  "manifest_revision": "sha256:a3cf43dfbaa3a05a69ed66c1015eb7d4df6dbec0846d60b94d4a26d13af35bc1",
+  "title": null,
+  "title_updated_seq": 0,
+  "last_event_seq": 19,
+  "last_activity": "2026-12-23T03:31:12.402294433Z",
+  "last_agent_activity": "2026-12-23T03:31:11.190611955Z",
+  "last_incoming_message": "2026-12-23T03:31:11.189275158Z",
+  "status": "completed",
+  "skipped_events": [],
+  "attachments": [
+    {
+      "name": "global",
+      "runtime_id": "global",
+      "capability": "global",
+      "kind": "global"
+    },
+    {
+      "name": "local_tmpxss7jn",
+      "runtime_id": "local",
+      "capability": "coding",
+      "kind": "coding",
+      "workspace": "/tmp/.tmpXSS7Jn"
+    }
+  ],
+  "settings": {
+    "permission_mode": "auto_approve"
+  },
+  "browse": {
+    "fingerprint": {
+      "len": 14664,
+      "modified": {
+        "secs_since_epoch": 1797996672,
+        "nanos_since_epoch": 402033141
+      }
+    },
+    "facts": {
+      "acp_subagent": false,
+      "children": {}
+    }
+  }
+}

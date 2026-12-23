@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "revision": 1,
+  "permission_overlay": {
+    "rules": []
+  },
+  "tool_exposure": {},
+  "tree_grants": [
+    {
+      "grant_id": "01a2a0f3-8b36-7382-b0a1-2f90bd3f9d55",
+      "root_session_id": "01a2a0f3-7f3a-76d3-81a2-72a1ff13d2c8",
+      "approval_id": "01a2a0f3-8afb-7290-9702-f905d58f7bc4",
+      "operation_fingerprint": {
+        "digest": "874bdc48043c3005bd2563fb40b49a284ea17df78a17c913928ac94e41d09b36"
+      },
+      "capabilities": [
+        {
+          "action": "web_fetch",
+          "operation": "web_fetch:call"
+        }
+      ],
+      "resources": [
+        {
+          "capability": "web_fetch",
+          "canonical": "web_fetch:6c3296846b4d3867f4795720760594cb8abd2938a1729ebead71d3765c81d2f2",
+          "binding_digest": {
+            "digest": "8373d302c667d86dbd16dac2b627d4ec05dd18a9dc621af040c00040e4bf612a"
+          },
+          "binding_lifetime": "restart_stable",
+          "boundary": {
+            "type": "exact"
+          },
+          "source": "primary_operation"
+        }
+      ],
+      "created_at": "2026-12-23T03:30:45.174640956Z",
+      "runtime_id": "local"
+    }
+  ]
+}
