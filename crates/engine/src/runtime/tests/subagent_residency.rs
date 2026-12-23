@@ -1036,6 +1036,48 @@ async fn delegate_idle_child(
     .await
 }
 
+/// The delegation recovery each adoption in a tree runs leaves a finished
+/// background child whose report the parent took where it lies: there is
+/// nothing left to deliver, and reading it would parse its whole log.
+#[tokio::test]
+async fn recovery_leaves_a_reported_background_child_out_of_memory() {
+    let (endpoint, responses, _server) = scripted_channel_server(3).await;
+    let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);
+    fixture.engine.register_tool_provider(
+        crate::ToolLayer::Base,
+        Arc::new(TestDelegateProvider {
+            engine: fixture.engine.clone(),
+        }),
+    );
+    let parent = fixture.engine.create_session(selection.clone()).unwrap();
+    let child = delegate_idle_child(
+        &fixture,
+        &selection,
+        &responses,
+        parent.session_id,
+        "reported",
+        &[],
+    )
+    .await;
+    let evicted = fixture
+        .engine
+        .evict_idle_subagents_for_test(0, std::time::Duration::ZERO)
+        .await
+        .expect("page out");
+    assert_eq!(evicted, [child]);
+    fixture
+        .engine
+        .rebuild_delegation_registry_for_test(parent.session_id)
+        .expect("registry rebuild");
+    tokio::time::timeout(
+        test_timeout(10),
+        fixture.engine.wait_for_delegation_reconciliation_for_test(),
+    )
+    .await
+    .expect("delegation reconciliation finished");
+    assert!(!fixture.engine.inner.store.is_resident(child));
+}
+
 /// Tree-local sessions C10: the resident-subagent cap applies to each tree on
 /// its own. Tree A over the cap pages out its own oldest idle child; tree B,
 /// at the cap, keeps its child resident even though the process holds more

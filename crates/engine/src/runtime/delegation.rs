@@ -3467,6 +3467,11 @@ impl Engine {
                 continue;
             }
             match record.state {
+                // A report the parent took, with no registration left to
+                // retire, leaves nothing to finish: finishing again would
+                // read the child's whole log on every adoption in its tree.
+                DelegationState::Finished(_)
+                    if record.notification_sent && record.producer_id.is_none() => {}
                 DelegationState::Finished(_) => {
                     finished.push((child_session_id, record.invocation_id));
                 }
