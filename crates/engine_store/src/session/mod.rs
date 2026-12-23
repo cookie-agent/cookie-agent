@@ -770,6 +770,9 @@ pub struct SessionStore {
     /// The archives of each root's subagents this store has read
     /// (`archive.rs`), by root.
     archives: Mutex<HashMap<SessionId, Arc<archive::ChildArchives>>>,
+    /// Held while a root's archives are read into [`Self::archives`], so
+    /// readers that find none wait for that read instead of each doing it.
+    archive_reads: Mutex<HashMap<SessionId, Arc<Mutex<()>>>>,
     /// Every archived root's sessions, by the root, read when a lookup
     /// first needs it.
     root_archive_members: Mutex<Option<HashMap<SessionId, SessionId>>>,
@@ -791,6 +794,9 @@ pub struct SessionStore {
     /// Test-only: how many times a tree's `subagents/index.json` was written.
     #[cfg(any(test, feature = "test-support"))]
     index_writes: std::sync::atomic::AtomicUsize,
+    /// Test-only: how many times a root's archive indexes were read.
+    #[cfg(any(test, feature = "test-support"))]
+    archive_index_reads: std::sync::atomic::AtomicUsize,
     /// Test-only: fires once at the end of a load read phase, before the fold is
     /// verified and installed, so a test can race a write into that window (L1).
     #[cfg(any(test, feature = "test-support"))]
@@ -1435,6 +1441,7 @@ impl SessionStore {
             read_only_logs: Mutex::new(ReadOnlyLogs::default()),
             page_indexes: Mutex::default(),
             archives: Mutex::new(HashMap::new()),
+            archive_reads: Mutex::new(HashMap::new()),
             root_archive_members: Mutex::new(None),
             views: Mutex::new(HashMap::new()),
             reviewers: reviewer::ReviewerLogs::default(),
@@ -1447,6 +1454,8 @@ impl SessionStore {
             log_opens: Mutex::new(HashMap::new()),
             #[cfg(any(test, feature = "test-support"))]
             index_writes: std::sync::atomic::AtomicUsize::new(0),
+            #[cfg(any(test, feature = "test-support"))]
+            archive_index_reads: std::sync::atomic::AtomicUsize::new(0),
             #[cfg(any(test, feature = "test-support"))]
             tree_load_read_hook: TreeLoadReadHook::default(),
             #[cfg(any(test, feature = "test-support"))]
@@ -5558,7 +5567,10 @@ fn merge_blobs(prepared: &Path, into: &Path) -> Result<(), SessionError> {
 /// Trees the background converts at once after the daemon is ready.
 const BACKGROUND_CONVERSION_THREADS: usize = 2;
 
-fn keyed_gate(gates: &Mutex<HashMap<SessionId, Arc<Mutex<()>>>>, key: SessionId) -> Arc<Mutex<()>> {
+pub(super) fn keyed_gate(
+    gates: &Mutex<HashMap<SessionId, Arc<Mutex<()>>>>,
+    key: SessionId,
+) -> Arc<Mutex<()>> {
     Arc::clone(
         gates
             .lock()
@@ -5570,7 +5582,7 @@ fn keyed_gate(gates: &Mutex<HashMap<SessionId, Arc<Mutex<()>>>>, key: SessionId)
 
 /// Drops `key`'s gate unless something holds or waits on it: each of those
 /// has a handle of its own, taken under the map's lock.
-fn release_gate(gates: &Mutex<HashMap<SessionId, Arc<Mutex<()>>>>, key: SessionId) {
+pub(super) fn release_gate(gates: &Mutex<HashMap<SessionId, Arc<Mutex<()>>>>, key: SessionId) {
     let mut gates = gates
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());

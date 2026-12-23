@@ -442,14 +442,29 @@ pub(super) fn recover_dir(dir: &Path) -> bool {
 impl SessionStore {
     /// The archives of `root`'s subagents, read once and kept.
     pub(super) fn child_archives(&self, root: SessionId) -> Arc<ChildArchives> {
-        if let Some(archives) = self
-            .archives
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(&root)
-        {
-            return Arc::clone(archives);
+        let cached = || {
+            self.archives
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get(&root)
+                .map(Arc::clone)
+        };
+        if let Some(archives) = cached() {
+            return archives;
         }
+        // One read per root: subscribers to many of its subagents at once
+        // would otherwise each parse every index of the tree.
+        let gate = super::keyed_gate(&self.archive_reads, root);
+        let archives = {
+            let _reading = gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            cached().unwrap_or_else(|| self.read_child_archives(root))
+        };
+        drop(gate);
+        super::release_gate(&self.archive_reads, root);
+        archives
+    }
+
+    fn read_child_archives(&self, root: SessionId) -> Arc<ChildArchives> {
         let dir = self.subagents_dir(root);
         recover_dir(&dir);
         let indexes = heads_with_suffix(&dir, ARCHIVE_INDEX_SUFFIX)
@@ -460,6 +475,9 @@ impl SessionStore {
             .map(Arc::new)
             .collect::<Vec<_>>();
         let archives = Arc::new(ChildArchives { indexes });
+        #[cfg(any(test, feature = "test-support"))]
+        self.archive_index_reads
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.archives
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

@@ -190,6 +190,38 @@ fn the_archives_a_store_keeps_after_archiving_are_those_it_would_read() {
     assert_eq!(archive_heads(&store, root), kept);
 }
 
+/// Readers that find a root's archives unread wait for one read of them
+/// instead of each parsing every index.
+#[test]
+fn readers_at_once_read_a_roots_archives_once() {
+    let temporary = private_tempdir();
+    let store = open_store(&temporary);
+    let (root, child, grandchild) = persist_test_tree(&store);
+    page_out(&store, &[child, grandchild]);
+    store
+        .archive_subagent(root, vec![member(&store, grandchild, "inner")])
+        .expect("archive");
+    store.archives.lock().expect("archives").remove(&root);
+    let reads = || {
+        store
+            .archive_index_reads
+            .load(std::sync::atomic::Ordering::Relaxed)
+    };
+    let before = reads();
+    let readers = 8;
+    let start = std::sync::Barrier::new(readers);
+    std::thread::scope(|scope| {
+        for _ in 0..readers {
+            scope.spawn(|| {
+                start.wait();
+                assert_eq!(store.archived_members(root).len(), 1);
+            });
+        }
+    });
+    assert_eq!(reads() - before, 1);
+    assert!(store.archive_reads.lock().expect("gates").is_empty());
+}
+
 #[test]
 fn an_archived_root_leaves_the_list_and_comes_back() {
     let temporary = private_tempdir();
