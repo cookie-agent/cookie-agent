@@ -1293,7 +1293,6 @@ async fn successful_new_after_delivery_handoff_uses_event_loop_receiver() {
     handle_detached_replay(&mut app, &mut deliveries, session_id).await;
     // Creation and its `global` and `local` attachments.
     assert_eq!(app.store.sessions[&session_id].last_seq, 3);
-    assert!(app.store.sessions[&session_id].system_prompt.is_some());
 }
 
 #[tokio::test]
@@ -1329,18 +1328,13 @@ async fn successful_sessions_picker_selection_after_delivery_handoff_uses_event_
         app.store
             .sessions
             .get(&session.session_id)
-            .is_none_or(|state| state.system_prompt.is_none()),
+            .is_none_or(|state| state.last_seq == 0),
         "an auxiliary RPC may have installed a placeholder, not the replay projection"
     );
 
     handle_detached_replay(&mut app, &mut deliveries, session.session_id).await;
     // Creation and its `global` and `local` attachments.
     assert_eq!(app.store.sessions[&session.session_id].last_seq, 3);
-    assert!(
-        app.store.sessions[&session.session_id]
-            .system_prompt
-            .is_some()
-    );
 }
 
 #[tokio::test]

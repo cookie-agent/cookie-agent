@@ -179,7 +179,7 @@ async fn local_startup_creates_a_fresh_root_while_attach_keeps_existing_selectio
             app.store
                 .sessions
                 .get(&existing)
-                .is_some_and(|state| state.system_prompt.is_some())
+                .is_some_and(|state| state.last_seq > 0)
         },
     )
     .await;
