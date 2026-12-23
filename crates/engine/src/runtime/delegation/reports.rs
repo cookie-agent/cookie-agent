@@ -322,45 +322,21 @@ impl Engine {
         if self.foreground_waits_for(child, run) {
             return Ok(false);
         }
-        // A foreground call that got the child's result reported it already.
         let call = entry.reservation.parent_tool_call_id;
         let parent = self.inner.store.get(parent)?;
-        // A call still open has no result to read.
-        let ended = if parent.log.state().open_call(call).is_some() {
-            None
-        } else {
-            parent
-                .log
-                .history()?
-                .last_map_ok(|event| match &event.payload {
-                    Event::ToolCallTerminated { termination }
-                        if termination.tool_call_id == call =>
-                    {
-                        Some(termination.result.as_ref().is_some_and(|result| {
-                            result.background.is_none()
-                                && crate::delegation_api::delegate_result_matches_child(
-                                    result, child,
-                                )
-                        }))
-                    }
-                    _ => None,
-                })?
-        };
-        match ended {
-            Some(reported) => Ok(!reported),
-            // Nothing waits on the call, which has not ended either, as after
-            // a restart: whether its result carries the child's comes out
-            // when it ends, which delivers the report then if it is owed
-            // ([`Self::observe_delegate_call_ended`]).
-            None if parent
-                .runs
-                .get(&entry.reservation.parent_run_id)
-                .is_some_and(|parent_run| parent_run.pending_calls.contains_key(&call)) =>
-            {
-                Ok(false)
-            }
-            None => Ok(true),
+        let state = parent.log.state();
+        // A foreground call that got the child's result reported it already.
+        if state.open_call(call).is_none() && state.harvest().reported().contains(&call) {
+            return Ok(false);
         }
+        // Nothing waits on a call that has not ended, as after a restart:
+        // whether its result carries the child's comes out when it ends,
+        // which delivers the report then if it is owed
+        // ([`Self::observe_delegate_call_ended`]).
+        Ok(parent
+            .runs
+            .get(&entry.reservation.parent_run_id)
+            .is_none_or(|run| !run.pending_calls.contains_key(&call)))
     }
 
     /// Called once `call` of `run` of `parent` ended: a foreground

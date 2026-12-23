@@ -18,10 +18,10 @@ use cookie_agent_protocol::{
     ApprovalStatus, ApprovalStep, ApprovalUserDecision, AttachmentName, AttemptId, CacheTtlStamp,
     ClientResponseId, DelegatedContextTurn, DelegationStage, EventOrigin, EventPayload,
     InternalAgentInvocationId, InternalAgentKind, InternalAgentRunId, InvocationId, Open,
-    OperationFingerprint, ProducerMessageId, ProducerOwner, QueuedInputs, ResolvedModelRef,
-    RevisionFold, RunId, RunOutcome, SafeErrorMessage, SafeToolError, SessionId, SessionModelState,
-    SessionTitle, SessionTitleChange, Sha256Digest, StoredEvent, ToolCallId, ToolCallTermination,
-    ToolTerminationOutcome, TreeApprovalGrant, UserContent,
+    OperationFingerprint, PersistedToolResult, ProducerMessageId, ProducerOwner, QueuedInputs,
+    ResolvedModelRef, RevisionFold, RunId, RunOutcome, SafeErrorMessage, SafeToolError, SessionId,
+    SessionModelState, SessionTitle, SessionTitleChange, Sha256Digest, StoredEvent, ToolCallId,
+    ToolCallTermination, ToolTerminationOutcome, TreeApprovalGrant, UserContent,
 };
 use jiff::Timestamp;
 
@@ -1626,6 +1626,9 @@ pub struct HarvestFold {
     queued: Vec<(RunId, SessionId)>,
     /// Delegations whose delivery a producer message accepted.
     producer_accepted: Vec<InvocationId>,
+    /// Delegate calls that ended in the foreground with their child's result.
+    #[serde(with = "crate::events::sorted::set")]
+    reported: HashSet<ToolCallId>,
 }
 
 impl HarvestFold {
@@ -1651,6 +1654,16 @@ impl HarvestFold {
                 producer_owner: ProducerOwner::Delegation { invocation_id },
                 ..
             } => self.producer_accepted.push(*invocation_id),
+            EventPayload::ToolCallTerminated { termination } => {
+                let call = termination.tool_call_id;
+                if termination.result.as_ref().is_some_and(|result| {
+                    result.background.is_none() && self.carries_child_result(call, result)
+                }) {
+                    self.reported.insert(call);
+                } else {
+                    self.reported.remove(&call);
+                }
+            }
             _ => {}
         }
         if crate::delegation_events::is_delegation_payload(&event.payload) {
@@ -1660,6 +1673,22 @@ impl HarvestFold {
                 payload: crate::delegation_events::harvested(&event.payload, &self.revisions),
             });
         }
+    }
+
+    /// Whether `call` is a delegate call and `result` its child's.
+    fn carries_child_result(&self, call: ToolCallId, result: &PersistedToolResult) -> bool {
+        // Most calls name no session: no walk over the delegations for them.
+        ["session_id", "child_session_id"]
+            .iter()
+            .any(|key| result.metadata.get(key).is_some())
+            && self.delegations.iter().rev().any(|record| {
+                matches!(&record.payload, EventPayload::DelegationReserved { reservation, .. }
+                if reservation.parent_tool_call_id == call
+                    && crate::delegation_events::delegate_result_matches_child(
+                        result,
+                        reservation.child_session_id,
+                    ))
+            })
     }
 
     /// Every grant of the log, in order.
@@ -1684,6 +1713,13 @@ impl HarvestFold {
     #[must_use]
     pub fn producer_accepted(&self) -> &[InvocationId] {
         &self.producer_accepted
+    }
+
+    /// The delegate calls that ended in the foreground with their child's
+    /// result, which needs no other report.
+    #[must_use]
+    pub fn reported(&self) -> &HashSet<ToolCallId> {
+        &self.reported
     }
 }
 

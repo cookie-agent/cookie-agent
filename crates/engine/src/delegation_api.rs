@@ -5,19 +5,8 @@ use cookie_agent_protocol::{
 };
 use serde::{Deserialize, Serialize};
 
+pub(crate) use crate::delegation_events::delegate_result_matches_child;
 use crate::runtime::{Engine, EngineError};
-
-pub(crate) fn delegate_result_matches_child(
-    result: &ToolResult,
-    child_session_id: SessionId,
-) -> bool {
-    let expected = serde_json::json!(child_session_id);
-    result
-        .metadata
-        .get("session_id")
-        .or_else(|| result.metadata.get("child_session_id"))
-        == Some(&expected)
-}
 
 /// Immutable arguments for one delegate-tool invocation.
 #[derive(Clone, Debug, Deserialize, Serialize)]

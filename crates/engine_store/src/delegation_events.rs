@@ -7,8 +7,8 @@ use std::{
 
 use cookie_agent_protocol::{
     AgentId, DelegateRequestPayload, DelegationReservation, EventPayload, FrozenCacheStrategy,
-    FrozenModelBinding, InvocationId, ModelSelection, Open, RevisionFold, RunId, RunSelection,
-    SessionId, SessionStatus, Sha256Digest, ToolCallId,
+    FrozenModelBinding, InvocationId, ModelSelection, Open, PersistedToolResult, RevisionFold,
+    RunId, RunSelection, SessionId, SessionStatus, Sha256Digest, ToolCallId,
 };
 use sha2::{Digest as _, Sha256};
 use thiserror::Error;
@@ -584,6 +584,21 @@ pub fn harvested(payload: &EventPayload, revisions: &RevisionFold) -> EventPaylo
         *recorded = revisions.latest().cloned();
     }
     payload
+}
+
+/// Whether a delegate call's `result` carries the result of the child it
+/// started.
+#[must_use]
+pub fn delegate_result_matches_child(
+    result: &PersistedToolResult,
+    child_session_id: SessionId,
+) -> bool {
+    let expected = serde_json::json!(child_session_id);
+    result
+        .metadata
+        .get("session_id")
+        .or_else(|| result.metadata.get("child_session_id"))
+        == Some(&expected)
 }
 
 /// The delegation lifecycle payloads `apply_event` consumes.

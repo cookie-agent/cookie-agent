@@ -1112,6 +1112,23 @@ async fn a_pending_foreground_call_without_its_waiter_reports_the_child_once() {
         }
     })
     .await;
+    // Asked again, the parent's log is not searched for the call's end.
+    let child_run = *engine
+        .inner
+        .store
+        .get(child)
+        .unwrap()
+        .runs
+        .keys()
+        .next()
+        .unwrap();
+    let parent_log = engine.inner.store.log(parent).unwrap();
+    parent_log.take_history_calls_for_test();
+    engine
+        .deliver_subagent_report_until_done(child, child_run)
+        .await;
+    let calls = parent_log.take_history_calls_for_test();
+    assert!(calls.is_empty(), "{calls:#?}");
     let reports = engine
         .inner
         .store

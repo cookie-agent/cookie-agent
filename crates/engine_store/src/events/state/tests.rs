@@ -807,3 +807,99 @@ fn the_prompt_in_force_keeps_its_runs_selection_through_later_runs() {
     let state = fold(&log(payloads));
     assert_eq!(state.prompt_in_force_selection(), Some(&other));
 }
+
+/// A delegate call reported its child's result when the call ended with it in
+/// the foreground; one moved to the background, or ended with another
+/// session's result or none, did not.
+#[test]
+fn a_delegate_call_that_ended_with_its_childs_result_reported_it() {
+    use cookie_agent_protocol::{
+        AssistantToolCallRef, DelegateRequestPayload, DelegationReservation, InvocationId,
+        PersistedToolResult, ToolBackground, ToolBackgroundState, ToolCallId, ToolCallTermination,
+        ToolTerminationOutcome,
+    };
+    let run = RunId::new_v7();
+    let child = SessionId::new_v7();
+    let result = |metadata: SessionId, background: bool| PersistedToolResult {
+        title: SafeDisplayText::new("Delegate").unwrap(),
+        output: String::new(),
+        display: Vec::new(),
+        background: background.then_some(ToolBackground {
+            state: ToolBackgroundState::SelfReporting,
+            by: cookie_agent_protocol::BackgroundActor::User,
+            job: None,
+        }),
+        retained_output: None,
+        metadata: serde_json::json!({ "session_id": metadata }),
+        attachments: Vec::new(),
+        additional_messages: Vec::new(),
+        loaded_tools: Vec::new(),
+    };
+    let ended = |call: ToolCallId, result: Option<PersistedToolResult>| {
+        (
+            Some(run),
+            EventPayload::ToolCallTerminated {
+                termination: ToolCallTermination {
+                    tool_call_id: call,
+                    owner: AssistantToolCallRef {
+                        model_turn_seq: 1,
+                        content_index: 0,
+                        model_call_id: cookie_agent_protocol::ModelCallId::new("call").unwrap(),
+                        provider_item_id: None,
+                    },
+                    outcome: ToolTerminationOutcome::Completed,
+                    result,
+                    error: None,
+                    presentation: None,
+                },
+            },
+        )
+    };
+    let mut expected = std::collections::HashSet::new();
+    let mut payloads = Vec::new();
+    for (result, reported) in [
+        (Some(result(child, false)), true),
+        (Some(result(child, true)), false),
+        (Some(result(SessionId::new_v7(), false)), false),
+        (None, false),
+    ] {
+        let call = ToolCallId::new_v7();
+        payloads.push((
+            Some(run),
+            EventPayload::DelegationReserved {
+                reservation: DelegationReservation {
+                    invocation_id: InvocationId::new_v7(),
+                    parent_session_id: SessionId(Uuid::from_u128(7)),
+                    parent_run_id: run,
+                    parent_tool_call_id: call,
+                    child_session_id: child,
+                },
+                child_agent: None,
+                selection: Some(run_selection("test")),
+                inherited_models: Vec::new(),
+                revisions: None,
+                cache_strategies: Vec::new(),
+                request_fingerprint: Sha256Digest::of_bytes(b"request"),
+                request: DelegateRequestPayload {
+                    description: "Child".into(),
+                    prompt: "Work.".into(),
+                    title: SessionTitle::new("Child").unwrap(),
+                    resume_session_id: None,
+                    inherit_context: false,
+                    background: false,
+                    seeded_context: Vec::new(),
+                    staged_skill: None,
+                    model: None,
+                    effort: None,
+                },
+            },
+        ));
+        payloads.push(ended(call, result));
+        if reported {
+            expected.insert(call);
+        }
+    }
+    // Another tool's result can name the session too.
+    payloads.push(ended(ToolCallId::new_v7(), Some(result(child, false))));
+    assert_eq!(*fold(&log(payloads)).harvest().reported(), expected);
+}

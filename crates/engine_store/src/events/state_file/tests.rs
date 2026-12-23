@@ -39,9 +39,11 @@ use crate::session::projection;
 /// snapshot, whether one's summary carries memory (`memory_in_summary`).
 /// Re-recorded under version 24 for the format-9 golden logs, which are new
 /// recordings: no fold changed, so a format-8 log's state file stays valid.
+/// Version 25: the harvest keeps the delegate calls that ended with their
+/// child's result.
 const RECORDED_DIGEST: (u32, &str) = (
-    24,
-    "0cf7ffbd8100d6778b1778879deab38669abf73901d63214c7035311bad423d9",
+    25,
+    "8195ae1828093426fb29728e13539ed34fe3c82e3c8dd09ba1bbda1c6629073a",
 );
 
 fn golden_root() -> PathBuf {

@@ -1479,7 +1479,7 @@ pub fn differences(state: &LogState, events: &Events) -> Vec<&'static str> {
         );
     }
 
-    let (grants, delegations, queued, accepted) = harvest(events);
+    let (grants, delegations, queued, accepted, reported) = harvest(events);
     let harvested = state.harvest();
     check("the harvest's grants", harvested.grants() == grants);
     check(
@@ -1494,17 +1494,23 @@ pub fn differences(state: &LogState, events: &Events) -> Vec<&'static str> {
         "the harvest's accepted delegations",
         harvested.producer_accepted() == accepted,
     );
+    check(
+        "the harvest's reported delegate calls",
+        *harvested.reported() == reported,
+    );
 
     found
 }
 
 /// What [`harvest`] reads: the grants, the delegation records, the queued
-/// delegations, and those a producer message accepted.
+/// delegations, those a producer message accepted, and the delegate calls
+/// whose latest end carried their child's result.
 type Harvest = (
     Vec<TreeApprovalGrant>,
     Vec<HarvestedDelegation>,
     Vec<(RunId, SessionId)>,
     Vec<InvocationId>,
+    HashSet<ToolCallId>,
 );
 
 /// `TreeFold::harvest_records` and `ParentFactsFold`.
@@ -1549,7 +1555,34 @@ pub fn harvest(events: &Events) -> Harvest {
             _ => {}
         }
     }
-    (grants, delegations, queued, accepted)
+    let mut ended = HashMap::new();
+    for event in events {
+        if let Event::ToolCallTerminated { termination } = &event.payload {
+            ended.insert(termination.tool_call_id, termination.result.as_ref());
+        }
+    }
+    let reported = delegations
+        .iter()
+        .filter_map(|record: &HarvestedDelegation| match &record.payload {
+            Event::DelegationReserved { reservation, .. } => Some(reservation),
+            _ => None,
+        })
+        .filter(|reservation| {
+            ended
+                .get(&reservation.parent_tool_call_id)
+                .copied()
+                .flatten()
+                .is_some_and(|result| {
+                    result.background.is_none()
+                        && crate::delegation_events::delegate_result_matches_child(
+                            result,
+                            reservation.child_session_id,
+                        )
+                })
+        })
+        .map(|reservation| reservation.parent_tool_call_id)
+        .collect();
+    (grants, delegations, queued, accepted, reported)
 }
 
 /// Panics, naming the folds and the record, when `state` differs from what
