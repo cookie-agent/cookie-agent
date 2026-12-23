@@ -212,6 +212,8 @@ async fn revert_refuses_a_running_child_and_deletes_it_once_finished() {
     let requests = server.await.expect("held delegation server");
     assert_eq!(requests.len(), 4, "the completion woke the root");
     wait_for_session_not_running(&fixture.engine, parent_id).await;
+    let log = fixture.engine.inner.store.log(parent_id).unwrap();
+    log.take_history_calls_for_test();
     fixture
         .engine
         .revert_session(
@@ -222,6 +224,13 @@ async fn revert_refuses_a_running_child_and_deletes_it_once_finished() {
         )
         .await
         .expect("revert before delegation reservation");
+    // What the cut removed comes from the harvested records, not the log.
+    let calls = log
+        .take_history_calls_for_test()
+        .into_iter()
+        .filter(|call| call.contains("producers.rs") || call.contains("delegation_events.rs"))
+        .collect::<Vec<_>>();
+    assert!(calls.is_empty(), "{calls:#?}");
 
     assert!(!child_dir.exists(), "child directory deleted");
     assert!(fixture.engine.inner.store.get(child_id).is_err());

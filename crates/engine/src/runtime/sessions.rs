@@ -748,10 +748,9 @@ impl Engine {
     ) -> Result<HashSet<SessionId>, EngineError> {
         let mut kept = HashSet::new();
         let mut removed = Vec::new();
-        for event in log.history()? {
-            let event = event?;
-            if let Event::DelegationReserved { reservation, .. } = &event.payload {
-                if event.seq <= cut {
+        for record in log.state().harvest().delegations() {
+            if let Event::DelegationReserved { reservation, .. } = &record.payload {
+                if record.seq <= cut {
                     kept.insert(reservation.child_session_id);
                 } else {
                     removed.push(reservation.child_session_id);

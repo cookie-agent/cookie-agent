@@ -125,6 +125,15 @@ pub(crate) fn browse_membership(
     session: SessionId,
     log: &crate::events::EventLog,
 ) -> std::collections::BTreeMap<InvocationId, SessionId> {
+    folded(session, log)
+        .entries
+        .into_iter()
+        .map(|(id, entry)| (id, entry.reservation.child_session_id))
+        .collect()
+}
+
+/// The delegations of `session`'s log, folded from the records it harvested.
+fn folded(session: SessionId, log: &crate::events::EventLog) -> DelegationState {
     let mut state = DelegationState::default();
     for record in log.state().harvest().delegations() {
         if !log.delegation_record_tainted(&record.payload, record.seq) {
@@ -132,10 +141,6 @@ pub(crate) fn browse_membership(
         }
     }
     state
-        .entries
-        .into_iter()
-        .map(|(id, entry)| (id, entry.reservation.child_session_id))
-        .collect()
 }
 
 #[derive(Debug)]
@@ -515,23 +520,7 @@ impl DelegationEventStore {
         parent_session_id: SessionId,
     ) -> Result<(), DelegationEventError> {
         let parent = self.sessions.get(parent_session_id)?;
-        let mut rebuilt = DelegationState::default();
-        let mut revisions = RevisionFold::default();
-        for envelope in parent.log.history().map_err(SessionError::from)? {
-            let envelope = envelope.map_err(SessionError::from)?;
-            revisions.observe(&envelope.payload);
-            // Only delegation records fold; the rest are not copied.
-            if delegation_invocation_of(&envelope.payload).is_none()
-                || parent.log.delegation_event_tainted(&envelope)
-            {
-                continue;
-            }
-            rebuilt.apply_stored(
-                parent_session_id,
-                envelope.run_id,
-                harvested(&envelope.payload, &revisions),
-            );
-        }
+        let mut rebuilt = folded(parent_session_id, &parent.log);
 
         let mut state = self
             .state

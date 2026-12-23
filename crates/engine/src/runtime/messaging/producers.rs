@@ -2378,8 +2378,8 @@ impl Engine {
     ) -> Result<(), EngineError> {
         let log = self.inner.store.log(session)?;
         let mut surviving = HashSet::new();
-        for event in log.history()? {
-            if let Event::DelegationReserved { reservation, .. } = &event?.payload {
+        for record in log.state().harvest().delegations() {
+            if let Event::DelegationReserved { reservation, .. } = &record.payload {
                 surviving.insert(reservation.invocation_id);
             }
         }
