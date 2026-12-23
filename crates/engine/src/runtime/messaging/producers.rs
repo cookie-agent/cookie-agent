@@ -2435,7 +2435,6 @@ impl Engine {
                 });
         }
         self.refresh_live_waiting(session);
-        self.kill_reverted_background_jobs(session)?;
         self.reconcile_goal_registration(session, None)
     }
 }

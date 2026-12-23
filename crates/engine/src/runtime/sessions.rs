@@ -984,6 +984,7 @@ impl Engine {
                     let acp_detached = acp_sessions.revert_detached();
                     let acp_removed = acp_sessions.revert_removed();
                     engine.inner.store.truncate(session, cut)?;
+                    engine.kill_reverted_background_jobs(session, cut);
                     // A failed first review's turn may hold what the cut removed.
                     engine.forget_reviews(&HashSet::from([session]));
                     // The cut can fall inside a run, with its tool calls, internal

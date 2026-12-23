@@ -894,7 +894,8 @@ impl Engine {
             }
         };
         if let Some((tool_call_id, completed)) = started {
-            self.settle_background_job(tool_call_id, completed && envelope.is_ok());
+            let started_seq = envelope.as_ref().ok().filter(|_| completed).map(|e| e.seq);
+            self.settle_background_job(tool_call_id, started_seq);
         }
         let envelope = envelope?;
         if crate::runtime::delegation::changes_subagent_waits(&envelope.payload) {

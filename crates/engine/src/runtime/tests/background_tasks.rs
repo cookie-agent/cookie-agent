@@ -730,31 +730,127 @@ async fn a_user_stop_ends_the_call_and_it_still_reports() {
     assert!(error.to_string().contains(&job), "{error}");
 }
 
-#[tokio::test]
-async fn reverting_past_the_call_kills_its_background_call() {
+/// A session with an idle background call, and where the call's immediate
+/// result is in its log.
+async fn idle_job_run(responses: Vec<MatchedScriptedResponse>) -> (JobRun, u64) {
+    let requests = 1 + responses.len();
     let run = start_job_run(
         serde_json::json!({"command": "finish", "background": true}),
-        vec![MatchedScriptedResponse::last_message_role(
-            "tool",
-            scripted_text_body("waiting"),
-        )],
-        2,
+        responses,
+        requests,
     )
     .await;
     wait_for_run_inactive(&run.fixture.engine, run.run_id).await;
     wait_for_session_not_running(&run.fixture.engine, run.session_id).await;
+    let log = run.fixture.engine.inner.store.log(run.session_id).unwrap();
+    let started = log
+        .events()
+        .iter()
+        .find(|event| matches!(event.payload, EventPayload::ToolCallTerminated { .. }))
+        .expect("immediate result")
+        .seq;
+    log.take_history_calls_for_test();
+    (run, started)
+}
+
+fn log_passes_for_jobs(run: &JobRun) -> Vec<String> {
+    let log = run.fixture.engine.inner.store.log(run.session_id).unwrap();
+    let mut calls = log.take_history_calls_for_test();
+    calls.retain(|call| call.contains("runtime/background_tasks.rs"));
+    calls
+}
+
+async fn revert(run: &JobRun, through_seq: u64) {
     run.fixture
         .engine
         .revert_session(
             run.session_id,
-            1,
+            through_seq,
             cookie_agent_protocol::EventOrigin::new("client:test").unwrap(),
             None,
         )
         .await
         .expect("revert");
-    with_watchdog("call killed", run.control.killed.notified()).await;
-    settle_session_actor(&run.fixture.engine, run.session_id).await;
-    let projection = run.fixture.engine.inner.store.get(run.session_id).unwrap();
+}
+
+#[tokio::test]
+async fn reverting_past_the_call_kills_its_background_call() {
+    let waiting =
+        || MatchedScriptedResponse::last_message_role("tool", scripted_text_body("waiting"));
+    // A cut before the whole run, and one right before the immediate result,
+    // whose sequence the closing of the cut run then takes.
+    for whole_run in [true, false] {
+        let (run, started) = idle_job_run(vec![waiting()]).await;
+        revert(&run, if whole_run { 1 } else { started - 1 }).await;
+        with_watchdog("call killed", run.control.killed.notified()).await;
+        settle_session_actor(&run.fixture.engine, run.session_id).await;
+        assert_eq!(log_passes_for_jobs(&run), Vec::<String>::new());
+        let projection = run.fixture.engine.inner.store.get(run.session_id).unwrap();
+        assert!(background_result(&projection).is_none());
+    }
+}
+
+#[tokio::test]
+async fn a_revert_that_keeps_the_call_leaves_it_to_report_once() {
+    let (run, started) = idle_job_run(vec![
+        MatchedScriptedResponse::last_message_role("tool", scripted_text_body("waiting")),
+        MatchedScriptedResponse::last_message_contains(
+            "background_result",
+            scripted_text_body("noted"),
+        ),
+    ])
+    .await;
+    revert(&run, started).await;
+    assert_eq!(run.fixture.engine.background_calls(run.session_id).len(), 1);
+    run.control.release.notify_one();
+    await_projection(
+        &run.fixture.engine,
+        run.session_id,
+        "background result",
+        |projection| background_result(projection).is_some(),
+    )
+    .await;
+    assert_eq!(log_passes_for_jobs(&run), Vec::<String>::new());
+    wait_for_session_not_running(&run.fixture.engine, run.session_id).await;
+    let log = run.fixture.engine.inner.store.log(run.session_id).unwrap();
+    let reports = log
+        .events()
+        .iter()
+        .filter(|event| matches!(event.payload, EventPayload::ProducerMessageAccepted { .. }))
+        .count();
+    assert_eq!(reports, 1);
+}
+
+#[tokio::test]
+async fn a_revert_ahead_of_a_finished_call_keeps_it_from_reporting() {
+    let (run, started) = idle_job_run(vec![MatchedScriptedResponse::last_message_role(
+        "tool",
+        scripted_text_body("waiting"),
+    )])
+    .await;
+    let session = run.session_id;
+    let control = Arc::clone(&run.control);
+    // The call ends while the revert holds the session's actor, so its
+    // report waits behind the revert.
+    run.fixture
+        .engine
+        .on_actor_async(session, move |engine| async move {
+            control.release.notify_one();
+            while !engine.background_calls(session).is_empty() {
+                tokio::task::yield_now().await;
+            }
+            engine.kill_reverted_background_jobs(session, started - 1);
+            Ok(())
+        })
+        .await
+        .unwrap();
+    with_watchdog("job released", async {
+        while run.fixture.engine.inner.background.pending_count() > 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    settle_session_actor(&run.fixture.engine, session).await;
+    let projection = run.fixture.engine.inner.store.get(session).unwrap();
     assert!(background_result(&projection).is_none());
 }

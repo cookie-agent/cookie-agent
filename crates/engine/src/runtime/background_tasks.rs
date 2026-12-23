@@ -159,6 +159,9 @@ struct Job {
     stopped_by: Option<BackgroundActor>,
     /// Cancelled once the execution has ended.
     ended: CancellationToken,
+    /// The sequence of the starting call's committed completion, the
+    /// immediate result.
+    started_seq: Option<u64>,
     /// Released once the immediate result commits as completed.
     arm: Option<oneshot::Sender<()>>,
     /// The call's output, readable by job ID while it runs.
@@ -295,6 +298,7 @@ impl Engine {
                     stop: stop.clone(),
                     stopped_by: None,
                     ended: ended.clone(),
+                    started_seq: None,
                     arm: Some(arm_sender),
                     capture: call.capture.clone(),
                 },
@@ -1192,9 +1196,10 @@ impl Engine {
             .load(std::sync::atomic::Ordering::Acquire)
     }
 
-    /// Settles the job of a just-appended termination: its committed
-    /// completion arms it, anything else (including a failed append) kills it.
-    pub(super) fn settle_background_job(&self, tool_call_id: ToolCallId, committed: bool) {
+    /// Settles the job of a just-appended termination: its completion,
+    /// committed at `started_seq`, arms it; anything else (including a failed
+    /// append) kills it.
+    pub(super) fn settle_background_job(&self, tool_call_id: ToolCallId, started_seq: Option<u64>) {
         let mut jobs = self
             .inner
             .background
@@ -1204,7 +1209,8 @@ impl Engine {
         let Some(job) = jobs.get_mut(&tool_call_id) else {
             return;
         };
-        if committed {
+        if started_seq.is_some() {
+            job.started_seq = started_seq;
             if let Some(arm) = job.arm.take() {
                 let _ = arm.send(());
             }
@@ -1213,44 +1219,22 @@ impl Engine {
         }
     }
 
-    /// Kills the jobs whose starting call no longer survives in `session`'s log.
-    pub(super) fn kill_reverted_background_jobs(
-        &self,
-        session: SessionId,
-    ) -> Result<(), EngineError> {
-        // The session's jobs: no pass over a log that has none.
-        let mut gone = self
+    /// Kills the jobs of `session` whose starting call a revert to `cut`
+    /// removed, or never committed. Later appends reuse the sequences the
+    /// revert freed, so this runs before any.
+    pub(super) fn kill_reverted_background_jobs(&self, session: SessionId, cut: u64) {
+        for job in self
             .inner
             .background
             .jobs
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .iter()
-            .filter(|(_, job)| job.session == session)
-            .map(|(tool_call_id, _)| *tool_call_id)
-            .collect::<HashSet<_>>();
-        if gone.is_empty() {
-            return Ok(());
-        }
-        for event in self.inner.store.log(session)?.history()? {
-            if let super::Event::ToolCallTerminated { termination } = &event?.payload
-                && completed_start(termination)
-            {
-                gone.remove(&termination.tool_call_id);
-            }
-        }
-        let jobs = self
-            .inner
-            .background
-            .jobs
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
-        for tool_call_id in gone {
-            if let Some(job) = jobs.get(&tool_call_id) {
+            .values()
+        {
+            if job.session == session && job.started_seq.is_none_or(|seq| seq > cut) {
                 job.kill.cancel();
             }
         }
-        Ok(())
     }
 
     /// Kills every job started in a deleted session.
@@ -1288,9 +1272,11 @@ impl Engine {
         self.drop_producer_registration(session, producer_id);
     }
 
-    /// Accepts a finished job's report once, if its starting call still
-    /// stands in the session's log.
-    pub(super) fn commit_background_completion_direct(
+    /// Accepts a finished job's report, unless a revert or a deletion killed
+    /// the job: a revert runs on the session's actor as this does, and a
+    /// deleted session takes no append. The idempotency key keeps a retry
+    /// from reporting twice.
+    fn commit_background_completion_direct(
         &self,
         session: SessionId,
         tool_call_id: ToolCallId,
@@ -1299,26 +1285,18 @@ impl Engine {
         body: String,
         retained_output: Option<RetainedToolOutput>,
     ) -> Result<(), EngineError> {
-        let authority = tool_authority(tool_call_id);
-        let mut started = false;
-        for event in self.inner.store.log(session)?.history()? {
-            match &event?.payload {
-                super::Event::ToolCallTerminated { termination }
-                    if termination.tool_call_id == tool_call_id && completed_start(termination) =>
-                {
-                    started = true;
-                }
-                super::Event::ProducerMessageAccepted { producer_owner, .. }
-                    if *producer_owner == authority.owner =>
-                {
-                    return Ok(());
-                }
-                _ => {}
-            }
-        }
-        if !started {
+        let stands = self
+            .inner
+            .background
+            .jobs
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&tool_call_id)
+            .is_some_and(|job| job.started_seq.is_some() && !job.kill.is_cancelled());
+        if !stands {
             return Ok(());
         }
+        let authority = tool_authority(tool_call_id);
         self.accept_producer_with_output_direct(
             &authority,
             ProducerSendParams {
