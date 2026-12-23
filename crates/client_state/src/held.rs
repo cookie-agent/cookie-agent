@@ -16,8 +16,34 @@ pub fn reason_label(reason: &Open<HeldReason>) -> String {
             None => format!("failed {failures} times in a row"),
         },
         Open::Known(HeldReason::Restarted { .. }) => "interrupted by a daemon restart".to_owned(),
+        Open::Known(HeldReason::AgentMissing { agent }) => {
+            format!("its agent `{agent}` no longer exists")
+        }
         _ => "held".to_owned(),
     }
+}
+
+/// The agent a session is held for because it no longer exists
+/// (`docs/site/specs/session-setup.md` section 7): a root's input waits for
+/// another agent to be picked, a subagent's for the agent to come back.
+pub fn missing_agent(reason: &Open<HeldReason>) -> Option<&cookie_agent_protocol::AgentId> {
+    match reason {
+        Open::Known(HeldReason::AgentMissing { agent }) => Some(agent),
+        _ => None,
+    }
+}
+
+/// Why a session is held as its banner says: its agent being gone, which
+/// only its listing `listed` knows (the daemon derives it and logs nothing),
+/// over the hold its log recorded, `logged`.
+pub fn banner_reason<'a>(
+    logged: Option<&'a Open<HeldReason>>,
+    listed: Option<&'a cookie_agent_protocol::SessionMeta>,
+) -> Option<&'a Open<HeldReason>> {
+    listed
+        .and_then(|meta| meta.held.as_ref())
+        .filter(|reason| missing_agent(reason).is_some())
+        .or(logged)
 }
 
 /// The transcript row a hold adds; it goes when the hold clears.
@@ -61,6 +87,25 @@ pub fn composer_line(state: &SessionState) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The listing's missing agent wins over the logged hold; any other
+    /// hold the listing has does not replace what the log says.
+    #[test]
+    fn the_banner_takes_a_missing_agent_from_the_listing() {
+        let logged = Open::Known(HeldReason::Stopped {});
+        let missing = Open::Known(HeldReason::AgentMissing {
+            agent: cookie_agent_protocol::AgentId::new("gone").unwrap(),
+        });
+        let mut listed =
+            crate::activity::tests::meta(cookie_agent_protocol::SessionStatus::Completed, &[]);
+        assert_eq!(banner_reason(Some(&logged), Some(&listed)), Some(&logged));
+        listed.held = Some(missing.clone());
+        assert_eq!(banner_reason(Some(&logged), Some(&listed)), Some(&missing));
+        assert_eq!(banner_reason(None, Some(&listed)), Some(&missing));
+        listed.held = Some(Open::Known(HeldReason::Stopped {}));
+        assert_eq!(banner_reason(None, Some(&listed)), None);
+        assert_eq!(banner_reason(Some(&logged), None), Some(&logged));
+    }
 
     #[test]
     fn the_labels_say_why_and_what_waits() {

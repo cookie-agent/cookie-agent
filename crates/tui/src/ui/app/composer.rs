@@ -410,9 +410,10 @@ impl App {
             return;
         }
         if self.input.as_str().trim().is_empty() && self.attachments.is_empty() {
-            // Enter in an empty composer resumes a held session.
+            // Enter in an empty composer resumes a held session, or opens
+            // the agent picker for a root whose agent is gone.
             if self.held_banner_text().is_some() {
-                self.resume_held();
+                self.held_go_on();
             }
             return;
         }

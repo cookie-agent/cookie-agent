@@ -3805,6 +3805,71 @@ def under(browser, machine, runtime):
     return count(browser, '#page [data-machine-drop="%s"] [data-runtime="%s"]' % (machine, runtime)) == 1
 
 
+def agent_missing(browser):
+    """A session whose agent was deleted (docs/site/specs/session-setup.md
+    section 7): its banner names the agent with a Pick agent button, its
+    composer sends rather than resumes, what is sent waits, and picking
+    another agent runs it."""
+    def themed(name):
+        if not SCREENSHOTS:
+            return
+        for scheme in ("dark", "light"):
+            browser.cdp("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": scheme}]})
+            settle(browser)
+            browser.shot(f"{name}-{scheme}")
+        browser.cdp("Emulation.setEmulatedMedia", {"features": []})
+
+    agent = '#agents-sidebar [data-config-path="agents/gone.md"]'
+    view(browser, "agents")
+    browser.wait("the agents", lambda: count(browser, '#agents-sidebar [data-config-path="agents/primary.md"]') == 1)
+    browser.click("#agents-sidebar [data-new-agent]")
+    set_text(browser, "#agents-sidebar #config-new-path", "agents/gone.md")
+    browser.click("#agents-sidebar #config-new")
+    browser.wait("the new agent's editor", lambda: browser.text("#agent-name") == "gone")
+    set_text(browser, "#config-text", "---\ndescription: Deleted later\nmode: primary\nenabled: true\n"
+             "models:\n  - { model: \"custom.local/test\", variant: null }\npermissions: {}\n---\nWork.\n")
+    browser.click("#config-apply")
+    browser.wait("the new agent's row", lambda: count(browser, agent) == 1)
+
+    new_session(browser)
+    browser.click("#agent-chip")
+    browser.wait("the new agent in the picker", lambda: shown(browser, '#sheet [data-agent="gone"]'))
+    browser.click('#sheet [data-agent="gone"]')
+    browser.wait("the picked agent", lambda: "gone" in browser.text("#agent-chip"))
+    send(browser, "a first message")
+    idle(browser, "the run on the agent", text="ok")
+    before = answers(browser)
+
+    view(browser, "agents")
+    browser.click(agent + " button")
+    browser.wait("its editor", lambda: browser.text("#agent-name") == "gone")
+    browser.click("#page [data-config-delete]")
+    browser.click("#config-delete-confirm")
+    browser.wait("the deleted agent", lambda: count(browser, agent) == 0)
+
+    view(browser, "chat")
+    browser.wait("the banner", lambda: "gone" in browser.text("#held"))
+    assert count(browser, "#held [data-held-pick-agent]") == 1, "the banner has no Pick agent"
+    ids = [id for id, _ in buttons(browser)]
+    assert "resume" not in ids and "send" in ids, ids
+    send(browser, "waits for an agent")
+    settle(browser)
+    assert answers(browser) == before, "a message ran with the agent gone"
+    assert count(browser, "#held") == 1, "the banner went without a pick"
+    themed("agent-missing-banner")
+    print("a session whose agent is gone says so, offers the picker, and keeps what is sent")
+
+    browser.click("#held [data-held-pick-agent]")
+    browser.wait("the agent picker", lambda: shown(browser, '#sheet [data-agent="primary"]'))
+    themed("agent-missing-picker")
+    browser.click('#sheet [data-agent="primary"]')
+    browser.wait("the banner gone", lambda: count(browser, "#held") == 0, timeout=30)
+    browser.wait("the waiting message's run", lambda: answers(browser) > before, timeout=60)
+    idle(browser, "the run on the picked agent")
+    assert "primary" in browser.text("#agent-chip"), browser.text("#agent-chip")
+    print("picking another agent ran the message that waited")
+
+
 def views_2026(browser):
     """The Agents view's sidebar, the machines' drag and drop, Move to…,
     and Add a runtime, and the Memory view's project folders and agent
@@ -10473,6 +10538,7 @@ SCENARIOS = [
     ("management", management, "chat", []),
     ("catalog_refresh", catalog_refresh, "catalog_refresh", []),
     ("views", views_2026, "chat", []),
+    ("agent_missing", agent_missing, "chat", []),
     # Isolated daemon: startup has no cross-session usage to backfill.
     ("workspace_usage", workspace_usage, "usage", []),
     ("suspended_tab", suspended_tab, "chat", ["basics"]),

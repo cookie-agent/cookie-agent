@@ -420,7 +420,9 @@ When a run fails or is cancelled, your unsent messages come back into your
 composer. While a session is [held](../sessions/held.md), a banner above
 the strip says why, such as `Held — stopped by you` or `↻ Interrupted by a
 daemon restart`; click its **resume**, or press Enter in an empty composer,
-to resume it.
+to resume it. When the session's agent was deleted, the banner names it and
+**pick agent** (or Enter) opens the agent picker instead; a subagent's
+banner has no button, since only its agent coming back lets it go on.
 
 ## Selection and clipboard
 

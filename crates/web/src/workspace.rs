@@ -3349,13 +3349,43 @@ impl Workspace {
         self,
     ) -> Option<cookie_agent_protocol::Open<cookie_agent_protocol::HeldReason>> {
         let session_id = self.selected.get()?;
-        self.with_store(|store| store.sessions.get(&session_id)?.held.clone())
+        // Its agent being gone is in its listing, not its log.
+        let listed = self.viewed_meta(Clone::clone);
+        self.with_store(|store| {
+            cookie_agent_client_state::held::banner_reason(
+                store.sessions.get(&session_id)?.held.as_ref(),
+                listed.as_ref(),
+            )
+            .cloned()
+        })
+    }
+
+    /// Whether the viewed session is a subagent.
+    fn viewing_subagent(self) -> bool {
+        self.viewed_meta(|meta| !matches!(meta.origin, SessionOrigin::Root))
+            .unwrap_or(false)
     }
 
     /// The held banner's line ([`Self::held_reason`]).
     pub fn held_line(self) -> Option<String> {
+        let reason = self.held_reason()?;
+        Some(cookie_agent_client_state::queue_box::held_banner(
+            &reason,
+            self.viewing_subagent(),
+        ))
+    }
+
+    /// Whether the viewed session is held because its agent is gone, which
+    /// no Resume clears (`docs/site/specs/session-setup.md` section 7).
+    pub fn agent_missing(self) -> bool {
         self.held_reason()
-            .map(|reason| cookie_agent_client_state::queue_box::held_banner(&reason))
+            .is_some_and(|reason| cookie_agent_client_state::held::missing_agent(&reason).is_some())
+    }
+
+    /// Whether the viewed root waits for another agent: its banner opens the
+    /// agent picker. A subagent's agent can only come back.
+    pub fn picks_agent(self) -> bool {
+        self.agent_missing() && !self.viewing_subagent()
     }
 
     /// Resume: sends the draft, if any, which clears the hold as any message

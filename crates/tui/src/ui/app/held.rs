@@ -3,28 +3,68 @@
 //! the viewed session's automatic runs are held, the conversation's last
 //! row says why, with a *resume* button, above the queue strip that lists
 //! what waits; Enter in an empty composer resumes too, and a message sent
-//! resumes as it goes.
+//! resumes as it goes. A root whose agent is gone has *pick agent* instead,
+//! which opens the agent picker; a subagent whose agent is gone has none
+//! (`docs/site/specs/session-setup.md` section 7).
 
 use super::*;
 
 const RESUME_BUTTON: &str = " resume ";
+
+/// The button of a root held because its agent is gone: it opens the agent
+/// picker (`docs/site/specs/session-setup.md` section 7).
+const PICK_AGENT_BUTTON: &str = " pick agent ";
 
 /// The mark of a session a daemon restart interrupted: after its title in
 /// the session lists, and on its held banner.
 pub(in crate::ui) const INTERRUPTED_MARK: &str = "↻";
 
 impl App {
-    /// Why the viewed session is held, while it is.
+    /// Why the viewed session is held, while it is: its agent being gone,
+    /// which its listing says, over the hold its log recorded.
     fn held_reason(
         &self,
     ) -> Option<&cookie_agent_protocol::Open<cookie_agent_protocol::HeldReason>> {
-        self.store.sessions.get(&self.selected?)?.held.as_ref()
+        cookie_agent_client_state::held::banner_reason(
+            self.store.sessions.get(&self.selected?)?.held.as_ref(),
+            self.selected_session_meta(),
+        )
+    }
+
+    /// Whether the viewed session is a subagent.
+    fn viewing_subagent(&self) -> bool {
+        self.selected_session_meta()
+            .is_some_and(|meta| !matches!(meta.origin, cookie_agent_protocol::SessionOrigin::Root))
     }
 
     /// The banner's text while the viewed session is held: why.
     pub(in crate::ui) fn held_banner_text(&self) -> Option<String> {
+        let subagent = self.viewing_subagent();
         self.held_reason()
-            .map(cookie_agent_client_state::queue_box::held_banner)
+            .map(|reason| cookie_agent_client_state::queue_box::held_banner(reason, subagent))
+    }
+
+    /// The banner's button: *resume*, or *pick agent* for a root whose agent
+    /// is gone; none for a subagent whose agent is gone, which only the
+    /// agent's return lets go on.
+    fn held_button(&self) -> &'static str {
+        match self
+            .held_reason()
+            .and_then(cookie_agent_client_state::held::missing_agent)
+        {
+            None => RESUME_BUTTON,
+            Some(_) if self.viewing_subagent() => "",
+            Some(_) => PICK_AGENT_BUTTON,
+        }
+    }
+
+    /// What the banner's button, or Enter in an empty composer, does.
+    pub(super) fn held_go_on(&mut self) {
+        match self.held_button() {
+            RESUME_BUTTON => self.resume_held(),
+            PICK_AGENT_BUTTON => self.open_selection_modal(Modal::Agents),
+            _ => {}
+        }
     }
 
     /// The banner row: why the session is held, what waits, and the button.
@@ -49,8 +89,9 @@ impl App {
             ("⏸", self.theme.assistant())
         };
         let width = usize::from(area.width);
-        let button = if width >= UnicodeWidthStr::width(RESUME_BUTTON) + 12 {
-            RESUME_BUTTON
+        let button = self.held_button();
+        let button = if width >= UnicodeWidthStr::width(button) + 12 {
+            button
         } else {
             ""
         };

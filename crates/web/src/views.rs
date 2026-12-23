@@ -4163,11 +4163,27 @@ fn Transcript(workspace: Workspace) -> impl IntoView {
                                     )
                                 }) {
                                     icondata::LuPowerOff
+                                } else if workspace.agent_missing() {
+                                    icondata::LuBotOff
                                 } else {
                                     icondata::LuPause
                                 }
                             }) />
-                            {move || workspace.held_line().unwrap_or_default()}
+                            <span class="min-w-0 flex-1">
+                                {move || workspace.held_line().unwrap_or_default()}
+                            </span>
+                            // A root whose agent is gone goes on with another.
+                            <Show when=move || workspace.picks_agent()>
+                                <button
+                                    type="button"
+                                    class=format!("{CHIP} shrink-0 font-medium")
+                                    data-held-pick-agent
+                                    on:click=move |_| workspace.panel.set(Some(Panel::Agents))
+                                >
+                                    <Glyph icon=icondata::LuBot />
+                                    "Pick agent"
+                                </button>
+                            </Show>
                         </div>
                     </Show>
                 </div>
@@ -5252,10 +5268,12 @@ fn Composer(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoView {
     let buttons = Memo::new(move |_| {
         let has_input = workspace.composer.with(|text| !text.trim().is_empty())
             || !workspace.attachments.with(Vec::is_empty);
+        // A session whose agent is gone has nothing to resume: what is sent
+        // waits for an agent.
         composer_buttons(
             workspace.stoppable(),
             has_input,
-            workspace.held_line().is_some(),
+            workspace.held_line().is_some() && !workspace.agent_missing(),
         )
     });
     // The box follows its text: typed, pasted, recalled, or sent away. On

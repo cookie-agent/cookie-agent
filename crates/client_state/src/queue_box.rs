@@ -130,11 +130,20 @@ pub fn interrupted_by_restart(meta: &SessionMeta) -> bool {
 }
 
 /// The held banner's line: why the session is held, `Interrupted by a
-/// daemon restart` for a restart.
+/// daemon restart` for a restart. A session whose agent is gone says what
+/// goes on with it: for a root, picking another agent; for a `subagent`,
+/// nothing it can do, but its parent can read its result or delegate anew.
 #[must_use]
-pub fn held_banner(reason: &Open<HeldReason>) -> String {
+pub fn held_banner(reason: &Open<HeldReason>, subagent: bool) -> String {
     match reason {
         Open::Known(HeldReason::Restarted { .. }) => "Interrupted by a daemon restart".to_owned(),
+        Open::Known(HeldReason::AgentMissing { agent }) if subagent => format!(
+            "Agent `{agent}` was deleted. Its parent can use read_subagent_result \
+             or delegate anew"
+        ),
+        Open::Known(HeldReason::AgentMissing { agent }) => {
+            format!("Agent `{agent}` no longer exists. Pick another agent to go on")
+        }
         reason => format!("Held — {}", crate::held::reason_label(reason)),
     }
 }
@@ -266,7 +275,24 @@ mod tests {
             subagents: 0,
         });
         let stopped = Open::Known(HeldReason::Stopped {});
-        assert_ne!(held_banner(&restarted), held_banner(&stopped));
-        assert!(held_banner(&stopped).contains(&crate::held::reason_label(&stopped)));
+        assert_ne!(held_banner(&restarted, false), held_banner(&stopped, false));
+        assert!(held_banner(&stopped, false).contains(&crate::held::reason_label(&stopped)));
+    }
+
+    #[test]
+    fn a_missing_agent_is_named_and_a_subagents_banner_differs_from_a_roots() {
+        let agent = cookie_agent_protocol::AgentId::new("reviewer").unwrap();
+        let missing = Open::Known(HeldReason::AgentMissing {
+            agent: agent.clone(),
+        });
+        assert_eq!(crate::held::missing_agent(&missing), Some(&agent));
+        assert_eq!(
+            crate::held::missing_agent(&Open::Known(HeldReason::Stopped {})),
+            None
+        );
+        for subagent in [false, true] {
+            assert!(held_banner(&missing, subagent).contains("`reviewer`"));
+        }
+        assert_ne!(held_banner(&missing, false), held_banner(&missing, true));
     }
 }

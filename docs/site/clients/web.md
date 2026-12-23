@@ -556,7 +556,7 @@ bottom right:
 | idle | has text or files | **Send** starts a run |
 | running or compacting | empty | **Stop** cancels it, as Escape twice does |
 | running | has text or files | **Queue** and **Steer** |
-| [held](../sessions/held.md) | either | **Resume**, which sends the text too |
+| [held](../sessions/held.md) | either | **Resume**, which sends the text too; **Send** when its agent was deleted |
 
 Steer and queue are explained in
 [Many clients at once](../concepts/clients.md#many-clients-at-once).
@@ -606,7 +606,11 @@ row has a tag for its kind and its text.
   them all.
 
 A held session's line at the end of the transcript says why it is held, and
-**Resume** takes the place of Send and Queue until you resume it.
+**Resume** takes the place of Send and Queue until you resume it. When the
+session's agent was deleted, the line names it and Send stays: what you send
+waits, and the line's **Pick agent** opens the agent sheet, where picking
+one runs it. A subagent's line has no button, since only its agent coming
+back lets it go on.
 
 ### Attaching files
 

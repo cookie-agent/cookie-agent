@@ -679,7 +679,7 @@ impl App {
                     self.open_sidebar_subagent(root, session);
                 }
             }
-            PointerTarget::HeldResume => self.resume_held(),
+            PointerTarget::HeldResume => self.held_go_on(),
             PointerTarget::Unarchive => self.unarchive_viewed(),
             PointerTarget::ConfigAction(action) => self.activate_config_action(action),
             PointerTarget::RestartChoice(choice) => self.answer_restart_confirm(choice),

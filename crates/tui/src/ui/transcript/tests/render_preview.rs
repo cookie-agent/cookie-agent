@@ -17,8 +17,8 @@
 //! and `PREVIEW_FILTER` (a search query in that picker). For a replay with a
 //! goal, `PREVIEW_GOAL_DETAIL` opens details and `PREVIEW_GOAL_WAITING` supplies
 //! the listing's background activity when previewing an idle session.
-//! `PREVIEW_KEYS` presses keys first (see below), and `PREVIEW_POINTER=x,y`
-//! hovers a cell.
+//! `PREVIEW_KEYS` presses keys first (see below), `PREVIEW_POINTER=x,y`
+//! hovers a cell, and `PREVIEW_HELD` holds the session (see below).
 
 use std::{collections::HashSet, path::Path};
 
@@ -198,6 +198,32 @@ async fn render_preview() {
     // `sending`, `slow`, `preparing`, `offline`, `failed`, or `creating`.
     if let Ok(state) = std::env::var("PREVIEW_OUTBOX") {
         preview_outbox(&mut app, session, &state);
+    }
+
+    // `PREVIEW_HELD=agent_missing:<agent>` holds the session because its
+    // agent is gone; `:subagent` after it shows it as a subagent.
+    if let Ok(held) = std::env::var("PREVIEW_HELD") {
+        let mut parts = held.split(':');
+        assert_eq!(parts.next(), Some("agent_missing"), "{held}");
+        let agent = cookie_agent_protocol::AgentId::new(parts.next().expect("an agent")).unwrap();
+        app.store.sessions.get_mut(&session).unwrap().active_run = None;
+        // The daemon derives it and logs nothing: the listing says it.
+        let mut meta = session_meta(session);
+        meta.held = Some(cookie_agent_protocol::Open::Known(
+            cookie_agent_protocol::HeldReason::AgentMissing { agent },
+        ));
+        if parts.next() == Some("subagent") {
+            meta.origin = cookie_agent_protocol::SessionOrigin::Delegated {
+                root_session_id: cookie_agent_protocol::SessionId::new_v7(),
+                parent_session_id: cookie_agent_protocol::SessionId::new_v7(),
+                parent_run_id: cookie_agent_protocol::RunId::new_v7(),
+                parent_tool_call_id: cookie_agent_protocol::ToolCallId::new_v7(),
+                invocation_id: cookie_agent_protocol::InvocationId::new_v7(),
+                depth: 1,
+            };
+        }
+        app.sessions.retain(|listed| listed.session_id != session);
+        app.sessions.push(meta);
     }
 
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();

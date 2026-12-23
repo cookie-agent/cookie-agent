@@ -1712,6 +1712,59 @@ async fn a_delayed_item_says_when_its_run_starts() {
     assert_ne!(app.queue_clock_label(), clock);
 }
 
+/// A root whose agent is gone has a button that opens the agent picker, as
+/// Enter in an empty composer does; a subagent whose agent is gone has none,
+/// and Enter opens nothing (`docs/site/specs/session-setup.md` section 7).
+#[tokio::test]
+async fn a_missing_agent_opens_the_agent_picker_for_a_root_and_nothing_for_a_subagent() {
+    use cookie_agent_protocol::{AgentId, HeldReason, Open};
+
+    let (mut app, session, _run) = app_with_active_run().await;
+    app.store
+        .sessions
+        .get_mut(&session)
+        .expect("session")
+        .active_run = None;
+    // The daemon derives the hold and logs nothing: the listing says it.
+    let missing = Some(Open::Known(HeldReason::AgentMissing {
+        agent: AgentId::new("reviewer").unwrap(),
+    }));
+    app.sessions.retain(|meta| meta.session_id != session);
+    app.sessions.push(SessionMeta {
+        held: missing.clone(),
+        ..titled_meta(session, "root", 1)
+    });
+    let rendered = rendered_frame(&mut app, 100, 24);
+    let banner = app.held_banner_text().expect("a banner");
+    assert!(banner.contains("`reviewer`"));
+    assert!(rendered.contains(&banner), "{rendered}");
+    assert!(app.hit_map.held_resume.is_some());
+    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+        .await;
+    assert_eq!(app.modal, Modal::Agents);
+
+    app.modal = Modal::None;
+    app.sessions.retain(|meta| meta.session_id != session);
+    app.sessions.push(SessionMeta {
+        origin: cookie_agent_protocol::SessionOrigin::Delegated {
+            root_session_id: SessionId::new_v7(),
+            parent_session_id: SessionId::new_v7(),
+            parent_run_id: RunId::new_v7(),
+            parent_tool_call_id: ToolCallId::new_v7(),
+            invocation_id: cookie_agent_protocol::InvocationId::new_v7(),
+            depth: 1,
+        },
+        held: missing,
+        ..titled_meta(session, "child", 1)
+    });
+    rendered_frame(&mut app, 100, 24);
+    assert_ne!(app.held_banner_text(), Some(banner));
+    assert!(app.hit_map.held_resume.is_none());
+    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+        .await;
+    assert_eq!(app.modal, Modal::None);
+}
+
 #[tokio::test]
 async fn a_restart_hold_says_why_and_marks_the_session_apart_from_a_pause() {
     use cookie_agent_client_state::queue_box::held_banner;
@@ -1739,9 +1792,12 @@ async fn a_restart_hold_says_why_and_marks_the_session_apart_from_a_pause() {
     );
     let rendered = rendered_frame(&mut app, 100, 24);
     // The banner says why, the restart's own reason.
-    assert_eq!(app.held_banner_text(), Some(held_banner(&restarted)));
-    assert_ne!(held_banner(&restarted), held_banner(&stopped));
-    assert!(rendered.contains(&held_banner(&restarted)), "{rendered}");
+    assert_eq!(app.held_banner_text(), Some(held_banner(&restarted, false)));
+    assert_ne!(held_banner(&restarted, false), held_banner(&stopped, false));
+    assert!(
+        rendered.contains(&held_banner(&restarted, false)),
+        "{rendered}"
+    );
     assert!(app.hit_map.held_resume.is_some());
     // The notice waits in the strip below it, dismissable.
     assert_eq!(app.hit_map.queue_controls.len(), 1);

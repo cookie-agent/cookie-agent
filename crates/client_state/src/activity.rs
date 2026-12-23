@@ -146,12 +146,12 @@ fn waiting_subject(kinds: &[WaitingOn]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use cookie_agent_protocol::{HeldReason, Open, SessionMeta, SessionStatus, WaitingOn};
 
     use super::{SessionActivity, session_activity, session_at_work, waiting_label};
 
-    fn meta(status: SessionStatus, waiting_on: &[WaitingOn]) -> SessionMeta {
+    pub(crate) fn meta(status: SessionStatus, waiting_on: &[WaitingOn]) -> SessionMeta {
         let revision = format!("sha256:{}", "a".repeat(64));
         let mut meta: SessionMeta = serde_json::from_value(serde_json::json!({
             "session_id": "018f0000-0000-7000-8000-000000000001",

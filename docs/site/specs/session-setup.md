@@ -452,7 +452,8 @@ A rename is a delete. A missing preset is handled as today.
 - `SessionMeta.held` reports a new open-enum value, `agent_missing { agent
   }`, derived on load and on registry changes, not recorded in the log.
   The TUI and web banner says the agent no longer exists and opens the
-  existing agent picker. Picking one is an agent switch (with its handoff);
+  existing agent picker; Enter in an empty TUI composer opens it too, and
+  the web composer offers Send, not Resume. Picking one is an agent switch (with its handoff);
   the queued input then runs.
 - An agent of the same name coming back clears it: at the next registry
   change for the sessions this process has loaded, at load for the rest,
