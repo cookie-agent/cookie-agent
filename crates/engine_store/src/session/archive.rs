@@ -1107,8 +1107,26 @@ impl SessionStore {
         // Committed. The subtree leaves the tree's live state, then its
         // folders and the nested archives go.
         self.forget_archived_members(root, &ids);
-        self.forget_child_archives(root);
-        self.child_archives(root);
+        // The tree's archives as read before, less the ones now packed
+        // inside this one, plus this one: reading every index again would
+        // make each archive slower than the last, under the exclusive lock.
+        let index = Arc::new(index);
+        let mut indexes = existing
+            .indexes
+            .iter()
+            .filter(|known| {
+                !nested
+                    .iter()
+                    .any(|packed| packed.session_id == known.session_id)
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        let at = indexes.partition_point(|known| known.session_id < head);
+        indexes.insert(at, Arc::clone(&index));
+        self.archives
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(root, Arc::new(ChildArchives { indexes }));
         for id in &ids {
             remove_path(&dir.join(id.to_string()));
         }
@@ -1128,7 +1146,6 @@ impl SessionStore {
                 },
             );
         }
-        let index = Arc::new(index);
         Ok(index)
     }
 

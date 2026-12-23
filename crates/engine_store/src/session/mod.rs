@@ -788,6 +788,9 @@ pub struct SessionStore {
     /// folded by this store (§8.2 #5). Counts log opens, not load attempts.
     #[cfg(any(test, feature = "test-support"))]
     log_opens: Mutex<HashMap<SessionId, usize>>,
+    /// Test-only: how many times a tree's `subagents/index.json` was written.
+    #[cfg(any(test, feature = "test-support"))]
+    index_writes: std::sync::atomic::AtomicUsize,
     /// Test-only: fires once at the end of a load read phase, before the fold is
     /// verified and installed, so a test can race a write into that window (L1).
     #[cfg(any(test, feature = "test-support"))]
@@ -1002,13 +1005,23 @@ impl SessionStore {
     /// subagents are filed in. Never opens a log.
     fn subagent_counts(&self, root: SessionId) -> SubagentCounts {
         let members = self.tree_members(root);
-        let running = members
-            .iter()
-            .filter(|id| {
-                self.cached_summary(**id)
-                    .is_some_and(|summary| summary.meta.status == SessionStatus::Running)
-            })
-            .count();
+        // Asked on every change in the tree: the statuses alone, under one
+        // lock, rather than a copy of every member's summary.
+        let running = {
+            let residency = self
+                .residency
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            members
+                .iter()
+                .filter(|id| {
+                    residency.resident.get(id).map_or_else(
+                        || residency.evicted.get(id).map(|summary| summary.meta.status),
+                        |session| Some(session.meta.status),
+                    ) == Some(SessionStatus::Running)
+                })
+                .count()
+        };
         let total = if self.tree_is_loaded(root) {
             members.len()
         } else {
@@ -1432,6 +1445,8 @@ impl SessionStore {
             publish_hook: Mutex::new(None),
             #[cfg(any(test, feature = "test-support"))]
             log_opens: Mutex::new(HashMap::new()),
+            #[cfg(any(test, feature = "test-support"))]
+            index_writes: std::sync::atomic::AtomicUsize::new(0),
             #[cfg(any(test, feature = "test-support"))]
             tree_load_read_hook: TreeLoadReadHook::default(),
             #[cfg(any(test, feature = "test-support"))]
@@ -2988,6 +3003,14 @@ impl SessionStore {
         };
         drop(projection);
         drop(reviewer);
+        // What the store kept for the session while it was in memory goes
+        // with it, or every subagent ever run would leave some behind.
+        release_gate(&self.publish_locks, id);
+        release_gate(&self.reopen_gates, id);
+        self.reported_queues
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&id);
         if let Some(root) = parent_root {
             self.persist_subagent_index(root)?;
         }
@@ -3327,6 +3350,9 @@ impl SessionStore {
                 _ => None,
             }
         };
+        // A publication names a child in its tree's index with the resident
+        // projection; a refold's is installed only after it publishes.
+        let mut published_before_install = false;
         if let Some(refresh) = applied {
             if first_persistence {
                 let projection = self.get(id)?;
@@ -3344,6 +3370,7 @@ impl SessionStore {
             drop(previous);
             if first_persistence {
                 self.persist_buffered(id, &rebuilt)?;
+                published_before_install = true;
             } else if log.is_persisted() {
                 self.refresh_meta_cache(id, &rebuilt.meta, &log)?;
             }
@@ -3354,8 +3381,7 @@ impl SessionStore {
             residency.resident.insert(id, rebuilt);
             residency.evicted.remove(&id);
         }
-        // The publish that just happened changed the child's durable summary.
-        if first_persistence && let Some(root) = self.parent_root_of(id) {
+        if published_before_install && let Some(root) = self.parent_root_of(id) {
             self.persist_subagent_index(root)?;
         }
         // Run-terminal events are rare and are the only thing the delegation
@@ -4668,7 +4694,8 @@ impl SessionStore {
             })
             .unwrap_or_default();
         members.extend(self.located_children(root));
-        members.sort_by_key(|id| id.to_string());
+        // Ids order as their text does.
+        members.sort_unstable();
         members.dedup();
         members
     }
@@ -4866,6 +4893,9 @@ impl SessionStore {
                 children,
             };
             write_index_json(&path, &index)?;
+            #[cfg(any(test, feature = "test-support"))]
+            self.index_writes
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         if let Some(state) = self
             .trees
@@ -5536,6 +5566,20 @@ fn keyed_gate(gates: &Mutex<HashMap<SessionId, Arc<Mutex<()>>>>, key: SessionId)
             .entry(key)
             .or_insert_with(|| Arc::new(Mutex::new(()))),
     )
+}
+
+/// Drops `key`'s gate unless something holds or waits on it: each of those
+/// has a handle of its own, taken under the map's lock.
+fn release_gate(gates: &Mutex<HashMap<SessionId, Arc<Mutex<()>>>>, key: SessionId) {
+    let mut gates = gates
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if gates
+        .get(&key)
+        .is_some_and(|gate| Arc::strong_count(gate) == 1)
+    {
+        gates.remove(&key);
+    }
 }
 
 /// What [`SessionStore::resume_fit`] found.

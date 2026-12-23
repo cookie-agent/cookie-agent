@@ -2314,10 +2314,14 @@ impl Engine {
     /// (see [`Self::retain_registrations_on_eviction`]), and a later send
     /// reloads it.
     pub(in crate::runtime) fn producers_pin_session(&self, session: SessionId) -> bool {
+        // A session out of memory is read where it lies, not loaded: the
+        // archive sweep asks this of every idle subagent each pass.
         self.producer_wake_scheduled(session)
             || self
-                .goal_producer_projection(session)
-                .is_ok_and(|projection| projection.messages.iter().any(pending))
+                .inner
+                .store
+                .readable_log(session)
+                .is_ok_and(|log| log.state().producers().messages.iter().any(pending))
     }
 
     /// Whether producers need `session` kept in memory. What waits in a held

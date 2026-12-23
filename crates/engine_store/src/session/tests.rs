@@ -2223,6 +2223,31 @@ fn subagent_index_entries_are_validated_before_they_are_trusted() {
     assert_eq!(store.root_of(child).expect("placement"), root);
 }
 
+/// A session paged out leaves none of its gates or queue reports behind,
+/// and one that is held keeps its gate.
+#[test]
+fn a_session_paged_out_leaves_no_gates_behind() {
+    let temporary = private_tempdir();
+    let cwd = temporary.path().join("workspace");
+    create_private_test_dir_all(&cwd);
+    let store = SessionStore::open(&temporary.path().join("data"), &cwd).expect("store");
+    let root = persist_test_session(&store);
+    let child = persist_test_session_with_origin(&store, delegated_origin(root, root, 1));
+    let held = super::keyed_gate(&store.reopen_gates, root);
+    store.queue_now(child);
+    assert!(store.publish_locks.lock().unwrap().contains_key(&child));
+    assert!(store.reported_queues.lock().unwrap().contains_key(&child));
+    assert!(store.evict(child).expect("evict child"));
+    assert!(store.evict(root).expect("evict root"));
+    assert!(!store.publish_locks.lock().unwrap().contains_key(&child));
+    assert!(!store.reported_queues.lock().unwrap().contains_key(&child));
+    assert!(store.reopen_gates.lock().unwrap().contains_key(&root));
+    drop(held);
+    store.get(child).expect("reopen child");
+    assert!(store.evict(child).expect("evict child again"));
+    assert!(!store.reopen_gates.lock().unwrap().contains_key(&child));
+}
+
 /// Review L10: the durable index names a child only once that child's
 /// directory is published, so a crash before the publish leaves no entry
 /// pointing at a directory that does not exist.
@@ -2279,6 +2304,35 @@ fn the_durable_index_names_only_published_children() {
         "the published child lands in the durable index"
     );
     assert!(index_path.is_file());
+}
+
+/// The record that publishes a child names it in the tree's index once,
+/// with the summary that record left.
+#[test]
+fn a_child_published_by_its_first_record_writes_the_tree_index_once() {
+    let temporary = private_tempdir();
+    let cwd = temporary.path().join("workspace");
+    create_private_test_dir_all(&cwd);
+    let store = SessionStore::open(&temporary.path().join("data"), &cwd).expect("store");
+    let root = persist_test_session(&store);
+    let writes = || {
+        store
+            .index_writes
+            .load(std::sync::atomic::Ordering::Relaxed)
+    };
+    let before = writes();
+    let child = persist_test_session_with_origin(&store, delegated_origin(root, root, 1));
+    assert_eq!(writes() - before, 1);
+    let index = store.read_subagent_index(root).expect("index");
+    let entry = index
+        .children
+        .iter()
+        .find(|entry| entry.summary.meta.session_id == child)
+        .expect("the published child is named");
+    assert_eq!(
+        entry.summary.meta.last_event_seq,
+        store.get(child).expect("child").meta.last_event_seq
+    );
 }
 
 /// Creates a delegated child that stays buffered (published nowhere).
@@ -3151,6 +3205,51 @@ fn reading_a_root_does_not_swallow_its_subagent_count_announcement() {
         })
         .collect();
     assert_eq!(root_changes, [(1, 0)]);
+}
+
+/// A root counts its subagents in memory and paged out, and those running;
+/// its members are listed in the order of their ids' text.
+#[test]
+fn a_root_counts_its_running_subagents_and_lists_them_in_text_order() {
+    let temp = private_tempdir();
+    let cwd = temp.path().join("workspace");
+    create_private_test_dir_all(&cwd);
+    let store = SessionStore::open(&temp.path().join("data"), &cwd).unwrap();
+    let root = persist_test_session(&store);
+    let ids = [
+        "f0000000-0000-7000-8000-000000000000",
+        "0a000000-0000-7000-8000-000000000000",
+        "a0000000-0000-7000-8000-000000000000",
+    ]
+    .map(|id| {
+        persist_test_session_with_id(&store, id.parse().unwrap(), delegated_origin(root, root, 1))
+    });
+    for finished in &ids[1..] {
+        let run = store
+            .get(*finished)
+            .unwrap()
+            .log
+            .last_event()
+            .unwrap()
+            .run_id;
+        store
+            .append(
+                *finished,
+                run,
+                test_origin(),
+                EventPayload::RunFinished {
+                    outcome: cookie_agent_protocol::RunOutcome::completed(None).into(),
+                },
+            )
+            .unwrap();
+    }
+    assert!(store.evict(ids[2]).unwrap());
+    let meta = store.for_clients(store.meta(root).unwrap());
+    assert_eq!((meta.subagents, meta.running_subagents), (3, 1));
+    let members = store.tree_members(root);
+    let mut by_text = members.clone();
+    by_text.sort_by_key(ToString::to_string);
+    assert_eq!(members, by_text);
 }
 
 /// Records `kinds` for `id` and announces it when that changed, as the

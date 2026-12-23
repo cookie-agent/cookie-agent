@@ -153,6 +153,43 @@ fn an_archive_of_a_parent_holds_the_archives_below_it() {
     assert!(store.get(grandchild).is_ok());
 }
 
+fn archive_heads(store: &SessionStore, root: SessionId) -> Vec<(SessionId, Vec<SessionId>)> {
+    store
+        .child_archives(root)
+        .indexes
+        .iter()
+        .map(|index| {
+            let members = index.members.iter().map(ArchivedMember::session_id);
+            (index.session_id, members.collect())
+        })
+        .collect()
+}
+
+#[test]
+fn the_archives_a_store_keeps_after_archiving_are_those_it_would_read() {
+    let temporary = private_tempdir();
+    let store = open_store(&temporary);
+    let (root, child, grandchild) = persist_test_tree(&store);
+    let sibling = persist_test_session_with_origin(&store, delegated_origin(root, root, 1));
+    page_out(&store, &[child, grandchild, sibling]);
+    store
+        .archive_subagent(root, vec![member(&store, sibling, "sibling")])
+        .expect("sibling archive");
+    store
+        .archive_subagent(root, vec![member(&store, grandchild, "inner")])
+        .expect("inner archive");
+    store
+        .archive_subagent(root, vec![member(&store, child, "outer")])
+        .expect("outer archive");
+    let kept = archive_heads(&store, root);
+    assert_eq!(
+        kept,
+        vec![(child, vec![child, grandchild]), (sibling, vec![sibling])]
+    );
+    store.archives.lock().expect("archives").remove(&root);
+    assert_eq!(archive_heads(&store, root), kept);
+}
+
 #[test]
 fn an_archived_root_leaves_the_list_and_comes_back() {
     let temporary = private_tempdir();
