@@ -445,7 +445,7 @@ holds them, so they cost twice: in memory, and in writing the file.
 | `runs` attribution, `approval_owners`, `internal_runs`, `delegations` | Run or call | Open ones, whatever their age, and the latest 16 of each that settled |
 | Taint | Damage found | Stays: rare. A damaged log's validation keeps every map, as its taint excuses records by what they hold |
 | "Once" facts of section 3.1 | Delegation, skill | Keys only. Linear but tiny; accepted |
-| Producer fold | Message | Unsettled messages, and the latest 16 that settled; of the rest, an 8-byte digest of each key with its message's ID, kept for as long as the log |
+| Producer fold | Message | Unsettled messages, and the latest 16 that settled; of the rest, an 8-byte digest of the key with the message's ID: the newest 1,024, and every one of a plugin's or a runtime's and of the restart notices |
 | `LineIndex`, raw lines | Record | From the window, or an earlier view cache start, on, and up to 512 marks before, 64 KiB apart or more; `history()` reads the file from the nearest. Raw lines: only those no record reproduces |
 | The harvest's delegation records | Delegation | **Not bounded** (section 12): a tree load rebuilds the delegation registry from each one's records |
 
@@ -1077,8 +1077,11 @@ windowed (`windowed_after`, the window's own rule), and only of a log whose load
 - **Producer messages:** a message stays while anything can change it: until it is consumed and recorded, or
   discarded, with no claim on it, and its run ended. The latest 16 settled stay, as a cron job reads where
   its message landed once that run ended. After that, only a producer's retry of its key names it, as an
-  exactly-once delivery, and that is kept for as long as the log, as an 8-byte digest of owner and key with
-  the message's ID. A retry of a settled message is answered with its ID without its payload compared.
+  exactly-once delivery, and that is kept as an 8-byte digest of owner and key with the message's ID: the
+  newest 1,024 (since 2026-12-23; before, every one), as the engine's own senders (reports, background
+  results, agent mail, cron, webhooks) retry only until they succeed, or once more after a restart that cut
+  them off. A plugin or a runtime picks its own keys and when to retry them, and each load asks for the
+  restart notice of the latest run, so those owners' keys all stay. A retry of a settled message is answered with its ID without its payload compared.
   Whether a goal's reminder was consumed is kept too. Ended runs go, but for the latest 16 and those a held
   message names: an admission names the run that starts.
 - **Projection runs:** readers ask of the run they are in, a delegate's child run, or a client's retry.

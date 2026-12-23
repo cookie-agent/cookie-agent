@@ -40,10 +40,10 @@ use crate::session::projection;
 /// Re-recorded under version 24 for the format-9 golden logs, which are new
 /// recordings: no fold changed, so a format-8 log's state file stays valid.
 /// Version 25: the harvest keeps the delegate calls that ended with their
-/// child's result.
+/// child's result, and the producer fold the newest settled keys, in order.
 const RECORDED_DIGEST: (u32, &str) = (
     25,
-    "8195ae1828093426fb29728e13539ed34fe3c82e3c8dd09ba1bbda1c6629073a",
+    "6d6f5817f253c5c4e37aa2444a09449fec24ad14a565df4763d49ae147a1a1cc",
 );
 
 fn golden_root() -> PathBuf {

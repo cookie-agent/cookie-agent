@@ -1175,3 +1175,64 @@ fn a_message_that_just_settled_is_kept_whatever_its_acceptance() {
         Some(queued)
     );
 }
+
+/// The engine's own keys go once 1024 newer ones settled, so a session that
+/// receives mail for ever keeps a bounded `state.json`; those a plugin or a
+/// runtime may retry at any time stay, and so do the restart notices'.
+#[test]
+fn settled_keys_are_bounded_but_for_owners_that_retry_at_any_time() {
+    let external = |source: &str| {
+        ProducerOwner::external(
+            cookie_agent_protocol::ProducerSource::new(source).expect("source"),
+            cookie_agent_protocol::ProducerName::new("p").expect("name"),
+        )
+    };
+    let lasting = [external("plugin:ci"), ProducerOwner::Restart {}];
+    let cron = external("cron:cron_a1b2c3d4");
+    let mail = ProducerOwner::Agent {
+        session_id: cookie_agent_protocol::SessionId::new_v7(),
+    };
+    let mut events: Vec<StoredEvent> = Vec::new();
+    let mut take = |sent: &[(ProducerOwner, String)]| {
+        let mut ids = Vec::new();
+        for (owner, key) in sent {
+            let id = ProducerMessageId::new_v7();
+            let seq = events.last().map_or(1, |event| event.seq + 1);
+            events.push(if matches!(owner, ProducerOwner::Agent { .. }) {
+                accepted_hop(seq, id, owner, key, "text", Some(0))
+            } else {
+                accepted(seq, id, owner.clone(), key, "text", None)
+            });
+            ids.push(id);
+        }
+        run_taking(&mut events, RunId::new_v7(), &ids, |_| false);
+        ids
+    };
+    let early = take(&[
+        (lasting[0].clone(), "early".into()),
+        (lasting[1].clone(), "early".into()),
+        (cron.clone(), "early".into()),
+        (mail.clone(), "early".into()),
+    ]);
+    let mut ids = Vec::new();
+    for run in 0..70 {
+        let sent = (run * 16..(run + 1) * 16).map(|index| (mail.clone(), format!("mail-{index}")));
+        ids.extend(take(&sent.collect::<Vec<_>>()));
+    }
+    let projection = letting_go(&events).projection();
+    assert!(projection.invalid.is_empty(), "{:?}", projection.invalid);
+    let answer = |owner: &ProducerOwner, key: &str| {
+        projection.accepted(owner, &ProducerIdempotencyKey::new(key).expect("key"))
+    };
+    assert_eq!(answer(&lasting[0], "early"), Some(early[0]));
+    assert_eq!(answer(&lasting[1], "early"), Some(early[1]));
+    assert_eq!(answer(&cron, "early"), None);
+    assert_eq!(answer(&mail, "early"), None);
+    // The last run's 16 are still held whole; the 1024 before them answer by key.
+    let oldest = ids.len() - super::SETTLED_KEPT - super::KEYS_KEPT;
+    assert_eq!(answer(&mail, &format!("mail-{}", oldest - 1)), None);
+    for (index, id) in ids.iter().enumerate().skip(oldest) {
+        assert_eq!(answer(&mail, &format!("mail-{index}")), Some(*id));
+    }
+    assert!(projection.agrees_with_whole(&GoalProducerProjection::from_events(&events)));
+}

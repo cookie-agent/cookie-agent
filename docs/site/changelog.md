@@ -11,6 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- Fixed: a finished background call, a subagent's report, and a revert no longer read a long [session](sessions/index.md)'s whole log.
 - Fixed: a session the daemon only reads, such as a subagent you view in a session the daemon holds, saves what its log folds to after the first read, so after an upgrade its later opens no longer read its whole log again each time ([Where sessions are stored](sessions/index.md#where-sessions-are-stored)).
 - Fixed: requests that open the same paged-out [session](sessions/index.md) at once, such as a client subscribing to it while another resumes it, read its log once between them instead of once each, which took seconds apiece on a large log.
 - Fixed: opening or resuming a session no longer loads every finished background subagent of its tree that already reported, or that ended with a silent reply, reads its whole log, and pages it out again, which made each open in a large tree take seconds and sometimes wait the full 5 seconds for delegation recovery.

@@ -64,16 +64,48 @@ pub struct GoalProducerProjection {
 /// the message (`docs/site/specs/forever-sessions.md` section 12): a message
 /// consumed and recorded, or discarded, whose run ended, with no claim on it.
 /// Nothing names such a message again but a producer's retry of its key, so this
-/// keeps that, and whether a goal has been introduced. Both are kept for as
-/// long as the log, each 8 bytes and an ID.
+/// keeps that, for as long as one can come, and whether a goal has been
+/// introduced.
 #[derive(Clone, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct SettledMessages {
-    /// By the digest of each message's owner and idempotency key, its ID.
+    /// The digest of each message's owner and idempotency key, and its ID: the
+    /// newest [`KEYS_KEPT`], oldest first.
+    keys: VecDeque<(String, ProducerMessageId)>,
+    /// The same of the owners that [ask at any time](asks_at_any_time), all of them.
     #[serde(with = "crate::events::sorted::map")]
-    keys: HashMap<String, ProducerMessageId>,
+    lasting_keys: HashMap<String, ProducerMessageId>,
     /// Goals introduced through creation tools or committed reminder input.
     #[serde(with = "crate::events::sorted::set")]
     continued_goals: HashSet<GoalId>,
+}
+
+impl SettledMessages {
+    fn get(&self, digest: &str) -> Option<ProducerMessageId> {
+        self.lasting_keys.get(digest).copied().or_else(|| {
+            self.keys
+                .iter()
+                .find(|(key, _)| key == digest)
+                .map(|(_, message)| *message)
+        })
+    }
+}
+
+/// How many settled keys are kept of the owners that ask again only at once: the
+/// engine's own reports, agent mail, and cron and webhook deliveries retry until
+/// they succeed, or once more after a restart that cut them off.
+const KEYS_KEPT: usize = 1024;
+
+/// Whether `owner` may ask for a key however much settled since: a plugin or a
+/// runtime picks its own keys and when to retry them, and each load of a session
+/// asks for the restart notice of its latest run, however long ago that was.
+fn asks_at_any_time(owner: &ProducerOwner) -> bool {
+    match owner {
+        ProducerOwner::External { source, .. } => {
+            source.cron_job().is_none() && source.webhook_id().is_none()
+        }
+        ProducerOwner::Restart {} => true,
+        _ => false,
+    }
 }
 
 /// The digest [`SettledMessages`] keeps a message's key as.
@@ -130,7 +162,7 @@ impl GoalProducerProjection {
             .iter()
             .find(|message| &message.producer_owner == owner && &message.idempotency_key == key)
             .map(|message| message.message_id)
-            .or_else(|| self.settled.keys.get(&key_digest(owner, key)).copied())
+            .or_else(|| self.settled.get(&key_digest(owner, key)))
     }
 
     /// Hop depth a `send_message` from `run` must carry: one more than the
@@ -177,7 +209,8 @@ impl GoalProducerProjection {
     /// Test-only: whether this, a log's own fold, which let go of messages that
     /// settled, agrees with `whole`, the same log folded keeping every message:
     /// what it holds is `whole`'s, in order; what it let go of had settled, and
-    /// its key answers with its ID; and the rest is the same.
+    /// its key answers with its ID, unless newer ones took its place; and the rest
+    /// is the same.
     #[cfg(any(test, feature = "test-support"))]
     #[must_use]
     pub fn agrees_with_whole(&self, whole: &Self) -> bool {
@@ -193,8 +226,13 @@ impl GoalProducerProjection {
             .all(|message| {
                 message.claims.is_empty()
                     && ((message.consumed && message.consumption_recorded) || message.discarded)
-                    && self.accepted(&message.producer_owner, &message.idempotency_key)
-                        == Some(message.message_id)
+                    && match self.accepted(&message.producer_owner, &message.idempotency_key) {
+                        Some(accepted) => accepted == message.message_id,
+                        None => {
+                            self.settled.keys.len() == KEYS_KEPT
+                                && !asks_at_any_time(&message.producer_owner)
+                        }
+                    }
             });
         let mut continued = whole.settled.continued_goals.clone();
         continued.extend(
@@ -347,12 +385,11 @@ impl GoalProducerFold {
                 }
                 // A retry of a key whose message settled and went: as an exact
                 // retry of one held, it changes nothing.
-                if !self.projection.settled.keys.is_empty()
-                    && self
-                        .projection
-                        .settled
-                        .keys
-                        .contains_key(&key_digest(producer_owner, idempotency_key))
+                if self
+                    .projection
+                    .settled
+                    .get(&key_digest(producer_owner, idempotency_key))
+                    .is_some()
                 {
                     return;
                 }
@@ -609,7 +646,7 @@ impl GoalProducerFold {
     /// Lets go of the messages that settled, those consumed and recorded, or
     /// discarded, with no claim, whose run ended, so no record can change them,
     /// once [`SETTLED_KEPT`] others settled after them: what settled at the record
-    /// `seq` is kept, whenever it was accepted. Their keys stay, as a digest, and
+    /// `seq` is kept, whenever it was accepted. Their keys stay, as [`SettledMessages`], and
     /// so does whether one was a goal's consumed reminder. Then of the ended runs,
     /// those no message held names, but for the newest [`SETTLED_KEPT`]: a message
     /// is admitted to the run that starts, so only a held message asks of an older one.
@@ -658,20 +695,23 @@ impl GoalProducerFold {
                     .remove(&self.projection.messages[*index].message_id);
             }
             let projection = self.projection_mut();
+            let settled = &mut projection.settled;
             let mut index = 0;
-            let mut keys = Vec::new();
             projection.messages.retain(|message| {
                 let kept = !gone.contains(&index);
                 if !kept {
-                    keys.push((
-                        key_digest(&message.producer_owner, &message.idempotency_key),
-                        message.message_id,
-                    ));
+                    let digest = key_digest(&message.producer_owner, &message.idempotency_key);
+                    if asks_at_any_time(&message.producer_owner) {
+                        settled.lasting_keys.insert(digest, message.message_id);
+                    } else {
+                        settled.keys.push_back((digest, message.message_id));
+                    }
                 }
                 index += 1;
                 kept
             });
-            projection.settled.keys.extend(keys);
+            let beyond = settled.keys.len().saturating_sub(KEYS_KEPT);
+            settled.keys.drain(..beyond);
             self.message_indexes.clear();
             self.dedup_indexes.clear();
             self.unadmitted.clear();
