@@ -155,7 +155,7 @@ messages, your scheduled prompts, and `AGENTS.md` authorise a call; a later
 aside adds to the task rather than replacing it. Each decision comes with a
 one-sentence reason, shown to you and, on a denial, to the agent. A review
 that fails is passed to you in `auto-approve` and `auto-approve-y` and
-rejected in `auto-approve-n`. The mode is kept in the tree's log, so it
+rejected in `auto-approve-n`. The mode is kept with the tree's settings, so it
 survives a daemon restart. See
 [The approval reviewer](../extend/agents.md#the-approval-reviewer).
 

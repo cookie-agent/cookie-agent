@@ -11,191 +11,6 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
-- Fixed: a message sent just as a run ends no longer runs ahead of one already in the [queue](clients/web.md#the-queue-box).
-- Changed: the [terminal](clients/tui.md) and [web](clients/web.md) clients no longer keep the whole history of a session you leave open. Once a finished run leaves them holding a lot of it and you are at the end, they let go of the oldest runs, and scrolling up loads those again, as it does in a session you just opened.
-- Fixed: a finished background call, a subagent's report, and the first approval review of a subagent no longer read a long [session](sessions/index.md)'s whole log, which took seconds each in a very long one.
-- Fixed: a session the daemon only reads, such as a subagent you view or a session no client has resumed since a restart, saves what its log folds to after the first read, so after an upgrade its later opens no longer read its whole log again each time ([Where sessions are stored](sessions/index.md#where-sessions-are-stored)).
-- Fixed: the record of which files a long [session](sessions/index.md)'s log refers to, `.artifact-owners`, no longer grows with every mention of the same file, so opening such a session and cleaning up its files read less.
-- Fixed: a [session](sessions/index.md) with hundreds of subagents writes far less to disk as they finish: its list of them is rewritten only when a subagent changed, not each time one leaves memory, and no longer waits for a disk sync.
-- Fixed: requests that open the same paged-out [session](sessions/index.md) at once, such as a client subscribing to it while another resumes it, read its log once between them instead of once each, which took seconds apiece on a large log.
-- Fixed: opening or resuming a session no longer loads every finished background subagent of its tree that already reported, or that ended with a silent reply, reads its whole log, and pages it out again, which made each open in a large tree take seconds and sometimes wait the full 5 seconds for delegation recovery.
-- Fixed: the journal the session list reads is compacted once it grows past a few megabytes, instead of only when a month ends, so the first listing after a daemon start late in a busy month no longer parses tens of megabytes of it ([Where sessions are stored](sessions/index.md#where-sessions-are-stored)).
-- Fixed: the [terminal](clients/tui.md) and [web](clients/web.md) clients let go of a subagent once its run ends, unless it is open or its warning shows in the transcript, so a session left open while it delegates hundreds of subagents no longer keeps each one in memory.
-- Fixed: [archiving](engine/sessions.md#archiving) a subagent no longer gets slower, and holds up other sessions' writes longer, with every subagent of its session archived before it.
-- Fixed: the [terminal](clients/tui.md) and [web](clients/web.md) clients show a finished subagent without resuming it, and the daemon takes it over with the first message you send it, so opening many subagents of a large session no longer queues each open behind the others for many seconds.
-- Changed: a [revert](sessions/index.md#revert) puts the session's model, and its agent, back to the ones the last kept run ran on; its permission mode, rules, and tool groups stay as they are, as before.
-- Changed: a subagent whose agent was deleted no longer switches to the default agent: messages and resumes to it are refused with a note to read its result and delegate a new subagent, a restart that cuts off its run reports it to its parent as failed, and [scheduled jobs](sessions/scheduling.md) and [webhooks](sessions/webhooks.md) that target a session whose agent was deleted record the fire or event as failed.
-- Fixed: opening many subagents of one session at once no longer has each of them read every index of the session's [archived](engine/sessions.md#archiving) subagents.
-- New: the [terminal](clients/tui.md) and [web](clients/web.md) clients name a session's deleted agent above the message box, with a button that opens the agent picker; for a subagent the note points to `read_subagent_result` or a new delegation instead.
-- Changed: a session whose [agent](concepts/agents.md) was deleted no longer switches to the default agent. It waits, held as `agent_missing`, keeps the messages you send it, and runs them once you pick another agent or the agent comes back; meanwhile it gets no automatic title and `/compact` is refused.
-- Changed: a run's start no longer copies its agent, model list, and internal agents into the session's log, and the system prompt is written only when a run composes a different one, so session logs grow less per run. A new session and a subagent's reservation no longer copy the agent either: a subagent records only its depth limit and the models it inherited from its parent.
-- Changed: later runs of a [scheduled](sessions/scheduling.md#a-job), [webhook](sessions/webhooks.md), or [subagent](extend/agents.md#choosing-a-subagents-model-and-effort) session resolve its job's or call's model and effort again, so an edited `small_model` reaches them; sessions from before history format 9 run each model's default level after their first run.
-- Fixed: the [archiving](engine/sessions.md#archiving) sweep no longer loads every idle subagent still waiting to be archived back into memory once a minute, rewriting its session's subagent list for each.
-- Upgrading: a session keeps its model, permission rules and mode, tool groups and skills, and tree approvals in a `settings.json` beside its log instead of in the log; the first start marks the store as history format 9, so an older build no longer opens it ([History formats](sessions/index.md#history-formats)).
-- Changed: a subagent's model picker in the [terminal client](clients/tui.md) lists its agent's current models, its own model first, instead of the ones the subagent was created with.
-- Upgrading: client protocol 6.0.0 and plugin protocol 5.0.0 make a run's frozen agent snapshot optional and report a session's model, tool exposure, and permission mode in its `settings`; update clients and plugins of your own along with the daemon ([protocol changelog](reference/protocol-changelog.md#600)).
-- Fixed: when you switch machines in Files, the [web app](clients/web.md#files) and [TUI](clients/tui.md#files) show the new machine even if the previous runtime is still connecting.
-- Changed: a new session tree starts in [`auto-approve-y`](concepts/permissions.md#modes-and-approvals) unless `[approval] default_mode` says otherwise; existing sessions keep their mode.
-- Changed: between runs, a session's permissions, tools, and `/compact` follow its [agent's](concepts/agents.md#context-an-agent-gets) current definition instead of the one its last run started with.
-- Fixed: scrolling further back through [long sessions](clients/tui.md) can keep reading one stretch of history at a time.
-- Fixed: scrolling up just after opening a [long session](clients/tui.md) can show older messages without first loading the whole log.
-- Changed: an edited model list or [default model](engine/configuration.md#default-models) reaches open sessions at their next run; a session keeps its model, falls back along the new list, and says so when its model is gone.
-- Fixed: on Linux, full swap alone no longer triggers or keeps the [low-memory warning](engine/machines.md#when-memory-runs-out) on screen.
-- Fixed: [archiving a session](sessions/index.md) or checking a subagent’s last answer can skip earlier runs.
-- Fixed: loading a cut tool result in a [long session](clients/tui.md) can show the whole output without first reading the whole log.
-- Fixed: starting a slow [runtime](concepts/runtimes.md) no longer makes other runtimes wait to open.
-- Fixed: saving a large session list for [offline use](clients/web.md#installing-as-an-app) pauses the web app for less time.
-- Fixed: the [web app](clients/web.md#installing-as-an-app) reuses the browser’s cached files instead of downloading them twice on first load.
-- Fixed: checking [usage](sessions/usage.md) from several clients at once no longer blocks a daemon worker while a large session loads.
-- Fixed: the [terminal](clients/tui.md) and [web](clients/web.md) clients use less CPU when tools return large results.
-- Fixed: [finding text in the terminal](clients/tui.md) no longer copies the whole transcript with every keystroke and redraw.
-- Fixed: typing and streaming replies in the [terminal client](clients/tui.md) stay responsive with thousands of sessions in the sidebar.
-- Fixed: a slow [MCP sign-in](extend/mcp.md) no longer holds up changes to unrelated servers during OAuth discovery.
-- Fixed: a slow [MCP reconnect](extend/mcp.md) no longer blocks edits to unrelated servers or configuration reloads.
-- Fixed: checking [plugin status](extend/plugins.md#status-and-restarts) no longer waits for a settings save to reach disk.
-- Fixed: listing [forwards](sessions/forwards.md) and accepting connections no longer wait for changes to be written to disk.
-- Fixed: other [ACP agents](extend/acp-agents.md) no longer wait for a large tool list to be hashed before they can call tools.
-- Fixed: a slow runtime rechecking a tool call no longer holds up [approvals and permission edits](engine/approval.md) in other sessions.
-- Fixed: looking up [ACP agent options](extend/acp-agents.md) no longer waits for other agents’ options to be written to disk.
-- Fixed: loading a large [session list](sessions/index.md) no longer blocks activity updates while reading a month of history.
-- Fixed: forking an open [root session](sessions/index.md) no longer stops writes to unrelated sessions while the fork is saved.
-- Fixed: saving a new [session](sessions/index.md) before an upload no longer blocks writes in other sessions.
-- Fixed: [ACP terminal output](extend/acp-agents.md) preserves characters split across two chunks.
-- Fixed: deleting a session clears its [ACP background commands](extend/acp-agents.md) so they no longer keep the agent running or block an idle restart.
-- Fixed: Stop now interrupts [ACP agent](extend/acp-agents.md) startup and session setup instead of waiting for the agent to answer.
-- Fixed: a crashed [ACP agent](extend/acp-agents.md) no longer leaves the run waiting on a child process that inherited its output, and oversized responses end the run with an error.
-- Fixed: when two [ACP agents](extend/acp-agents.md) choose the same subagent ID, their subagents and messages stay in the right session.
-- Fixed: each [ACP agent](extend/acp-agents.md) now gets its own tool bridge even on separate instances of the same runtime, and failed session opens release their bridges.
-- Fixed: the [transfer limit](engine/machines.md#transfer) and its error message now explain that a folder is counted as a tar archive, including headers and padding.
-- Fixed: [`detach_machine`](reference/tools.md#detach_machine) now refuses to detach either end of a running transfer and lets unrelated background jobs on other machines continue.
-- Fixed: extending a [forward](sessions/forwards.md) in one cookie process now prevents another process from deleting it at its old expiry.
-- Fixed: [`transfer`](reference/tools.md#transfer) keeps the machines shown to the model even if you rename them while it replies.
-- Fixed: [`transfer`](reference/tools.md#transfer) now merges read-only source folders and refuses file–folder conflicts instead of deleting the existing item.
-- The [web client](clients/web.md#updating-cookie) offers updates on the daemon's release channel and lets you install one and choose when to restart ([update checks](engine/server.md#update), client protocol 5.3.0).
-- Fixed: [`cookie skills update`](extend/skills.md#official-skills) now reports when skills could not be loaded and retries on the next refresh even when nothing new was downloaded.
-- Fixed: an invalid [official skill](extend/skills.md#official-skills) index entry no longer deletes the last good cached version.
-- Fixed: when [plugin settings](development/plugins.md#settings) are saved during a restart, the plugin now receives the latest values.
-- Fixed: restarting a [plugin](extend/plugins.md#status-and-restarts) that stops reading events no longer hangs beyond its shutdown grace.
-- Fixed: a failed [MCP server](extend/mcp.md) can no longer offer tools again before it reconnects.
-- Fixed: a file such as `.DS_Store` beside the [skill directories](extend/skills.md#discovery-and-precedence) no longer prevents startup.
-- Fixed: renaming an [MCP server](extend/mcp.md#tool-names-and-permissions) no longer silently drops it, and conflicting server names are rejected before saving.
-- Fixed: a stop signal during [TUI startup](clients/tui.md#starting-the-tui) no longer leaves the terminal in raw mode while Cookie checks the background color.
-- Fixed: in the [terminal composer](clients/tui.md#composer), one Ctrl-Z undoes a paste over selected text.
-- Fixed: a [daemon](daemon/persistent.md#separate-server-and-client) keeps running and can restart even if its supervisor closes the output pipe after reading the ready line.
-- Fixed: if [`cookie run`](clients/cli.md#exit-codes) cannot write its final output, it exits with 1 rather than 5, which means setup failed before the run started.
-- Fixed: on Unix, Ctrl-C at a credential prompt in [`cookie connect`](clients/cli.md#cookie-connect) or `cookie onboard` restores terminal echo.
-- Fixed: [`cookie mcp auth`](clients/cli.md#cookie-mcp-auth) exits after the browser finishes authorization without waiting for Enter.
-- Fixed: interrupting [`cookie run -`](clients/cli.md#prompt-input) while it reads the prompt now stops it without opening the output file or starting a session.
-- Fixed: [`cookie memory`](clients/cli.md#cookie-memory) no longer mistakes a memory URL for the daemon address, and [`cookie mcp`](clients/cli.md#cookie-mcp) accepts `--url` and `--token` after the subcommand too.
-- Each root session now gets its own [ACP agent process](extend/acp-agents.md#in-the-clients), so Stop can end an unresponsive agent without interrupting other sessions (runtime protocol 1.26.0).
-- Fixed: a tool call that an OpenAI Responses provider marks incomplete, such as one cut off by the output limit, no longer runs ([models](engine/models.md)).
-- Fixed: Gemini rate limits that name a delay are now [retried](engine/models.md#model_retry) after it instead of failing over at once as an exhausted quota.
-- Fixed: when an OpenAI Responses model refuses, its refusal is now shown as the answer and kept for the next request ([models](engine/models.md)).
-- Fixed: [`cookie sessions upgrade`](sessions/index.md#history-formats) reports sessions that need a newer cookie instead of counting them as current.
-- Fixed: pasting the `cookie web` link into a tab already showing the [connect screen](clients/web.md#the-connect-screen) now connects and removes the token from the address bar.
-- Fixed: the [web app](clients/web.md#installing-as-an-app) frees cached conversation data from memory as old sessions leave the recent list.
-- Fixed: on a slow disk, [session writes](specs/store-locks-and-durability.md) no longer queue behind a reviewer log sync or a waiting artifact cleanup.
-- Fixed: the [web app](clients/web.md#installing-as-an-app) no longer keeps an unused callback in memory each time it reads or saves a cached session.
-- Fixed: the web app rejects [attachments](clients/web.md#attaching-files) over 25 MiB before reading them into memory.
-- Fixed: when several [attachments](clients/web.md#attaching-files) need a decision, the web app now asks about each file in turn.
-- Fixed: switching sessions while the [web app](clients/web.md#attaching-files) reads a file or decodes an image now cancels that attachment instead of putting it in the wrong draft.
-- Fixed: in [Settings → Configuration](clients/web.md#managing-the-daemon), edits made while Apply is saving stay in the form for the next Apply.
-- Fixed: double-clicking Schedule or Create webhook in the [web app](clients/web.md#schedules) no longer creates two jobs or webhooks.
-- Fixed: in [Files](clients/web.md#files), opening a different file with E or Enter now asks before discarding unsaved changes.
-- Fixed: Edit and Stop now return [queued messages](clients/web.md#the-queue-box) with their attachments to the right session’s draft, even if you switched sessions.
-- Fixed: sending another message after reloading the [web app](clients/web.md#the-connection) offline no longer loses earlier messages waiting to send.
-- Fixed: deleting a [project](reference/protocol.md#projects) now counts and removes its archived sessions too.
-- Switching to a [model](engine/models.md) without reasoning support no longer fails because an earlier answer included thinking.
-- Fixed: a [session](engine/sessions.md#archiving) interrupted while unarchiving can be opened again after a restart.
-- Fixed: upgrading [session history](sessions/index.md#history-formats) preserves job and webhook IDs in unrelated tool results.
-- Cookie now remembers when a provider rejects an [in-stream compaction](specs/chatgpt-sign-in.md) item and uses the written summary for later requests.
-- After [in-stream compaction](specs/chatgpt-sign-in.md), Cookie now sends the written summary if a model variant change or a replay reset would otherwise leave out the earlier conversation.
-- Corrected the [agent guide](extend/agents.md#agentsmd-context): put workspace instructions in `<cwd>/AGENTS.md`, not `<cwd>/.cookie-agent/agents/AGENTS.md`.
-- The [custom provider guide](extend/providers.md#provider-fields) and endpoint errors now show the loopback URL a provider needs. The `cookie config set` example uses `endpoint`.
-- Fixed: after an interrupted [permission change](reference/protocol.md#permissions), the next change no longer makes the session unreadable on restart.
-- Fixed: removing the last reference to an image now lets cleanup reclaim its [model-size copy](specs/image-limits.md) too.
-- Fixed: new [model-size copies](specs/image-limits.md) of photos now keep the orientation recorded by the camera.
-- Fixed: ordinary model failures and overloads now use separate [retry budgets](engine/models.md#model_retry), including for internal agents.
-- Fixed: a late background summary no longer replaces a newer [manual compaction](sessions/compaction.md).
-- Fixed: short [cron and webhook histories](engine/automation.md) no longer let jobs overlap or webhooks exceed `max_concurrent` by forgetting an active run.
-- Fixed: deleting an [archived session](reference/protocol.md#delete) now checks that the session still matches the history you confirmed.
-- Fixed: taking a [queued message](concepts/clients.md) back while the next run is starting now stops it from running.
-- Fixed: files and folders the [`write`](reference/tools.md#write) tool creates now get the usual permissions under your umask instead of being readable by you alone, and a file it replaces keeps its permissions whatever the umask.
-- Fixed: a [silent reply](specs/silent-replies.md) on a background subagent’s first turn no longer wakes its parent.
-- An unknown model override now names the provider and model and explains how to recover, including when [ChatGPT](extend/providers.md#chatgpt) has no model list yet.
-- Fixed: two cookie processes on one data folder no longer undo each other's changes to [forwards](sessions/forwards.md).
-- Fixed: a revoked [share link](sessions/sharing.md) stays revoked when another cookie process uses the same data folder, and a change to a link that cannot be saved (a full disk, say) no longer takes effect.
-- Fixed: artifact cleanup keeps files used by [archived subagents](engine/sessions.md#archiving), even when another process archived them or an archive index is unreadable.
-- Fixed: after a failed write, retrying no longer loses the next record from [session history](engine/sessions.md#restart_recovery).
-- Fixed: a failed `memory_read` no longer lets the agent overwrite a [memory](concepts/memory.md) it has not seen.
-- A fresh `cookie run` now explains how to [set up an agent](quickstart.md) with `/onboard`.
-- Fixed: [`cookie daemon restart`](daemon/persistent.md#restarting-the-daemon) keeps the port chosen for port zero, so clients can reconnect.
-- Fixed: [`cookie run`](clients/cli.md#selection-and-limits) respects the configured default agent and its permissions. If that agent cannot run, the command asks for another agent instead of silently starting a different one.
-- Fixed: a daemon killed while saving an agent in a preset folder no longer leaves a temporary file there that keeps the configuration from loading ([agents](extend/agents.md)).
-- Fixed: deleting an agent whose file is a symbolic link (one kept in a dotfiles folder, say) now removes the link and leaves the file it points to, instead of deleting that file and leaving a dangling link that kept the configuration from loading ([agents](extend/agents.md)).
-- Long sessions with many images no longer lose the earlier thinking and the prompt cache past 20 images: images are sent as a copy of at most 2000 px a side, a request keeps its images within 18 MiB, and the oldest images are removed only when a provider refuses a request for its images, which also gives the per-provider image counts instead of 20 for every model ([image limits](specs/image-limits.md); client protocol 5.2.0, plugin protocol 4.7.0).
-- When the provider drops the earlier thinking from a request, the "earlier thinking no longer sent" row now says the reason it gave, such as `prefix_binding_mismatch` (client protocol 5.1.0, plugin protocol 4.6.0, [protocol changelog](reference/protocol-changelog.md)).
-- Fixed: the "earlier thinking no longer sent" row now shows before the message a run answers when the cause came before it (a memory or instructions change, a model switch), instead of between the message and its reply ([Stale reasoning](reference/events.md#stale-reasoning)).
-- Fixed: in the web app, a session that was archived while the page was away (reconnecting, or opened from a link or from what the browser kept) now turns into its Archived page instead of showing its old conversation ([Archiving](engine/sessions.md#archiving)).
-- Fixed: a model's own variants (a custom model's, or ones added to a catalog model) now keep the order `config.toml` writes them in, instead of alphabetical, in the effort pickers and in the effort scale of `delegate_subagent` and jobs ([providers](extend/providers.md#variants-and-inheritance)).
-- A report from one of an ACP agent's background subagents that arrives while
-  the session is idle is now labelled as from that subagent, and the label
-  opens it, instead of "from parent agent" with the session's own id (client
-  protocol 4.10.0, plugin protocol 4.3.0, [protocol changelog](reference/protocol-changelog.md)).
-- A report from an ACP agent's background subagent now shows the same way as a
-  native subagent's, in every client, whether it arrives while the session is
-  idle or during a turn: a report row from that subagent, linked to it, filed as a
-  report in the queue box and in the approval reviewer's context, instead of a
-  plain message or "started work on its own" (client protocol 4.12.0, plugin
-  protocol 4.5.0, [protocol changelog](reference/protocol-changelog.md)).
-- `delegate_subagent` takes a `model` (any connected model, or `default_model`, `small_model`, `utility_model`; an ACP agent's own value) and an `effort` from 0 to 100 laid over the model's own levels; its result says what the subagent started on, and `list_subagents` shows each one's model and level ([agents](extend/agents.md#choosing-a-subagents-model-and-effort)). A delegated session can now be picked onto any live model.
-- The cron and webhook tools take a `model` and an `effort` in a `new` target, as `delegate_subagent` does, and a job's or webhook's template keeps them as one model field that you and agents both write, resolved at every fire ([scheduling](sessions/scheduling.md), [webhooks](sessions/webhooks.md)). Upgrading: a job's or webhook's model pin loses its variant (its sessions run the model's default level), and the client protocol is 5.0.0, so clients and the daemon must be updated together ([protocol changelog](reference/protocol-changelog.md)).
-- `list_agents` now also lists the models its agents can take: every native model once, grouped by provider under what `default_model`, `small_model`, and `utility_model` point to, and each ACP agent's own model values ([tools reference](reference/tools.md#list_agents)).
-- The cron job and webhook editors in the web app and the terminal UI now pick a model from a list (the agent's own, `default_model`, `small_model`, `utility_model`, or a model key) and an effort level by name, and lists, `cookie cron show` and `cookie webhook show` read them as `small_model · medium`, never as a number; `cookie cron` and `cookie webhook` take `--level <NAME>` ([Scheduling](sessions/scheduling.md#a-job), [Webhooks](sessions/webhooks.md), [CLI](clients/cli.md)).
-- The web app's service worker now reads a notified session's new events as
-  the push arrives, with a ticket in the push for that one session that lasts
-  as long as the push can arrive and is sent in a header, not the URL,
-  and keeps them in the browser, so opening the notification shows the turn it
-  announced even with no network or while the daemon does not answer; the
-  daemon gains a `/push-events/` route for it
-  ([Web client](clients/web.md#notifications),
-  [Push notifications](engine/server.md#notifications)).
-- A model you pick for a session now runs first and keeps the rest of its agent's [fallback chain](extend/agents.md) behind it, in order, instead of dropping the models listed before it.
-- The client protocol (4.8.0) can resume a session from a cursor or else
-  read its newest window, and the daemon tells clients an id of its data root:
-  what a client needs to keep recent sessions on the device
-  ([protocol changelog](reference/protocol-changelog.md)).
-- The web app now keeps its own files on the device, so an installed app
-  opens without a network or while the daemon does not answer, waits for the
-  daemon on its connect screen, and connects by itself once it is back. The
-  page and its daemon stay on one build: a page opened from kept files that
-  finds the daemon on another build updates and reloads once
-  ([Web client](clients/web.md#installing-as-an-app)).
-- The web app now keeps the session list and your most recent sessions in the
-  browser (unencrypted; **Forget this daemon** deletes them), so a launch
-  shows them while it connects, or while the daemon does not answer, and a
-  kept session reads only what came after its copy
-  ([Web client](clients/web.md#sessions-kept-on-the-device)).
-- A compaction now summarizes memory with the rest of the conversation: it
-  no longer takes a new memory snapshot, and the memory turn leaves the
-  model's context with what the summary replaces. Sessions compacted before
-  keep their memory turn ([Memory](sessions/memory.md#what-the-model-sees)).
-- A shell call whose command is too long for its title no longer shows the
-  command twice in its header: the title cuts it with `…`, and clients
-  recognize titles that older runtimes cut without one. An open call whose
-  argument block shows the command in full keeps its header to one line
-  ([Web client](clients/web.md)).
-- Web settings: "Compact at" shows its number beside a choice of `% full`
-  or `tokens left`; the number box no longer shrinks to nothing
-  ([Web client](clients/web.md)).
-- A message sent to a subagent whose delegation still waits for a free slot
-  no longer starts it without its task: the message waits, the subagent
-  reads it with its task, and `send_message` says it has not started yet
-  ([Agents](extend/agents.md)).
-- A subagent's ACP agent that starts a turn on its own and does nothing in
-  it, such as Claude Code compacting its context, no longer sends the parent
-  an empty `<subagent_report>` ([Agents](extend/agents.md)).
-
 ## 0.4.0 — unreleased
 
 Cookie Agent becomes a daemon that stays on: sessions open from a terminal,
@@ -314,6 +129,19 @@ If you ran a 0.4.0 nightly:
   `timeout`, no longer `execution_failed`.
 - `<scheduled_job>` and `<webhook_event>` messages name their job and
   webhook with `cron=`/`webhook=` and `title=`, no longer `id=` and `name=`.
+- A session keeps its model, permission rules and mode, tool groups and
+  skills, and tree approvals in a `settings.json` beside its log instead of in
+  the log; the first start marks the store as history format 9, so an older
+  build no longer opens it ([History
+  formats](sessions/index.md#history-formats)).
+- Client protocol 6.0.0 and plugin protocol 5.0.0 make a run's frozen agent
+  snapshot optional and report a session's model, tool exposure, and
+  permission mode in its `settings`; update clients and plugins of your own
+  along with the daemon ([protocol
+  changelog](reference/protocol-changelog.md#600)).
+- A scheduled job's or webhook's model pin loses its variant: its sessions run
+  the model's default level
+  ([protocol changelog](reference/protocol-changelog.md)).
 
 ### New
 
@@ -357,6 +185,21 @@ If you ran a 0.4.0 nightly:
 - On models that support it, tools are loaded on demand through
   `tool_search`, which keeps the prompt small and cached
   ([Deferred tools](reference/tools.md#deferred-tools)).
+- `delegate_subagent` takes a `model` (any connected model, or
+  `default_model`, `small_model`, `utility_model`; an ACP agent's own value)
+  and an `effort` from 0 to 100 laid over the model's own levels; its result
+  says what the subagent started on, and `list_subagents` shows each one's
+  model and level
+  ([agents](extend/agents.md#choosing-a-subagents-model-and-effort)). A
+  delegated session can now be picked onto any live model.
+- `list_agents` now also lists the models its agents can take: every native
+  model once, grouped by provider under what `default_model`, `small_model`,
+  and `utility_model` point to, and each ACP agent's own model values ([tools
+  reference](reference/tools.md#list_agents)).
+- The [terminal](clients/tui.md) and [web](clients/web.md) clients name a
+  session's deleted agent above the message box, with a button that opens the
+  agent picker; for a subagent the note points to `read_subagent_result` or a
+  new delegation instead.
 
 #### Machines and runtimes
 
@@ -455,6 +298,25 @@ If you ran a 0.4.0 nightly:
   turns, and a scheduled prompt missed meanwhile still runs if the daemon is
   back within `[cron] missed_grace`
   ([Restarting the daemon](daemon/persistent.md#restarting-the-daemon)).
+- The cron and webhook tools take a `model` and an `effort` in a `new` target,
+  as `delegate_subagent` does, and a job's or webhook's template keeps them as
+  one model field that you and agents both write, resolved at every fire
+  ([scheduling](sessions/scheduling.md), [webhooks](sessions/webhooks.md)).
+- The cron job and webhook editors in the web app and the terminal UI now pick
+  a model from a list (the agent's own, `default_model`, `small_model`,
+  `utility_model`, or a model key) and an effort level by name, and lists,
+  `cookie cron show` and `cookie webhook show` read them as `small_model ·
+  medium`, never as a number; `cookie cron` and `cookie webhook` take `--level
+  <NAME>` ([Scheduling](sessions/scheduling.md#a-job),
+  [Webhooks](sessions/webhooks.md), [CLI](clients/cli.md)).
+- The web app's service worker now reads a notified session's new events as
+  the push arrives, with a ticket in the push for that one session that lasts
+  as long as the push can arrive and is sent in a header, not the URL, and
+  keeps them in the browser, so opening the notification shows the turn it
+  announced even with no network or while the daemon does not answer; the
+  daemon gains a `/push-events/` route for it ([Web
+  client](clients/web.md#notifications), [Push
+  notifications](engine/server.md#notifications)).
 
 #### Sharing and assets
 
@@ -501,6 +363,24 @@ If you ran a 0.4.0 nightly:
   (the provider's native window or the summary) and opens the summary as a
   card; while it runs, it shows each job, the time, and **Cancel**
   ([Compaction](sessions/compaction.md)).
+- The [web client](clients/web.md#updating-cookie) offers updates on the
+  daemon's release channel and lets you install one and choose when to restart
+  ([update checks](engine/server.md#update), client protocol 5.3.0).
+- The web app now keeps its own files on the device, so an installed app opens
+  without a network or while the daemon does not answer, waits for the daemon
+  on its connect screen, and connects by itself once it is back. The page and
+  its daemon stay on one build: a page opened from kept files that finds the
+  daemon on another build updates and reloads once ([Web
+  client](clients/web.md#installing-as-an-app)).
+- The web app now keeps the session list and your most recent sessions in the
+  browser (unencrypted; **Forget this daemon** deletes them), so a launch
+  shows them while it connects, or while the daemon does not answer, and a
+  kept session reads only what came after its copy ([Web
+  client](clients/web.md#sessions-kept-on-the-device)).
+- The client protocol (4.8.0) can resume a session from a cursor or else read
+  its newest window, and the daemon tells clients an id of its data root: what
+  a client needs to keep recent sessions on the device ([protocol
+  changelog](reference/protocol-changelog.md)).
 
 #### Providers and models
 
@@ -517,7 +397,7 @@ If you ran a 0.4.0 nightly:
 
 #### Plugins, MCP, and skills
 
-- Plugin protocol 4 and its SDK: hooks declared by name with an error
+- Plugin protocol 5 and its SDK: hooks declared by name with an error
   policy, events chosen by type pattern, and a Python reference plugin
   ([Plugin development](development/plugins.md)).
 - Plugins can serve pages and settings forms in the web page
@@ -566,8 +446,8 @@ If you ran a 0.4.0 nightly:
   keeps hitting; changes are announced to the model instead.
 - Claude variants are effort levels: budget-only models offer `high` and
   `max`, and `budget-min` is gone.
-- Session lists show the last 30 days by default; pinned sessions always
-  show.
+- The TUI's session list shows the last 30 days by default, and the web
+  client's the last 7; pinned sessions always show.
 - Stored sessions record a history format and are converted when a newer
   daemon starts ([History formats](sessions/index.md#history-formats)).
 - The documentation is reorganized; links to 0.3 pages under `guide/` no
@@ -586,6 +466,99 @@ If you ran a 0.4.0 nightly:
   `read_subagent_result` gives the reason in a `<reason>` element and
   always returns the latest turn's text, never an earlier turn's answer
   ([Agents](extend/agents.md#subagent-tools)).
+- A new session tree starts in
+  [`auto-approve-y`](concepts/permissions.md#modes-and-approvals) unless
+  `[approval] default_mode` says otherwise; existing sessions keep their mode.
+- A session whose [agent](concepts/agents.md) was deleted no longer switches
+  to the default agent. It waits, held as `agent_missing`, keeps the messages
+  you send it, and runs them once you pick another agent or the agent comes
+  back; meanwhile it gets no automatic title and `/compact` is refused.
+- A subagent whose agent was deleted no longer switches to the default agent:
+  messages and resumes to it are refused with a note to read its result and
+  delegate a new subagent, a restart that cuts off its run reports it to its
+  parent as failed, and [scheduled jobs](sessions/scheduling.md) and
+  [webhooks](sessions/webhooks.md) that target a session whose agent was
+  deleted record the fire or event as failed.
+- Between runs, a session's permissions, tools, and `/compact` follow its
+  [agent's](concepts/agents.md#context-an-agent-gets) current definition
+  instead of the one its last run started with.
+- An edited model list or [default
+  model](engine/configuration.md#default-models) reaches open sessions at
+  their next run; a session keeps its model, falls back along the new list,
+  and says so when its model is gone.
+- A model you pick for a session now runs first and keeps the rest of its
+  agent's [fallback chain](extend/agents.md) behind it, in order, instead of
+  dropping the models listed before it.
+- A [revert](sessions/index.md#revert) puts the session's model, and its
+  agent, back to the ones the last kept run ran on; its permission mode,
+  rules, and tool groups stay as they are, as before.
+- Later runs of a [scheduled](sessions/scheduling.md#a-job),
+  [webhook](sessions/webhooks.md), or
+  [subagent](extend/agents.md#choosing-a-subagents-model-and-effort) session
+  resolve its job's or call's model and effort again, so an edited
+  `small_model` reaches them; sessions from before history format 9 run each
+  model's default level after their first run.
+- A subagent's model picker in the [terminal client](clients/tui.md) lists its
+  agent's current models, its own model first, instead of the ones the
+  subagent was created with.
+- A run's start no longer copies its agent, model list, and internal agents
+  into the session's log, and the system prompt is written only when a run
+  composes a different one, so session logs grow less per run. A new session
+  and a subagent's reservation no longer copy the agent either: a subagent
+  records only its depth limit and the models it inherited from its parent.
+- Each root session now gets its own [ACP agent
+  process](extend/acp-agents.md#in-the-clients), so Stop can end an
+  unresponsive agent without interrupting other sessions (runtime protocol
+  1.26.0).
+- A report from an ACP agent's background subagent now shows the same way as a
+  native subagent's, in every client, whether it arrives while the session is
+  idle or during a turn: a report row from that subagent, linked to it, filed
+  as a report in the queue box and in the approval reviewer's context, instead
+  of a plain message or "started work on its own" (client protocol 4.12.0,
+  plugin protocol 4.5.0, [protocol
+  changelog](reference/protocol-changelog.md)).
+- A compaction now summarizes memory with the rest of the conversation: it no
+  longer takes a new memory snapshot, and the memory turn leaves the model's
+  context with what the summary replaces. Sessions compacted before keep their
+  memory turn ([Memory](sessions/memory.md#what-the-model-sees)).
+- Cookie now remembers when a provider rejects an [in-stream
+  compaction](specs/chatgpt-sign-in.md) item and uses the written summary for
+  later requests.
+- After [in-stream compaction](specs/chatgpt-sign-in.md), Cookie now sends the
+  written summary if a model variant change or a replay reset would otherwise
+  leave out the earlier conversation.
+- Long sessions with many images no longer lose the earlier thinking and the
+  prompt cache past 20 images: images are sent as a copy of at most 2000 px a
+  side, a request keeps its images within 18 MiB, and the oldest images are
+  removed only when a provider refuses a request for its images, which also
+  gives the per-provider image counts instead of 20 for every model ([image
+  limits](specs/image-limits.md); client protocol 5.2.0, plugin protocol
+  4.7.0).
+- When the provider drops the earlier thinking from a request, the "earlier
+  thinking no longer sent" row now says the reason it gave, such as
+  `prefix_binding_mismatch` (client protocol 5.1.0, plugin protocol 4.6.0,
+  [protocol changelog](reference/protocol-changelog.md)).
+- The [terminal](clients/tui.md) and [web](clients/web.md) clients no longer
+  keep the whole history of a session you leave open. Once a finished run
+  leaves them holding a lot of it and you are at the end, they let go of the
+  oldest runs, and scrolling up loads those again, as it does in a session you
+  just opened.
+- A shell call whose command is too long for its title no longer shows the
+  command twice in its header: the title cuts it with `…`, and clients
+  recognize titles that older runtimes cut without one. An open call whose
+  argument block shows the command in full keeps its header to one line ([Web
+  client](clients/web.md)).
+- Web settings: "Compact at" shows its number beside a choice of `% full` or
+  `tokens left`; the number box no longer shrinks to nothing ([Web
+  client](clients/web.md)).
+- The [custom provider guide](extend/providers.md#provider-fields) and
+  endpoint errors now show the loopback URL a provider needs. The `cookie
+  config set` example uses `endpoint`.
+- An unknown model override now names the provider and model and explains how
+  to recover, including when [ChatGPT](extend/providers.md#chatgpt) has no
+  model list yet.
+- A fresh `cookie run` now explains how to [set up an agent](quickstart.md)
+  with `/onboard`.
 
 ### Removed
 
@@ -605,6 +578,305 @@ If you ran a 0.4.0 nightly:
 - Parallel calls to one MCP server no longer wait on each other.
 - A session keeps its model and fallback chain when the model lists change.
 - A session whose metadata cache cannot be read rebuilds it from its log.
+
+#### Sessions
+
+- A message sent just as a run ends no longer runs ahead of one already in the
+  [queue](clients/web.md#the-queue-box).
+- Taking a [queued message](concepts/clients.md) back while the next run is
+  starting now stops it from running.
+- Edit and Stop now return [queued messages](clients/web.md#the-queue-box)
+  with their attachments to the right session’s draft, even if you switched
+  sessions.
+- [Archiving a session](sessions/index.md) or checking a subagent’s last
+  answer no longer reads every earlier run.
+- A [session](engine/sessions.md#archiving) interrupted while unarchiving can
+  be opened again after a restart.
+- Deleting an [archived session](reference/protocol.md#delete) now checks that
+  the session still matches the history you confirmed.
+- Deleting a [project](reference/protocol.md#projects) now counts and removes
+  its archived sessions too.
+- After an interrupted [permission change](reference/protocol.md#permissions),
+  the next change no longer makes the session unreadable on restart.
+- A late background summary no longer replaces a newer [manual
+  compaction](sessions/compaction.md).
+- After a failed write, retrying no longer loses the next record from [session
+  history](engine/sessions.md#restart_recovery).
+- Upgrading [session history](sessions/index.md#history-formats) preserves job
+  and webhook IDs in unrelated tool results.
+- [`cookie sessions upgrade`](sessions/index.md#history-formats) reports
+  sessions that need a newer cookie instead of counting them as current.
+- Artifact cleanup keeps files used by [archived
+  subagents](engine/sessions.md#archiving), even when another process archived
+  them or an archive index is unreadable.
+- Removing the last reference to an image now lets cleanup reclaim its
+  [model-size copy](specs/image-limits.md) too.
+- New [model-size copies](specs/image-limits.md) of photos now keep the
+  orientation recorded by the camera.
+
+#### Speed, memory, and disk use
+
+- A finished background call, a subagent's report, and the first approval
+  review of a subagent no longer read a long [session](sessions/index.md)'s
+  whole log, which took seconds each in a very long one.
+- A session the daemon only reads, such as a subagent you view or a session no
+  client has resumed since a restart, saves what its log folds to after the
+  first read, so after an upgrade its later opens no longer read its whole log
+  again each time ([Where sessions are
+  stored](sessions/index.md#where-sessions-are-stored)).
+- The record of which files a long [session](sessions/index.md)'s log refers
+  to, `.artifact-owners`, no longer grows with every mention of the same file,
+  so opening such a session and cleaning up its files read less.
+- A [session](sessions/index.md) with hundreds of subagents writes far less to
+  disk as they finish: its list of them is rewritten only when a subagent
+  changed, not each time one leaves memory, and no longer waits for a disk
+  sync.
+- Requests that open the same paged-out [session](sessions/index.md) at once,
+  such as a client subscribing to it while another resumes it, read its log
+  once between them instead of once each, which took seconds apiece on a large
+  log.
+- Opening or resuming a session no longer loads every finished background
+  subagent of its tree that already reported, or that ended with a silent
+  reply, reads its whole log, and pages it out again, which made each open in
+  a large tree take seconds and sometimes wait the full 5 seconds for
+  delegation recovery.
+- The journal the session list reads is compacted once it grows past a few
+  megabytes, instead of only when a month ends, so the first listing after a
+  daemon start late in a busy month no longer parses tens of megabytes of it
+  ([Where sessions are stored](sessions/index.md#where-sessions-are-stored)).
+- The [terminal](clients/tui.md) and [web](clients/web.md) clients let go of a
+  subagent once its run ends, unless it is open or its warning shows in the
+  transcript, so a session left open while it delegates hundreds of subagents
+  no longer keeps each one in memory.
+- [Archiving](engine/sessions.md#archiving) a subagent no longer gets slower,
+  and holds up other sessions' writes longer, with every subagent of its
+  session archived before it.
+- The [terminal](clients/tui.md) and [web](clients/web.md) clients show a
+  finished subagent without resuming it, and the daemon takes it over with the
+  first message you send it, so opening many subagents of a large session no
+  longer queues each open behind the others for many seconds.
+- Opening many subagents of one session at once no longer has each of them
+  read every index of the session's [archived](engine/sessions.md#archiving)
+  subagents.
+- The [archiving](engine/sessions.md#archiving) sweep no longer loads every
+  idle subagent still waiting to be archived back into memory once a minute,
+  rewriting its session's subagent list for each.
+- Scrolling further back through [long sessions](clients/tui.md) keeps reading
+  one stretch of history at a time.
+- Scrolling up just after opening a [long session](clients/tui.md) shows older
+  messages without first loading the whole log.
+- Loading a cut tool result in a [long session](clients/tui.md) shows the
+  whole output without first reading the whole log.
+- Checking [usage](sessions/usage.md) from several clients at once no longer
+  blocks a daemon worker while a large session loads.
+- The [terminal](clients/tui.md) and [web](clients/web.md) clients use less
+  CPU when tools return large results.
+- Typing and streaming replies in the [terminal client](clients/tui.md) stay
+  responsive with thousands of sessions in the sidebar.
+- [Finding text in the terminal](clients/tui.md) no longer copies the whole
+  transcript with every keystroke and redraw.
+- Loading a large [session list](sessions/index.md) no longer blocks activity
+  updates while reading a month of history.
+- Forking an open [root session](sessions/index.md) no longer stops writes to
+  unrelated sessions while the fork is saved.
+- Saving a new [session](sessions/index.md) before an upload no longer blocks
+  writes in other sessions.
+- On a slow disk, [session writes](specs/store-locks-and-durability.md) no
+  longer queue behind a reviewer log sync or a waiting artifact cleanup.
+- Saving a large session list for [offline
+  use](clients/web.md#installing-as-an-app) pauses the web app for less time.
+- The [web app](clients/web.md#installing-as-an-app) reuses the browser’s
+  cached files instead of downloading them twice on first load.
+- The [web app](clients/web.md#installing-as-an-app) frees cached conversation
+  data from memory as old sessions leave the recent list.
+- The [web app](clients/web.md#installing-as-an-app) no longer keeps an unused
+  callback in memory each time it reads or saves a cached session.
+- Starting a slow [runtime](concepts/runtimes.md) no longer makes other
+  runtimes wait to open.
+- A slow [MCP sign-in](extend/mcp.md) no longer holds up changes to unrelated
+  servers during OAuth discovery.
+- A slow [MCP reconnect](extend/mcp.md) no longer blocks edits to unrelated
+  servers or configuration reloads.
+- Checking [plugin status](extend/plugins.md#status-and-restarts) no longer
+  waits for a settings save to reach disk.
+- Listing [forwards](sessions/forwards.md) and accepting connections no longer
+  wait for changes to be written to disk.
+- Other [ACP agents](extend/acp-agents.md) no longer wait for a large tool
+  list to be hashed before they can call tools.
+- A slow runtime rechecking a tool call no longer holds up [approvals and
+  permission edits](engine/approval.md) in other sessions.
+- Looking up [ACP agent options](extend/acp-agents.md) no longer waits for
+  other agents’ options to be written to disk.
+
+#### Agents and ACP agents
+
+- A message sent to a subagent whose delegation still waits for a free slot no
+  longer starts it without its task: the message waits, the subagent reads it
+  with its task, and `send_message` says it has not started yet
+  ([Agents](extend/agents.md)).
+- A [silent reply](specs/silent-replies.md) on a background subagent’s first
+  turn no longer wakes its parent.
+- A subagent's ACP agent that starts a turn on its own and does nothing in it,
+  such as Claude Code compacting its context, no longer sends the parent an
+  empty `<subagent_report>` ([Agents](extend/agents.md)).
+- [ACP terminal output](extend/acp-agents.md) preserves characters split
+  across two chunks.
+- Deleting a session clears its [ACP background
+  commands](extend/acp-agents.md) so they no longer keep the agent running or
+  block an idle restart.
+- Stop now interrupts [ACP agent](extend/acp-agents.md) startup and session
+  setup instead of waiting for the agent to answer.
+- A crashed [ACP agent](extend/acp-agents.md) no longer leaves the run waiting
+  on a child process that inherited its output, and oversized responses end
+  the run with an error.
+- When two [ACP agents](extend/acp-agents.md) choose the same subagent ID,
+  their subagents and messages stay in the right session.
+- Each [ACP agent](extend/acp-agents.md) now gets its own tool bridge even on
+  separate instances of the same runtime, and failed session opens release
+  their bridges.
+- A failed `memory_read` no longer lets the agent overwrite a
+  [memory](concepts/memory.md) it has not seen.
+- A daemon killed while saving an agent in a preset folder no longer leaves a
+  temporary file there that keeps the configuration from loading
+  ([agents](extend/agents.md)).
+- Deleting an agent whose file is a symbolic link (one kept in a dotfiles
+  folder, say) now removes the link and leaves the file it points to, instead
+  of deleting that file and leaving a dangling link that kept the
+  configuration from loading ([agents](extend/agents.md)).
+- Corrected the [agent guide](extend/agents.md#agentsmd-context): put
+  workspace instructions in `<cwd>/AGENTS.md`, not
+  `<cwd>/.cookie-agent/agents/AGENTS.md`.
+
+#### Machines, tools, and forwards
+
+- On Linux, full swap alone no longer triggers or keeps the [low-memory
+  warning](engine/machines.md#when-memory-runs-out) on screen.
+- The [transfer limit](engine/machines.md#transfer) and its error message now
+  explain that a folder is counted as a tar archive, including headers and
+  padding.
+- [`detach_machine`](reference/tools.md#detach_machine) now refuses to detach
+  either end of a running transfer and lets unrelated background jobs on other
+  machines continue.
+- [`transfer`](reference/tools.md#transfer) keeps the machines shown to the
+  model even if you rename them while it replies.
+- [`transfer`](reference/tools.md#transfer) now merges read-only source
+  folders and refuses file–folder conflicts instead of deleting the existing
+  item.
+- Extending a [forward](sessions/forwards.md) in one cookie process now
+  prevents another process from deleting it at its old expiry.
+- Two cookie processes on one data folder no longer undo each other's changes
+  to [forwards](sessions/forwards.md).
+- Files and folders the [`write`](reference/tools.md#write) tool creates now
+  get the usual permissions under your umask instead of being readable by you
+  alone, and a file it replaces keeps its permissions whatever the umask.
+
+#### Automation and sharing
+
+- Short [cron and webhook histories](engine/automation.md) no longer let jobs
+  overlap or webhooks exceed `max_concurrent` by forgetting an active run.
+- Double-clicking Schedule or Create webhook in the [web
+  app](clients/web.md#schedules) no longer creates two jobs or webhooks.
+- A revoked [share link](sessions/sharing.md) stays revoked when another
+  cookie process uses the same data folder, and a change to a link that cannot
+  be saved (a full disk, say) no longer takes effect.
+
+#### Web client
+
+- When you switch machines in Files, the [web app](clients/web.md#files) and
+  [TUI](clients/tui.md#files) show the new machine even if the previous
+  runtime is still connecting.
+- Pasting the `cookie web` link into a tab already showing the [connect
+  screen](clients/web.md#the-connect-screen) now connects and removes the
+  token from the address bar.
+- The web app rejects [attachments](clients/web.md#attaching-files) over 25
+  MiB before reading them into memory.
+- When several [attachments](clients/web.md#attaching-files) need a decision,
+  the web app now asks about each file in turn.
+- Switching sessions while the [web app](clients/web.md#attaching-files) reads
+  a file or decodes an image now cancels that attachment instead of putting it
+  in the wrong draft.
+- In [Settings → Configuration](clients/web.md#managing-the-daemon), edits
+  made while Apply is saving stay in the form for the next Apply.
+- In [Files](clients/web.md#files), opening a different file with E or Enter
+  now asks before discarding unsaved changes.
+- Sending another message after reloading the [web
+  app](clients/web.md#the-connection) offline no longer loses earlier messages
+  waiting to send.
+- In the web app, a session that was archived while the page was away
+  (reconnecting, or opened from a link or from what the browser kept) now
+  turns into its Archived page instead of showing its old conversation
+  ([Archiving](engine/sessions.md#archiving)).
+- The "earlier thinking no longer sent" row now shows before the message a run
+  answers when the cause came before it (a memory or instructions change, a
+  model switch), instead of between the message and its reply ([Stale
+  reasoning](reference/events.md#stale-reasoning)).
+
+#### Terminal and command line
+
+- A stop signal during [TUI startup](clients/tui.md#starting-the-tui) no
+  longer leaves the terminal in raw mode while Cookie checks the background
+  color.
+- In the [terminal composer](clients/tui.md#composer), one Ctrl-Z undoes a
+  paste over selected text.
+- A [daemon](daemon/persistent.md#separate-server-and-client) keeps running
+  and can restart even if its supervisor closes the output pipe after reading
+  the ready line.
+- [`cookie daemon restart`](daemon/persistent.md#restarting-the-daemon) keeps
+  the port chosen for port zero, so clients can reconnect.
+- [`cookie run`](clients/cli.md#selection-and-limits) respects the configured
+  default agent and its permissions. If that agent cannot run, the command
+  asks for another agent instead of silently starting a different one.
+- If [`cookie run`](clients/cli.md#exit-codes) cannot write its final output,
+  it exits with 1 rather than 5, which means setup failed before the run
+  started.
+- On Unix, Ctrl-C at a credential prompt in [`cookie
+  connect`](clients/cli.md#cookie-connect) or `cookie onboard` restores
+  terminal echo.
+- [`cookie mcp auth`](clients/cli.md#cookie-mcp-auth) exits after the browser
+  finishes authorization without waiting for Enter.
+- Interrupting [`cookie run -`](clients/cli.md#prompt-input) while it reads
+  the prompt now stops it without opening the output file or starting a
+  session.
+- [`cookie memory`](clients/cli.md#cookie-memory) no longer mistakes a memory
+  URL for the daemon address, and [`cookie mcp`](clients/cli.md#cookie-mcp)
+  accepts `--url` and `--token` after the subcommand too.
+
+#### Models
+
+- A tool call that an OpenAI Responses provider marks incomplete, such as one
+  cut off by the output limit, no longer runs ([models](engine/models.md)).
+- Gemini rate limits that name a delay are now
+  [retried](engine/models.md#model_retry) after it instead of failing over at
+  once as an exhausted quota.
+- When an OpenAI Responses model refuses, its refusal is now shown as the
+  answer and kept for the next request ([models](engine/models.md)).
+- Switching to a [model](engine/models.md) without reasoning support no longer
+  fails because an earlier answer included thinking.
+- Ordinary model failures and overloads now use separate [retry
+  budgets](engine/models.md#model_retry), including for internal agents.
+- A model's own variants (a custom model's, or ones added to a catalog model)
+  now keep the order `config.toml` writes them in, instead of alphabetical, in
+  the effort pickers and in the effort scale of `delegate_subagent` and jobs
+  ([providers](extend/providers.md#variants-and-inheritance)).
+
+#### Plugins, MCP, and skills
+
+- When [plugin settings](development/plugins.md#settings) are saved during a
+  restart, the plugin now receives the latest values.
+- Restarting a [plugin](extend/plugins.md#status-and-restarts) that stops
+  reading events no longer hangs beyond its shutdown grace.
+- A failed [MCP server](extend/mcp.md) can no longer offer tools again before
+  it reconnects.
+- Renaming an [MCP server](extend/mcp.md#tool-names-and-permissions) no longer
+  silently drops it, and conflicting server names are rejected before saving.
+- [`cookie skills update`](extend/skills.md#official-skills) now reports when
+  skills could not be loaded and retries on the next refresh even when nothing
+  new was downloaded.
+- An invalid [official skill](extend/skills.md#official-skills) index entry no
+  longer deletes the last good cached version.
+- A file such as `.DS_Store` beside the [skill
+  directories](extend/skills.md#discovery-and-precedence) no longer prevents
+  startup.
 
 ## 0.3.0 — 2026-09-24
 
