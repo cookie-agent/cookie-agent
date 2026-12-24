@@ -83,6 +83,7 @@ readers! {
     "RuntimeTools" => protocol::RuntimeTools,
     "CapabilityToolsChangedParams" => protocol::CapabilityToolsChangedParams,
     "McpChangedParams" => protocol::McpChangedParams,
+    "ShellEnvironmentReport" => protocol::ShellEnvironmentReport,
     "ExtensionToolBeforeCallResult" => cookie_agent_protocol::ExtensionToolBeforeCallResult,
     "ExtensionToolAfterResultResult" => cookie_agent_protocol::ExtensionToolAfterResultResult,
     "ExtensionAgentBeforeStartResult" => cookie_agent_protocol::ExtensionAgentBeforeStartResult,

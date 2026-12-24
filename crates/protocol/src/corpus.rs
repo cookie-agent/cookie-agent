@@ -35,6 +35,8 @@
 //!     `restart` producer owner).
 //!   - `client/4.0.0/session.jsonl`: the same session under client
 //!     protocol 4.0.0, the first major with goal requirements.
+//!   - `client/5.0.0/`, `client/6.0.0/`, `client/6.1.0/`, and
+//!     `runtime/1.26.0/`: the same session under those versions.
 //!   - `plugin/1.0.0/reference.jsonl`: the scripted conversation of
 //!     `examples/plugins/python/check_reference_plugin.py` with the reference
 //!     plugin: the handshake, producer recovery, a tool call with its hook
@@ -46,6 +48,8 @@
 //!     protocol 3.0.0, the first of its major.
 //!   - `plugin/4.0.0/reference.jsonl`: the same conversation under plugin
 //!     protocol 4.0.0, the first major with goal requirements.
+//!   - `plugin/5.0.0/` and `plugin/5.1.0/`: the same conversation under
+//!     those versions.
 //! - **`future/*.json`**: what a newer peer may send: unknown members,
 //!   enum values, event tags, display block kinds, methods, and
 //!   notifications, one file per reader: `client.json` (results and
@@ -177,6 +181,11 @@ pub const FROZEN: &[(&str, &str, &str)] = &[
         "a4a2a3dbd210d6160274b41c79a16ce9521529c77d740a0d44314cab134acf1f",
     ),
     (
+        "client",
+        "6.1.0",
+        "e548f7a6af827b6a00eadeb3ff30910917031b902ca24288bb6af924afde2a01",
+    ),
+    (
         "plugin",
         "1.0.0",
         "faf1d3e6fdb93b10ace75fe609801c36ab863399f1188d2da5b6ae0ade79610f",
@@ -202,6 +211,11 @@ pub const FROZEN: &[(&str, &str, &str)] = &[
         "95a20162f3cb503a25c7cebe812b95b1ababeb759d9d306abc16898dc310ccd4",
     ),
     (
+        "plugin",
+        "5.1.0",
+        "caeacc59c9064d3b680376b9418b7229c3e7ce1a936ccf5c00e86d1bb900b7b1",
+    ),
+    (
         "runtime",
         "1.0.0",
         "0d52ff3f3e6921f2144708d9cfb8881f89abe0d8a73bc3a3e0a2eb444b99a57c",
@@ -210,6 +224,11 @@ pub const FROZEN: &[(&str, &str, &str)] = &[
         "runtime",
         "1.3.0",
         "6d2c196d2d00f942a829d1b979f2c148bb038a0855a4facb213c2f005477ba98",
+    ),
+    (
+        "runtime",
+        "1.26.0",
+        "a9ae3957a78f94ce346945e6a33c97ca4345cf3014fe3715e3b2cc996bd7ec39",
     ),
 ];
 
