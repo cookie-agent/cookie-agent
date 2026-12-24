@@ -166,7 +166,7 @@ impl CacheCoverage {
     /// Only comparable pairs participate; e.g. a read count without inclusive
     /// input is shown in the token split but cannot supply a cache hit rate.
     pub fn hit_rate(&self) -> Option<f64> {
-        (self.input_tokens != 0).then(|| self.read_tokens as f64 / self.input_tokens as f64)
+        (self.input_tokens != 0).then_some(self.read_tokens as f64 / self.input_tokens as f64)
     }
 
     fn record(&mut self, usage: &Usage) {
@@ -217,7 +217,7 @@ impl Totals {
     }
 
     pub fn token_coverage(&self) -> Option<f64> {
-        (self.completions != 0).then(|| self.token_reports as f64 / self.completions as f64)
+        (self.completions != 0).then_some(self.token_reports as f64 / self.completions as f64)
     }
 }
 

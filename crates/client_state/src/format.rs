@@ -38,7 +38,7 @@ pub fn format_token_count(tokens: u64) -> String {
 /// `tokens` in thousands, or `None` below a thousand, where they show
 /// whole.
 fn token_thousands(tokens: u64) -> Option<f64> {
-    (tokens >= 1_000).then(|| tokens as f64 / 1_000.0)
+    (tokens >= 1_000).then_some(tokens as f64 / 1_000.0)
 }
 
 /// `count` in at most four characters: as it is below a thousand, else in

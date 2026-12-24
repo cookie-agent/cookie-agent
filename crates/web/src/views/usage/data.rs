@@ -193,7 +193,7 @@ impl Totals {
 }
 
 fn ratio(top: u64, bottom: u64) -> Option<f64> {
-    (bottom != 0).then(|| top as f64 / bottom as f64)
+    (bottom != 0).then_some(top as f64 / bottom as f64)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

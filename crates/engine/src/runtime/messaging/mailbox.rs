@@ -1989,6 +1989,19 @@ pub(in crate::runtime) fn pending_inputs_scan<E: std::borrow::Borrow<StoredEvent
     pending.into_iter().collect()
 }
 
+/// When an append's commit point is synced.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AppendSync {
+    /// Before the append returns and the record publishes.
+    Wait,
+    /// By [`Engine::sync_appended`], which the caller runs before acting on
+    /// the record; it publishes then.
+    Defer,
+    /// In the background: the append returns, and the record publishes,
+    /// once it is written. For the user's own input only.
+    Acknowledge,
+}
+
 #[cfg(test)]
 mod tests {
     use cookie_agent_protocol::{RunId, SessionId, StoredEvent};
@@ -2132,17 +2145,4 @@ mod tests {
             }]
         );
     }
-}
-
-/// When an append's commit point is synced.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum AppendSync {
-    /// Before the append returns and the record publishes.
-    Wait,
-    /// By [`Engine::sync_appended`], which the caller runs before acting on
-    /// the record; it publishes then.
-    Defer,
-    /// In the background: the append returns, and the record publishes,
-    /// once it is written. For the user's own input only.
-    Acknowledge,
 }

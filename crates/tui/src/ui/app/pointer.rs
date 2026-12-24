@@ -95,7 +95,7 @@ impl App {
         if let Some((_, action)) = hits.onboarding.notice.iter().find(|(rect, _)| over(*rect)) {
             return Some(PointerTarget::OnboardingNotice(*action));
         }
-        if hits.permission_mode.is_some_and(&over) {
+        if hits.permission_mode.is_some_and(over) {
             return Some(PointerTarget::PermissionMode);
         }
         if let Some((_, session_id)) = hits.ux.start_rows.iter().find(|(rect, _)| over(*rect)) {

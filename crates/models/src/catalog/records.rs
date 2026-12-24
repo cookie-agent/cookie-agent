@@ -288,58 +288,6 @@ impl Serialize for PicoUsdPerMillion {
     }
 }
 
-#[cfg(test)]
-mod pricing_tests {
-    use super::PicoUsdPerMillion;
-
-    #[test]
-    fn exact_decimal_rates_accept_supported_forms_and_reject_loss() {
-        assert_eq!(
-            PicoUsdPerMillion::from_decimal_str("0.125")
-                .unwrap()
-                .value(),
-            125_000_000_000
-        );
-        assert_eq!(
-            PicoUsdPerMillion::from_decimal_str("1.250000000000")
-                .unwrap()
-                .value(),
-            1_250_000_000_000
-        );
-        assert!(PicoUsdPerMillion::from_decimal_str("0.0000000000015").is_none());
-        assert!(PicoUsdPerMillion::from_decimal_str("0.010399999999999998").is_none());
-        assert!(
-            PicoUsdPerMillion::from_decimal_str("340282366920938463463374607431768211455")
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn rounded_decimal_rates_round_to_the_nearest_pico_usd() {
-        let rounded = |value| {
-            PicoUsdPerMillion::from_decimal_str_rounded(value)
-                .unwrap()
-                .value()
-        };
-        // Binary-float artifacts from catalog JSON numbers.
-        assert_eq!(rounded("0.010399999999999998"), 10_400_000_000);
-        assert_eq!(rounded("0.30000000000000004"), 300_000_000_000);
-        // Exact values are unchanged.
-        assert_eq!(rounded("0.125"), 125_000_000_000);
-        assert_eq!(rounded("12"), 12_000_000_000_000);
-        assert_eq!(rounded("0"), 0);
-        // Half a pico-USD rounds up; less rounds down, possibly to zero.
-        assert_eq!(rounded("0.0000000000015"), 2);
-        assert_eq!(rounded("0.0000000000014999"), 1);
-        assert_eq!(rounded("0.0000000000005"), 1);
-        assert_eq!(rounded("0.0000000000004"), 0);
-        assert_eq!(rounded("0.00000000000009"), 0);
-        assert_eq!(rounded("1.5e-12"), 2);
-        assert!(PicoUsdPerMillion::from_decimal_str_rounded("-1").is_none());
-        assert!(PicoUsdPerMillion::from_decimal_str_rounded("free").is_none());
-    }
-}
-
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CatalogModelCost {
@@ -506,5 +454,57 @@ impl CatalogSnapshot {
             .as_ref()?
             .models
             .get(model)
+    }
+}
+
+#[cfg(test)]
+mod pricing_tests {
+    use super::PicoUsdPerMillion;
+
+    #[test]
+    fn exact_decimal_rates_accept_supported_forms_and_reject_loss() {
+        assert_eq!(
+            PicoUsdPerMillion::from_decimal_str("0.125")
+                .unwrap()
+                .value(),
+            125_000_000_000
+        );
+        assert_eq!(
+            PicoUsdPerMillion::from_decimal_str("1.250000000000")
+                .unwrap()
+                .value(),
+            1_250_000_000_000
+        );
+        assert!(PicoUsdPerMillion::from_decimal_str("0.0000000000015").is_none());
+        assert!(PicoUsdPerMillion::from_decimal_str("0.010399999999999998").is_none());
+        assert!(
+            PicoUsdPerMillion::from_decimal_str("340282366920938463463374607431768211455")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn rounded_decimal_rates_round_to_the_nearest_pico_usd() {
+        let rounded = |value| {
+            PicoUsdPerMillion::from_decimal_str_rounded(value)
+                .unwrap()
+                .value()
+        };
+        // Binary-float artifacts from catalog JSON numbers.
+        assert_eq!(rounded("0.010399999999999998"), 10_400_000_000);
+        assert_eq!(rounded("0.30000000000000004"), 300_000_000_000);
+        // Exact values are unchanged.
+        assert_eq!(rounded("0.125"), 125_000_000_000);
+        assert_eq!(rounded("12"), 12_000_000_000_000);
+        assert_eq!(rounded("0"), 0);
+        // Half a pico-USD rounds up; less rounds down, possibly to zero.
+        assert_eq!(rounded("0.0000000000015"), 2);
+        assert_eq!(rounded("0.0000000000014999"), 1);
+        assert_eq!(rounded("0.0000000000005"), 1);
+        assert_eq!(rounded("0.0000000000004"), 0);
+        assert_eq!(rounded("0.00000000000009"), 0);
+        assert_eq!(rounded("1.5e-12"), 2);
+        assert!(PicoUsdPerMillion::from_decimal_str_rounded("-1").is_none());
+        assert!(PicoUsdPerMillion::from_decimal_str_rounded("free").is_none());
     }
 }

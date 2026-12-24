@@ -1335,17 +1335,15 @@ impl FrozenModelBinding {
 
     #[must_use]
     pub fn matches_blueprint(&self, blueprint: &CompiledSafeModelBlueprint) -> bool {
-        let behavior = self.selection.variant.as_ref().map_or_else(
-            || {
-                Some((
-                    &blueprint.descriptor,
-                    &blueprint.defaults,
-                    &blueprint.options,
-                    &blueprint.static_headers,
-                    &blueprint.behavior_fingerprint,
-                    &blueprint.selection_fingerprint,
-                ))
-            },
+        let behavior = self.selection.variant.as_ref().map_or(
+            Some((
+                &blueprint.descriptor,
+                &blueprint.defaults,
+                &blueprint.options,
+                &blueprint.static_headers,
+                &blueprint.behavior_fingerprint,
+                &blueprint.selection_fingerprint,
+            )),
             |variant| {
                 blueprint
                     .variants
