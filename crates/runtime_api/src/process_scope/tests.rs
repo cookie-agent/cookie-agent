@@ -228,7 +228,11 @@ async fn a_sweep_kills_a_gone_runtimes_group_and_keeps_its_detached_job() {
     };
     let mut pids = None;
     for _ in 0..200 {
-        if let (Some(detached), Some(grouped)) = (read_pid("detached"), read_pid("grouped")) {
+        // The detached job's PID is written before `setsid` moves it out of
+        // the group the sweep kills.
+        if let (Some(detached), Some(grouped)) = (read_pid("detached"), read_pid("grouped"))
+            && unsafe { libc::getpgid(detached) } == detached
+        {
             pids = Some((detached, grouped));
             break;
         }
