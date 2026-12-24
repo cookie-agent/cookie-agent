@@ -53,5 +53,5 @@ ignore = true
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-# Cargo.toml and release-integrity tests pin every oven crate to 61361b4448a98780f7c4f572c05542f4ed49b165.
+# Cargo.toml pins every oven crate to one revision; release-integrity tests check it.
 allow-git = ["https://github.com/cookie-agent/oven-sdk.git"]
