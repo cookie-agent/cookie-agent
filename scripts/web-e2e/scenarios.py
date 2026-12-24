@@ -4476,7 +4476,9 @@ def click_row(browser, selector):
     """Clicks a session row near its left end, by its title: over a
     hovered row, its three buttons cover the middle, and under the title
     the chevron of a row with subagents folds its tree. The list can redraw
-    the row between finding it and clicking it; it is found again then."""
+    or move the row between finding it and releasing the button, most of
+    all just after the page loads; a click that did not reach the row is
+    made again."""
     for attempt in range(5):
         width, dy = browser.script(
             "const row = document.querySelector(arguments[0]), r = row.getBoundingClientRect();"
@@ -4487,6 +4489,12 @@ def click_row(browser, selector):
             selector,
         )
         origin = {ELEMENT: browser.find(selector)}
+        browser.script(
+            "window.__clickedRow = false;"
+            "addEventListener('click', (e) => { window.__clickedRow = !!e.target.closest(arguments[0]); },"
+            " { capture: true, once: true });",
+            selector,
+        )
         try:
             perform(browser, [{
                 "type": "pointer", "id": "mouse", "parameters": {"pointerType": "mouse"},
@@ -4496,7 +4504,9 @@ def click_row(browser, selector):
                     {"type": "pointerUp", "button": 0},
                 ],
             }])
-            return
+            if browser.script("return window.__clickedRow") is not False:
+                return
+            time.sleep(0.2)
         except RuntimeError as error:
             if "stale element reference" not in str(error) or attempt == 4:
                 raise

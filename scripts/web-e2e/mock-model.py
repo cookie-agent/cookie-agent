@@ -25,11 +25,12 @@ user text decides.
 - containing "queue box": three calls at once, so inputs wait for the run's
   next step: a `bash` call in the background that ends at once, a
   `helper` delegated in the background that answers at once, and a
-  `helper` that answers at a crawl ("crawl": 60 words over 90 s);
+  `helper` that answers at a crawl ("crawl": 60 words over 4 min,
+  longer than a slow machine takes to look at it running);
 - containing "delegate a crowd": seven `helper`s delegated in the
   background: three that answer at once, two at a crawl, one whose
-  `sleepy` call waits for approval, and one that delegates in the
-  background (above);
+  `sleepy` call waits for approval, and one that delegates another
+  crawling `helper` in the background;
 - containing "chatty": a `bash` call that prints a line, then sleeps, so it
   reports progress while it runs; with "narrate", a line of text first;
 - containing "ticking": a `bash` call that prints a tick every 100 ms for
@@ -490,7 +491,7 @@ def reply(request):
     if "delegate a crowd" in text:
         # Seven helpers in the background: three that answer at once, two
         # at a crawl, one whose `bash` call waits for the user's approval,
-        # and one that delegates a very slow helper of its own.
+        # and one that delegates a crawling helper of its own.
         crowd = [
             ("Parity sweep", "child task: answer"),
             ("Lean log format", "child task: answer"),
@@ -498,7 +499,7 @@ def reply(request):
             ("Idle-session sweep", "child task: answer at a crawl"),
             ("Pointer hover tests", "child task: answer at a crawl"),
             ("Collect fold results", "child task: sleepy"),
-            ("Release notes", "child task: delegate in the background"),
+            ("Release notes", "child task: delegate the long sweep"),
         ]
         return calls_reply(
             [
@@ -510,7 +511,17 @@ def reply(request):
             ]
         )
     if "crawl" in text:
-        return text_reply(["word%d " % index for index in range(60)], pause=1.5)
+        return text_reply(["word%d " % index for index in range(60)], pause=4)
+    if "delegate the long sweep" in text:
+        return tool_reply(
+            "delegate_subagent",
+            {
+                "description": "grandchild task",
+                "prompt": "grandchild task: answer at a crawl",
+                "agent": "helper",
+                "background": True,
+            },
+        )
     if "delegate in the background" in text:
         return tool_reply(
             "delegate_subagent",
