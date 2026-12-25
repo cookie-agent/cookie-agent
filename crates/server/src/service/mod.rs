@@ -242,7 +242,6 @@ impl DaemonListener {
             }
         }
         self.shared.board.ready();
-        server.engine.start_background_work();
     }
 
     /// Says startup failed with `reason`, then waits until every client

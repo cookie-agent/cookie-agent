@@ -1,7 +1,6 @@
 //! The engine's storage layer: session directories and their event logs,
 //! the projections folded from those logs (sessions, goals and producer
-//! messages, delegations, usage), the session-log converters, and tree
-//! ownership.
+//! messages, delegations, usage), and tree ownership.
 //!
 //! It knows nothing of runs, runtimes, or the session actors: the engine
 //! reaches into it, never the other way round. Where a store operation needs

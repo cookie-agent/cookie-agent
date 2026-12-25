@@ -17,6 +17,11 @@ next version so far.
   idle.
 - Opening a conversation again no longer rereads the full history of its large
   finished subagents. The first open after this update still reads each once.
+- Cookie reads sessions of [history format 7 and
+  up](sessions/index.md#history-formats); older ones fail to open with a clear
+  error and stay on disk, and `cookie sessions upgrade` is gone. From 0.4.0 on,
+  session history stays readable. `crons.json`, `webhooks.json`, and
+  `machines.json` of older versions are refused too, and left as they are.
 
 ## 0.4.0 — unreleased
 
@@ -38,9 +43,8 @@ Before you update:
   [shell or PowerShell installer](install.md); from then on
   [`cookie update`](install.md#updating) does it.
 - Sessions recorded by 0.3 do not open in 0.4.0: their logs predate
-  history formats, so there is no conversion for them. Their files are left
-  as they are, and [`cookie sessions upgrade`](sessions/index.md#history-formats)
-  lists each one it cannot convert.
+  [the history formats it reads](sessions/index.md#history-formats). Their
+  files are left as they are.
 - There is no built-in default agent any more. The official agents
   (`primary`, `explore`, `worker`) come from the
   [cookie-agent/agents](https://github.com/cookie-agent/agents) repository
@@ -146,8 +150,8 @@ If you ran a 0.4.0 nightly:
   permission mode in its `settings`; update clients and plugins of your own
   along with the daemon ([protocol
   changelog](reference/protocol-changelog.md#600)).
-- A scheduled job's or webhook's model pin loses its variant: its sessions run
-  the model's default level
+- A scheduled job's or webhook's model pin takes no variant; set its effort
+  instead
   ([protocol changelog](reference/protocol-changelog.md)).
 
 ### New
@@ -609,10 +613,6 @@ If you ran a 0.4.0 nightly:
   compaction](sessions/compaction.md).
 - After a failed write, retrying no longer loses the next record from [session
   history](engine/sessions.md#restart_recovery).
-- Upgrading [session history](sessions/index.md#history-formats) preserves job
-  and webhook IDs in unrelated tool results.
-- [`cookie sessions upgrade`](sessions/index.md#history-formats) reports
-  sessions that need a newer cookie instead of counting them as current.
 - Artifact cleanup keeps files used by [archived
   subagents](engine/sessions.md#archiving), even when another process archived
   them or an archive index is unreadable.

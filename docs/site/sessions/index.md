@@ -188,13 +188,9 @@ created in, and never moves; its subagents live under its `subagents/`
 folder. `sessions/layout.json` records the store's layout version and
 history format.
 
-A daemon that finds a store laid out by an older build, with a folder per
-directory, moves every session into its month once, before it accepts
-connections. A session that cannot move, such as one another cookie process
-holds, stays in its old folder: the daemon's log and the configuration
-diagnostics (`/config` in the TUI, Settings in the web client) name it, it
-is not listed, and every start tries again. A daemon refuses a store a
-newer build laid out and names the build it needs.
+Sessions an early build left in a folder per directory are not read, listed,
+or changed. A daemon refuses a store a newer build laid out and names the
+build it needs.
 
 One process writes a tree at a time; another cookie process can read it as
 a read-only snapshot (see [Ownership](../concepts/sessions.md#ownership)).
@@ -224,32 +220,22 @@ subagents included, before it is usable. See [Held sessions](held.md).
 
 ## History formats
 
-A session log records its history format. A newer cookie converts older
-sessions as it starts, before it accepts connections, keeping each original
-log beside the new one as `events.jsonl.v<N>.bak`; a session another cookie
-process holds then is converted when this one first takes it for writing.
-A build cannot open a session a newer build wrote, and asks for a newer
-cookie. History format 9 rewrites no log: a format-7 or format-8 session
-gets its `settings.json`, from the settings its log recorded, when it is
-first opened for writing, and its log is marked as format 9 from there on;
-until then it lists without its settings. Older formats convert to format 8
-first.
+A session log records its history format. Cookie 0.4.0 reads formats 7 and
+up, and from 0.4.0 on history stays readable: every later build opens the
+sessions 0.4.0 wrote. A build cannot open a session a newer build wrote, and
+asks for a newer cookie.
+
+A session from before format 7 does not open: the error says an older cookie
+wrote it and that this version cannot read it. Its files stay as they are, and
+your other sessions are unaffected.
+
+No log is rewritten. A format-7 or format-8 session gets its `settings.json`,
+from the settings its log recorded, when it is first opened for writing, and
+its log is marked as format 9 from there on; until then it lists without its
+settings.
 
 **Before upgrading, stop every older process that can write the store**,
-including daemons and `cookie sessions upgrade` commands on other hosts that
-share the data directory, and back up the session folders. Do not point an
-older build back at a converted store; to roll back, restore the backup into
-a separate data directory. To convert every session without starting a
-daemon:
-
-```sh
-cookie sessions upgrade
-```
-
-It moves the store to this build's layout first, as a daemon's start does,
-then converts every session. It reports each tree it converted, each it
-skipped because another cookie process holds it, and each session it cannot
-convert, and exits nonzero when there was one. If any log in a tree needs
-a newer cookie, the command reports that and leaves the tree alone. The
-backups stay until you delete them. See
+including daemons on other hosts that share the data directory, and back up
+the session folders. Do not point an older build back at the store; to roll
+back, restore the backup into a separate data directory. See
 [History formats](../reference/events.md#history-formats).

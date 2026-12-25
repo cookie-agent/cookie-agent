@@ -337,8 +337,6 @@ fn journal_bytes(entries: &[SessionMeta]) -> Result<Vec<u8>, SessionError> {
 
 /// Writes every journal anew from the `metadata` of each root filed in a
 /// month folder, each entry in the journal of its last activity's month.
-/// The first migration runs it before its commit point, so a crash before
-/// that only has the next start write them again.
 pub(super) fn rebuild_journals(sessions_dir: &Path) -> Result<(), SessionError> {
     let dir = sessions_dir.join(ACTIVITY_DIR);
     let mut by_month = BTreeMap::<Month, Vec<SessionMeta>>::new();
@@ -377,46 +375,6 @@ pub(super) fn rebuild_journals(sessions_dir: &Path) -> Result<(), SessionError> 
             &journal_bytes(&entries)?,
             CacheSync::Durable,
         )?;
-    }
-    fsync_directory(&dir)?;
-    Ok(())
-}
-
-/// Appends the entries of roots a retried migration step moved, each to
-/// the journal of its last activity's month, and syncs them before the
-/// commit point that stops retrying them.
-pub(super) fn append_migrated(
-    sessions_dir: &Path,
-    entries: &[SessionMeta],
-) -> Result<(), SessionError> {
-    if entries.is_empty() {
-        return Ok(());
-    }
-    let dir = sessions_dir.join(ACTIVITY_DIR);
-    create_journal_dir(&dir).map_err(|source| SessionError::Io {
-        path: dir.clone(),
-        source,
-    })?;
-    let mut by_month = BTreeMap::<Month, Vec<SessionMeta>>::new();
-    for meta in entries {
-        by_month
-            .entry(Month::of(meta.last_activity))
-            .or_default()
-            .push(meta.clone());
-    }
-    for (month, entries) in by_month {
-        let path = dir.join(journal_name(month));
-        let io_error = |source| SessionError::Io {
-            path: path.clone(),
-            source,
-        };
-        append_line(&path, &journal_bytes(&entries)?).map_err(io_error)?;
-        // Opened for writing: Windows refuses to flush a read-only handle.
-        fs::OpenOptions::new()
-            .append(true)
-            .open(&path)
-            .and_then(|file| file.sync_all())
-            .map_err(io_error)?;
     }
     fsync_directory(&dir)?;
     Ok(())

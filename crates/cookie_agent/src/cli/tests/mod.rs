@@ -32,10 +32,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use super::*;
-use super::{
-    compose::*, connect::*, daemon::*, frontend::*, mcp::McpCommand, runtime::*,
-    sessions::SessionsCommand, web::*,
-};
+use super::{compose::*, connect::*, daemon::*, frontend::*, mcp::McpCommand, runtime::*, web::*};
 use crate::local_daemon;
 
 /// A syntactically valid 43-character base64url daemon token.

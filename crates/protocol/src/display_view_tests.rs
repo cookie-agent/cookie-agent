@@ -3,22 +3,36 @@ use std::sync::Arc;
 use serde_json::json;
 
 use super::*;
-use crate::{AcpSessionUpdate, SessionId};
+use crate::{AcpSessionUpdate, SessionId, golden_history::golden_events};
 
-#[path = "../../../test-support/goal_history.rs"]
-mod goal_history;
-
-/// A recorded session (the `coding` golden history): three runs with tool
-/// calls, approvals, a compaction, and a 66 KB tool result at seq 36.
-const CODING: &str = include_str!(
-    "../../engine/tests/fixtures/history/1/coding/01a152fa-2785-7822-b056-5a3ad818855f/events.jsonl"
-);
-
+/// A recorded session (the `coding` golden history): four runs with tool
+/// calls, approvals, a compaction, and a 66 KB tool result at seq 39.
 fn coding() -> Vec<Arc<StoredEvent>> {
-    CODING
-        .lines()
-        .map(|line| Arc::new(serde_json::from_str(line).unwrap()))
-        .collect()
+    golden_events("coding", 0)
+}
+
+/// A replay evaluation that discards nothing, as earlier builds recorded one
+/// at every attempt.
+fn replay_evaluated(template: &StoredEvent) -> StoredEvent {
+    with_payload(
+        template,
+        serde_json::from_value(json!({
+    "type": "model_replay_evaluated",
+    "attempt_id": "01a152fa-2799-7702-b77a-3a7075f50dc0",
+    "resolved_model": {
+        "selection": {
+            "model": "custom.test/group/model",
+            "variant": null
+        },
+        "provider_id": "custom.test",
+        "model_id": "group/model",
+        "adapter_id": "openai-compatible",
+        "selection_fingerprint": "3d439df46b6b66e15f4790bf73b37354f4a33a1478864287a6856e487106760f"
+    },
+    "ordered_decisions": []
+}))
+        .unwrap(),
+    )
 }
 
 fn kind(event: &StoredEvent) -> String {
@@ -74,7 +88,12 @@ fn presentation(call: ToolCallId, title: &str) -> Option<crate::AcpToolPresentat
 
 #[test]
 fn the_view_leaves_out_bookkeeping_and_keeps_what_transcripts_read() {
-    let events = coding();
+    let mut events = coding();
+    let template = events[11].as_ref().clone();
+    events.push(Arc::new(StoredEvent {
+        seq: events.last().unwrap().seq + 1,
+        ..replay_evaluated(&template)
+    }));
     let (shown, _) = display_events(&events, false);
     let shown_kinds = kinds(&shown);
     let left = kinds(&events)
@@ -127,9 +146,9 @@ fn the_view_leaves_out_bookkeeping_and_keeps_what_transcripts_read() {
 #[test]
 fn a_long_tool_result_is_cut_to_its_first_bytes_and_its_length() {
     let events = coding();
-    let long = event_at(&events, 36).unwrap();
+    let long = event_at(&events, 39).unwrap();
     let EventPayload::ToolCallTerminated { termination } = &long.payload else {
-        panic!("seq 36 is a tool result");
+        panic!("seq 39 is a tool result");
     };
     let stored = termination.result.as_ref().unwrap();
     // Its display holds most of it.
@@ -138,7 +157,7 @@ fn a_long_tool_result_is_cut_to_its_first_bytes_and_its_length() {
     assert_eq!(
         cut,
         Some(CutOutput {
-            seq: 36,
+            seq: 39,
             bytes: serialized_len(stored) as u64,
         })
     );
@@ -153,7 +172,7 @@ fn a_long_tool_result_is_cut_to_its_first_bytes_and_its_length() {
     // It still reads as an event, and a short result is sent as stored.
     let text = serde_json::to_string(&*cut_event).unwrap();
     let _: StoredEvent = serde_json::from_str(&text).unwrap();
-    let short = event_at(&events, 18).unwrap();
+    let short = event_at(&events, 22).unwrap();
     let (kept, none) = shown(short).unwrap();
     assert_eq!(none, None);
     let (
@@ -163,7 +182,7 @@ fn a_long_tool_result_is_cut_to_its_first_bytes_and_its_length() {
         EventPayload::ToolCallTerminated { termination: kept },
     ) = (&short.payload, &kept.payload)
     else {
-        panic!("seq 18 is a tool result");
+        panic!("seq 22 is a tool result");
     };
     let (stored, kept) = (
         stored.result.as_ref().unwrap(),
@@ -186,10 +205,10 @@ fn a_long_tool_result_is_cut_to_its_first_bytes_and_its_length() {
 #[test]
 fn a_cut_never_splits_a_character() {
     let events = coding();
-    let long = event_at(&events, 36).unwrap();
+    let long = event_at(&events, 39).unwrap();
     let mut event = (**long).clone();
     let EventPayload::ToolCallTerminated { termination } = &mut event.payload else {
-        panic!("seq 36 is a tool result");
+        panic!("seq 39 is a tool result");
     };
     let result = termination.result.as_mut().unwrap();
     result.output = format!("a{}", "é".repeat(CUT_ABOVE_BYTES));
@@ -417,7 +436,7 @@ fn a_tail_window_starts_at_a_run_and_names_the_history_before_it() {
     assert_eq!(all.events.first().unwrap().seq, 1);
     assert_eq!(all.events.last().unwrap().seq, events.last().unwrap().seq);
 
-    let budget = 24 * 1024;
+    let budget = 48 * 1024;
     let window = tail_window(&events, EventsView::Display, budget);
     let first = window.events.first().unwrap();
     assert!(is_run_boundary(first), "{}", kind(first));
@@ -477,12 +496,12 @@ fn a_run_larger_than_the_budget_sends_its_start_a_gap_and_its_newest_attempts() 
 #[test]
 fn older_pages_read_back_to_the_start_of_the_log() {
     let events = coding();
-    let window = tail_window(&events, EventsView::Display, 16 * 1024);
+    let window = tail_window(&events, EventsView::Display, 48 * 1024);
     let mut before = window.older_cursor;
     let mut held = seqs(&window.events);
     let mut pages = 0;
     while let Some(cursor) = before {
-        let page = older_page(&events, cursor, EventsView::Display, 16 * 1024);
+        let page = older_page(&events, cursor, EventsView::Display, 48 * 1024);
         assert!(!page.events.is_empty());
         assert!(page.events.last().unwrap().seq < cursor);
         if let Some(older) = page.older_cursor {
@@ -520,9 +539,9 @@ fn older_pages_read_back_to_the_start_of_the_log() {
 #[test]
 fn an_older_page_holds_at_least_one_event() {
     let events = coding();
-    let page = older_page(&events, 37, EventsView::Display, 1);
-    assert_eq!(seqs(&page.events), [36]);
-    assert_eq!(page.older_cursor, Some(36));
+    let page = older_page(&events, 40, EventsView::Display, 1);
+    assert_eq!(seqs(&page.events), [39]);
+    assert_eq!(page.older_cursor, Some(39));
 }
 
 #[test]
@@ -589,13 +608,9 @@ fn an_empty_log_has_an_empty_window() {
 
 #[test]
 fn a_replay_evaluation_that_discards_history_stays() {
-    let events = coding();
-    let evaluated = events
-        .iter()
-        .find(|event| matches!(event.payload, EventPayload::ModelReplayEvaluated { .. }))
-        .unwrap();
+    let evaluated = replay_evaluated(&coding()[11]);
     assert!(leaves_out(&evaluated.payload));
-    let mut discarding = evaluated.as_ref().clone();
+    let mut discarding = evaluated;
     let EventPayload::ModelReplayEvaluated {
         ordered_decisions, ..
     } = &mut discarding.payload
@@ -621,32 +636,6 @@ fn omitted_live_state_is_left_out_of_the_display_view() {
     };
     assert!(leaves_out(&omitted("acp_session_updated")));
     assert!(!leaves_out(&omitted("delegation_finished")));
-}
-
-/// Recorded root logs with inline values, not stored in blobs.
-const FIXTURES: [&str; 6] = [
-    CODING,
-    include_str!(
-        "../../engine/tests/fixtures/history/1/native-compaction/01a152fa-7378-7941-8d7b-52396ad88f8e/events.jsonl"
-    ),
-    include_str!(
-        "../../engine/tests/fixtures/history/1/native-compaction-fallback/01a152fa-7bec-7cd0-ac0e-84b23de3e730/events.jsonl"
-    ),
-    include_str!(
-        "../../engine/tests/fixtures/history/1/replay/01a152fa-5dca-7581-981a-81e689dfb764/events.jsonl"
-    ),
-    include_str!(
-        "../../engine/tests/fixtures/history/1/revert-fork/01a152fa-6218-7691-aa4b-b406b1dd003d/events.jsonl"
-    ),
-    include_str!(
-        "../../engine/tests/fixtures/history/1/revert-fork/01a152fa-6aa4-7d93-a025-8bfc1f369131/events.jsonl"
-    ),
-];
-
-fn parsed(log: &str) -> Vec<Arc<StoredEvent>> {
-    log.lines()
-        .map(|line| Arc::new(serde_json::from_str(line).unwrap()))
-        .collect()
 }
 
 /// The coding history with ACP settings, a hold, a queued input, and
@@ -707,11 +696,18 @@ fn with_settings() -> Vec<Arc<StoredEvent>> {
 }
 
 fn logs() -> Vec<Vec<Arc<StoredEvent>>> {
-    FIXTURES
-        .iter()
-        .map(|log| parsed(log))
-        .chain([goal_history::golden_delegation_events(), with_settings()])
-        .collect()
+    [
+        "coding",
+        "native-compaction",
+        "native-compaction-fallback",
+        "replay",
+        "revert-fork",
+        "delegation",
+    ]
+    .into_iter()
+    .map(|scenario| golden_events(scenario, 0))
+    .chain([golden_events("revert-fork", 1), with_settings()])
+    .collect()
 }
 
 #[test]

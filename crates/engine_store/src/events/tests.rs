@@ -2170,7 +2170,7 @@ fn bookkeeping_records_are_written_at_once_and_synced_with_the_next_record() {
             record.payload
         );
         deferred += usize::from(!synced);
-        // The lines as stored: a format-2 record's large values are in blobs.
+        // The lines as stored: a record's large values are in blobs.
         let on_disk = load_jsonl::<Value>(&path).expect("read log");
         assert_eq!(
             on_disk.last().and_then(|event| event["seq"].as_u64()),
@@ -2728,12 +2728,11 @@ fn a_log_cut_after_a_commit_point_reopens_with_everything_through_it() {
     }
 }
 
-/// The records of the golden coding session (history format 1, read and
-/// converted in memory), which has several turns with parallel tool calls.
+/// The records of the golden coding session (history format 7), which has several turns with parallel tool calls.
 fn golden_coding_records() -> Vec<StoredEvent> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../engine/tests/fixtures/history/1/coding/01a152fa-2785-7822-b056-5a3ad818855f");
-    let session_id = SessionId(Uuid::parse_str("01a152fa-2785-7822-b056-5a3ad818855f").unwrap());
+        .join("../engine/tests/fixtures/history/7/coding/01a267da-8656-72f1-a023-3efdf0fed704");
+    let session_id = SessionId(Uuid::parse_str("01a267da-8656-72f1-a023-3efdf0fed704").unwrap());
     EventLog::open_read_only(directory.join("events.jsonl"), session_id)
         .expect("open golden coding log")
         .events()
@@ -3075,9 +3074,13 @@ fn an_unknown_state_event_leaves_the_log_render_only() {
 #[test]
 fn the_history_format_of_a_log_decides_whether_it_opens() {
     for (format, expected) in [
-        (None, "unsupported"),
+        (None, "older"),
         (Some(cookie_agent_protocol::HISTORY_FORMAT + 1), "newer"),
         (Some(0), "older"),
+        (
+            Some(cookie_agent_protocol::OLDEST_CURRENT_HISTORY_FORMAT - 1),
+            "older",
+        ),
     ] {
         let directory = tempdir().expect("temporary directory");
         let path = directory.path().join("events.jsonl");
@@ -3095,11 +3098,6 @@ fn the_history_format_of_a_log_decides_whether_it_opens() {
         let error = EventLog::open(path, stored_event().session_id)
             .expect_err("a log of another history format does not open");
         match expected {
-            "unsupported" => assert!(
-                matches!(&error, EventLogError::Corrupt { message, .. }
-                    if message.contains("SessionCreated is unsupported")),
-                "{error:?}"
-            ),
             "newer" => assert!(
                 matches!(
                     error,
@@ -3111,11 +3109,12 @@ fn the_history_format_of_a_log_decides_whether_it_opens() {
                 ),
                 "{error:?}"
             ),
-            // An older format converts, on disk only under its tree's
-            // lock: an owned open of the file alone refuses it.
             _ => assert!(
-                matches!(&error, EventLogError::Corrupt { message, .. }
-                    if message.contains("converted when its session tree is taken")),
+                matches!(
+                    error,
+                    EventLogError::UnsupportedHistoryFormat { history_format, .. }
+                        if history_format == format
+                ),
                 "{error:?}"
             ),
         }
@@ -5345,40 +5344,6 @@ fn a_large_tool_output_moves_to_a_blob_and_reads_back_whole() {
             .iter()
             .all(|event| !matches!(event.payload, EventPayload::ToolCallTerminated { .. }))
     );
-}
-
-/// A format-1 log opened read-only is converted in memory, its large values
-/// read back from the conversion's blobs, and nothing is written.
-#[test]
-fn a_read_only_open_of_a_format_one_log_writes_no_blobs() {
-    let output = "x".repeat(blobs::OUTPUT_BLOB_MIN_BYTES * 2);
-    let (records, start, termination) = completed_tool_call(&output);
-    let session = records[0].session_id;
-    let mut values = records
-        .iter()
-        .chain([&start, &termination])
-        .map(|record| serde_json::to_value(record).expect("record"))
-        .collect::<Vec<_>>();
-    values[0]["payload"]["history_format"] = Value::from(1);
-    let directory = tempdir().expect("temporary directory");
-    let path = directory.path().join("events.jsonl");
-    write_event_values(&path, &values);
-    let before = fs::read(&path).expect("the log");
-
-    let log = EventLog::open_read_only(path.clone(), session).expect("open");
-    assert!(log.diagnostics().is_empty(), "{:?}", log.diagnostics());
-    let events = log.events();
-    assert!(matches!(
-        events[0].payload,
-        EventPayload::SessionCreated { history_format, .. }
-            if history_format == cookie_agent_protocol::CONVERTED_HISTORY_FORMAT
-    ));
-    assert_eq!(
-        events.last().expect("termination").payload,
-        termination.payload
-    );
-    assert_eq!(fs::read(&path).expect("the log"), before);
-    assert!(!directory.path().join(blobs::BLOBS_DIR).exists());
 }
 
 /// A record naming a blob syncs it before the log, when its commit point

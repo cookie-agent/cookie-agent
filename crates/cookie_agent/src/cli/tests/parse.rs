@@ -131,21 +131,9 @@ fn cli_commands_and_removed_flags_are_exact() {
     // Serving options belong to the daemon itself, not to its restart.
     assert!(Cli::try_parse_from(["cookie", "daemon", "--port", "0", "restart"]).is_err());
     assert!(Cli::try_parse_from(["cookie", "daemon", "restart", "--port", "0"]).is_err());
-    assert_eq!(
-        Cli::try_parse_from(["cookie", "sessions", "upgrade"])
-            .unwrap()
-            .command,
-        Some(Command::Sessions {
-            command: SessionsCommand::Upgrade,
-            url: None,
-            token: None,
-        })
-    );
-    // Sessions are no longer kept per directory, so there is nothing to
-    // widen to.
-    assert!(Cli::try_parse_from(["cookie", "sessions", "upgrade", "--all"]).is_err());
     for arguments in [
         vec!["cookie", "sessions"],
+        vec!["cookie", "sessions", "upgrade"],
         vec![
             "cookie",
             "daemon",

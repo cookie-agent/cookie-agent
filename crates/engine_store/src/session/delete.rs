@@ -352,9 +352,9 @@ impl SessionStore {
 /// Removes every tombstone a deletion left in `directory`, as when a
 /// daemon stopped between moving a tree aside and removing it, and returns
 /// the roots they held: such a deletion may not have reached the activity
-/// journal yet. In the current store's top-level directory, clear each root's
-/// restart-wait marker before removing its tombstone.
-pub(super) fn sweep_tombstones(directory: &Path, clear_restart_wait: bool) -> Vec<SessionId> {
+/// journal yet. Clears each root's restart-wait marker before removing its
+/// tombstone.
+pub(super) fn sweep_tombstones(directory: &Path) -> Vec<SessionId> {
     let Ok(entries) = fs::read_dir(directory) else {
         return Vec::new();
     };
@@ -365,7 +365,7 @@ pub(super) fn sweep_tombstones(directory: &Path, clear_restart_wait: bool) -> Ve
             // `<root>-<suffix>`: a session id is 36 characters.
             if let Some(root) = rest.get(..36).and_then(|id| id.parse().ok()) {
                 roots.push(root);
-                if clear_restart_wait && !super::restart_wait::forget_deleted(directory, root) {
+                if !super::restart_wait::forget_deleted(directory, root) {
                     continue;
                 }
             }

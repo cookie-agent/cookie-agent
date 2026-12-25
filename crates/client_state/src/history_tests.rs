@@ -7,16 +7,13 @@ use cookie_agent_protocol::{
 use cookie_agent_protocol_transport::{ClientDelivery, EventsPage, ReplayHistory, ReplayWindow};
 
 use super::*;
-use crate::{DeliveryOutcome, reduce::reduce_session_events};
+use crate::{DeliveryOutcome, golden_history::golden_events, reduce::reduce_session_events};
 
-/// The `coding` golden history: three runs with tool calls, approvals, a
-/// compaction, and a 66 KB tool result at seq 36.
-const CODING: &str = include_str!(
-    "../../engine/tests/fixtures/history/1/coding/01a152fa-2785-7822-b056-5a3ad818855f/events.jsonl"
-);
-
-#[path = "../../../test-support/goal_history.rs"]
-mod goal_history;
+/// The `coding` golden history: four runs with tool calls, approvals, a
+/// compaction, and a 66 KB tool result at seq 39.
+fn coding() -> Vec<Arc<StoredEvent>> {
+    golden_events("coding", 0)
+}
 
 fn log(text: &str) -> Vec<Arc<StoredEvent>> {
     text.lines()
@@ -214,7 +211,7 @@ fn settings(state: &SessionState) -> String {
 
 #[test]
 fn a_window_folds_to_the_settings_a_full_replay_reaches() {
-    for events in [log(CODING), goal_history::golden_delegation_events()] {
+    for events in [coding(), golden_events("delegation", 0)] {
         let full = reduce_session_events(events[0].session_id, 0, &events);
         for budget in [8 * 1024, 24 * 1024, 64 * 1024] {
             let mut store = StateStore::default();
@@ -265,7 +262,7 @@ fn listed(events: &[Arc<StoredEvent>], model: &str) -> cookie_agent_protocol::Se
 /// phase 4).
 #[test]
 fn a_projection_shows_its_listings_settings_through_replays_and_pages() {
-    let events = log(CODING);
+    let events = coding();
     let mut store = StateStore::default();
     assert!(
         !store.note_session_meta(&listed(&events, "custom.local/picked")),
@@ -295,7 +292,7 @@ fn a_projection_shows_its_listings_settings_through_replays_and_pages() {
 
 #[test]
 fn loading_every_page_shows_what_the_whole_display_view_shows() {
-    for events in [log(CODING), goal_history::golden_delegation_events()] {
+    for events in [coding(), golden_events("delegation", 0)] {
         let (whole, _) = display_view::display_events(&events, true);
         let expected = reduce_session_events(events[0].session_id, 0, &whole);
         let mut store = StateStore::default();
@@ -323,7 +320,7 @@ fn rows_already_shown_keep_their_ids_when_older_history_arrives() {
     // Pages this small start at model attempts inside a run, so a reply
     // shown in part starts again in the page before it: that reply is the
     // one row a page may give a new id.
-    for events in [log(CODING), goal_history::golden_delegation_events()] {
+    for events in [coding(), golden_events("delegation", 0)] {
         let budget = 2 * 1024;
         let mut store = StateStore::default();
         let window = display_view::tail_window(&events, EventsView::Display, budget);
@@ -357,7 +354,7 @@ fn rows_already_shown_keep_their_ids_when_older_history_arrives() {
 /// (`docs/site/specs/web-transcript-virtualization.md`).
 #[test]
 fn calls_already_shown_keep_their_revisions_when_older_history_arrives() {
-    let events = log(CODING);
+    let events = coding();
     let budget = 8 * 1024;
     let mut store = StateStore::default();
     let window = display_view::tail_window(&events, EventsView::Display, budget);
@@ -385,7 +382,7 @@ fn calls_already_shown_keep_their_revisions_when_older_history_arrives() {
 
 #[test]
 fn a_gap_shows_a_row_and_closes_when_its_events_arrive() {
-    let events = log(CODING);
+    let events = coding();
     let last_run = events
         .iter()
         .rposition(|event| {
@@ -428,7 +425,7 @@ fn a_gap_shows_a_row_and_closes_when_its_events_arrive() {
 
 #[test]
 fn a_page_nothing_waits_for_is_dropped_and_a_failed_one_shows() {
-    let events = log(CODING);
+    let events = coding();
     let mut store = StateStore::default();
     let window = display_view::tail_window(&events, EventsView::Display, 16 * 1024);
     let session_id = open(&mut store, &events, window);
@@ -464,8 +461,8 @@ fn a_page_nothing_waits_for_is_dropped_and_a_failed_one_shows() {
 
 #[test]
 fn only_the_page_a_read_waits_for_goes_in() {
-    let events = log(CODING);
-    let budget = 16 * 1024;
+    let events = coding();
+    let budget = 48 * 1024;
     let mut store = StateStore::default();
     let window = display_view::tail_window(&events, EventsView::Display, budget);
     let session_id = open(&mut store, &events, window);
@@ -505,23 +502,23 @@ fn only_the_page_a_read_waits_for_goes_in() {
 
 #[test]
 fn a_cut_result_is_read_whole_on_request() {
-    let events = log(CODING);
+    let events = coding();
     let mut store = StateStore::default();
     let window = display_view::tail_window(&events, EventsView::Display, usize::MAX / 2);
     let session_id = open(&mut store, &events, window);
-    let whole = display_view::event_at(&events, 36).unwrap();
+    let whole = display_view::event_at(&events, 39).unwrap();
     let EventPayload::ToolCallTerminated { termination } = &whole.payload else {
-        panic!("seq 36 is a tool result");
+        panic!("seq 39 is a tool result");
     };
     let call = termination.tool_call_id;
     let tool = &store.sessions[&session_id].tools[&call];
     let cut = tool.cut.clone().expect("the view cut it");
-    assert_eq!(cut.seq, 36);
+    assert_eq!(cut.seq, 39);
     assert_eq!(cut.state, CutState::Cut);
     let shown = tool.display.clone();
 
     let (params, request) = store.request_cut_result(session_id, call).expect("a read");
-    assert_eq!(params.seq, 36);
+    assert_eq!(params.seq, 39);
     assert!(
         store.request_cut_result(session_id, call).is_none(),
         "one read at a time"
@@ -565,9 +562,9 @@ fn terminated_call(event: &StoredEvent) -> ToolCallId {
 
 #[test]
 fn an_older_page_and_a_whole_result_can_finish_in_either_order() {
-    let events = log(CODING);
-    let events = &events[..events.partition_point(|event| event.seq <= 36)];
-    let whole = display_view::event_at(events, 36).unwrap();
+    let events = coding();
+    let events = &events[..events.partition_point(|event| event.seq <= 39)];
+    let whole = display_view::event_at(events, 39).unwrap();
     let call = terminated_call(whole);
     let budget = 1000;
     for page_first in [true, false] {
@@ -611,17 +608,17 @@ fn an_older_page_and_a_whole_result_can_finish_in_either_order() {
 
 #[test]
 fn independent_cut_reads_keep_their_states_and_require_the_requested_event() {
-    let mut events = log(CODING);
+    let mut events = coding();
     // Give the golden history a second long result without changing the fixture.
-    let early = Arc::make_mut(&mut events[17]);
-    assert_eq!(early.seq, 18);
+    let early = Arc::make_mut(&mut events[21]);
+    assert_eq!(early.seq, 22);
     let EventPayload::ToolCallTerminated { termination } = &mut early.payload else {
-        panic!("seq 18 is a tool result");
+        panic!("seq 22 is a tool result");
     };
     termination.result.as_mut().unwrap().output = "x".repeat(128 * 1024);
-    let events = &events[..36];
-    let early = &events[17];
-    let late = &events[35];
+    let events = &events[..39];
+    let early = &events[21];
+    let late = &events[38];
     let (first, second) = (terminated_call(early), terminated_call(late));
     let window = display_view::tail_window(events, EventsView::Display, usize::MAX / 2);
     let mut store = StateStore::default();
@@ -650,9 +647,9 @@ fn independent_cut_reads_keep_their_states_and_require_the_requested_event() {
 
 #[test]
 fn replacing_a_window_rejects_old_answers_even_with_the_same_cursor_and_call() {
-    let events = log(CODING);
-    let events = &events[..36];
-    let whole = &events[35];
+    let events = coding();
+    let events = &events[..39];
+    let whole = &events[38];
     let call = terminated_call(whole);
     let budget = 1000;
     let window = || display_view::tail_window(events, EventsView::Display, budget);
@@ -674,7 +671,7 @@ fn replacing_a_window_rejects_old_answers_even_with_the_same_cursor_and_call() {
             assert!(!store.holds_history(session));
         } else {
             if reset == "rewind" {
-                store.rewind_session(session, 36);
+                store.rewind_session(session, 39);
             } else {
                 assert_eq!(
                     store.apply_delivery(deliveries.next().unwrap()),
@@ -715,17 +712,17 @@ fn replacing_a_window_rejects_old_answers_even_with_the_same_cursor_and_call() {
 
 #[test]
 fn live_events_after_a_window_survive_a_fold() {
-    let events = log(CODING);
+    let events = coding();
     let split = events.len() - 10;
     let mut store = StateStore::default();
-    let window = display_view::tail_window(&events[..split], EventsView::Display, 16 * 1024);
+    let window = display_view::tail_window(&events[..split], EventsView::Display, 48 * 1024);
     let session_id = open(&mut store, &events, window);
     for event in &events[split..] {
         assert!(store.apply_event((**event).clone()));
     }
     let live = rows(&store.sessions[&session_id]);
     let older = store.next_history(session_id).unwrap();
-    load(&mut store, &events, session_id, older, 16 * 1024);
+    load(&mut store, &events, session_id, older, 48 * 1024);
     let folded = rows(&store.sessions[&session_id]);
     assert!(folded.ends_with(&live[live.len() - 10..]));
     assert_eq!(
@@ -740,7 +737,7 @@ fn live_events_after_a_window_survive_a_fold() {
 /// a tail, which replaces it.
 #[test]
 fn a_session_read_on_from_its_cursor_ends_as_one_read_whole_from_a_tail() {
-    let events = log(CODING);
+    let events = coding();
     let split = events.len() - 10;
     let budget = 1 << 20;
     let whole = display_view::tail_window(&events, EventsView::Display, budget);
@@ -1072,13 +1069,13 @@ fn held_live_state_keeps_the_newest_of_each_until_its_end() {
 fn held_tool_messages_stay_bounded_and_refold_with_ordered_display() {
     use cookie_agent_protocol::{DisplayDelta, SafeDisplayText};
 
-    let events = log(CODING);
-    let opened = &events[..16];
+    let events = coding();
+    let opened = &events[..20];
     let window = display_view::tail_window(opened, EventsView::Display, usize::MAX / 2);
     let mut store = StateStore::default();
     let session = open(&mut store, opened, window);
     let last = opened.last().unwrap();
-    let (first, second) = (terminated_call(&events[17]), terminated_call(&events[18]));
+    let (first, second) = (terminated_call(&events[21]), terminated_call(&events[22]));
     let progress = |store: &mut StateStore, tool_call_id, message: &str, append: Option<&str>| {
         store.apply_transient_for_generation(
             TransientEvent {
@@ -1137,12 +1134,12 @@ fn held_tool_messages_stay_bounded_and_refold_with_ordered_display() {
     assert_eq!(store.histories[&session].progress.len(), 2);
     assert_eq!(store.histories[&session].in_flight.len(), 4);
 
-    assert!(store.apply_event((*events[17]).clone())); // First call settles.
+    assert!(store.apply_event((*events[21]).clone())); // First call settles.
     assert_eq!(store.histories[&session].progress.len(), 1);
     assert_eq!(store.histories[&session].in_flight.len(), 1);
     // The run finishes while disconnected; the display catch-up also
     // settles live progress and deltas retained before the disconnect.
-    let final_seq = 50;
+    let final_seq = 51;
     for delivery in [
         ClientDelivery::ReplayStart {
             session_id: session,
@@ -1155,7 +1152,7 @@ fn held_tool_messages_stay_bounded_and_refold_with_ordered_display() {
             session_id: session,
             generation: 0,
             final_seq,
-            event: Box::new((*events[49]).clone()),
+            event: Box::new((*events[50]).clone()),
         },
         ClientDelivery::ReplayEnd {
             session_id: session,
@@ -1191,14 +1188,13 @@ fn cuts(state: &SessionState) -> (Vec<u64>, Vec<u64>) {
 
 #[test]
 fn each_reply_ends_before_what_starts_after_it_paged_or_whole() {
-    let events = log(CODING);
+    let events = coding();
     let (whole, _) = display_view::display_events(&events, true);
     let expected = reduce_session_events(events[0].session_id, 0, &whole);
-    // The runs end at 50, 124, 141, 154, and 168, the session's last event.
-    // The third's reply stops at its run's end: a producer's message comes
-    // in at 142, before the next run. So does the fourth's: the compaction
-    // after it read through 154, and committed at 158.
-    assert_eq!(cuts(&expected), (vec![50, 124, 141, 154, 168], vec![154]));
+    // The runs end at 51, 120, 141, and 159, the session's last event. The
+    // third's reply stops at its run's end: the compaction after it read
+    // through 141, and committed at 146.
+    assert_eq!(cuts(&expected), (vec![51, 120, 141, 159], vec![141]));
     let mut store = StateStore::default();
     let window = display_view::tail_window(&events, EventsView::Display, 8 * 1024);
     let session_id = open(&mut store, &events, window);
@@ -1208,11 +1204,11 @@ fn each_reply_ends_before_what_starts_after_it_paged_or_whole() {
 
 #[test]
 fn a_reply_has_its_cut_once_its_run_finishes_and_keeps_later_settings() {
-    let events = log(CODING);
+    let events = coding();
     let session_id = events[0].session_id;
     let mut store = StateStore::default();
-    // The first run, up to its `run_finished` at 50.
-    for event in events.iter().take_while(|event| event.seq < 50) {
+    // The first run, up to its `run_finished` at 51.
+    for event in events.iter().take_while(|event| event.seq < 51) {
         assert!(store.apply_event((**event).clone()));
     }
     let last_block = |store: &StateStore| {
@@ -1235,9 +1231,9 @@ fn a_reply_has_its_cut_once_its_run_finishes_and_keeps_later_settings() {
     };
     assert_eq!(store.sessions[&session_id].reply_cut(item), None);
     assert_eq!(store.sessions[&session_id].reply_end(item), None);
-    assert!(store.apply_event((*events[49]).clone()));
+    assert!(store.apply_event((*events[50]).clone()));
     let state = &store.sessions[&session_id];
-    assert_eq!(state.reply_cut(item), Some(50));
+    assert_eq!(state.reply_cut(item), Some(51));
     // Each of its blocks, the first too, is part of the reply ending there.
     for block in blocks(state) {
         assert_eq!(state.reply_end(block), Some(item));
@@ -1248,23 +1244,23 @@ fn a_reply_has_its_cut_once_its_run_finishes_and_keeps_later_settings() {
     assert_eq!(
         state.reply_point(item),
         Some(crate::cut_points::CutPoint::ReplyEnd {
-            through_seq: 50,
+            through_seq: 51,
             at_tip: true
         })
     );
     // A setting changed after the reply stays with it.
-    let mut renamed = (*events[49]).clone();
-    renamed.seq = 51;
+    let mut renamed = (*events[50]).clone();
+    renamed.seq = 52;
     renamed.run_id = None;
     renamed.payload = EventPayload::SessionTitleCommitted {
-        input_through_seq: 50,
+        input_through_seq: 51,
         change: cookie_agent_protocol::SessionTitleChange::UserClear {
             client_rename_id: cookie_agent_protocol::ClientRenameId::new("rename-1")
                 .expect("rename id"),
         },
     };
     assert!(store.apply_event(renamed));
-    assert_eq!(store.sessions[&session_id].reply_cut(item), Some(51));
+    assert_eq!(store.sessions[&session_id].reply_cut(item), Some(52));
 }
 
 /// A composed prompt is the one the system prompt row shows, with the
@@ -1272,7 +1268,7 @@ fn a_reply_has_its_cut_once_its_run_finishes_and_keeps_later_settings() {
 /// that composes none (`docs/site/specs/session-setup.md` section 5.2).
 #[test]
 fn a_composed_prompt_stays_in_force_until_the_next() {
-    let events = log(CODING);
+    let events = coding();
     let end = events
         .iter()
         .rposition(|event| matches!(event.payload, EventPayload::RunFinished { .. }))
@@ -1325,7 +1321,7 @@ fn a_composed_prompt_stays_in_force_until_the_next() {
 fn a_session_folded_from_its_kept_copy_ends_as_the_store_that_saw_it_arrive() {
     use crate::offline_cache::{CachedSession, Change, Recorder};
 
-    let events = log(CODING);
+    let events = coding();
     let split = events.len() - 10;
     let middle = split + 4;
     let budget = 1 << 20;
@@ -1381,7 +1377,7 @@ fn a_session_folded_from_its_kept_copy_ends_as_the_store_that_saw_it_arrive() {
 fn a_tail_replaces_a_copy_and_reverts_and_big_copies_drop_it() {
     use crate::offline_cache::{Change, Recorder, SESSION_LIMIT_BYTES};
 
-    let events = log(CODING);
+    let events = coding();
     let session_id = events[0].session_id;
     let window = |upto: usize| {
         window_deliveries(
@@ -1468,7 +1464,7 @@ fn a_tail_replaces_a_copy_and_reverts_and_big_copies_drop_it() {
 /// next connection, which counts its generations from the first again.
 #[test]
 fn a_new_connection_continues_a_session_a_tail_answer_rebuilt() {
-    let events = log(CODING);
+    let events = coding();
     let split = events.len() - 10;
     let mut store = StateStore::default();
     let tail = display_view::tail_window(&events[..split], EventsView::Display, 1 << 20);
@@ -1547,7 +1543,7 @@ mod inbox {
     /// the whole log does.
     #[test]
     fn a_resume_answer_continues_the_copy_as_a_read_of_the_whole_log_does() {
-        let events = log(CODING);
+        let events = coding();
         let split = events.len() - 10;
         let session_id = events[0].session_id;
         let copy = copy_of(&events[..split]);
@@ -1570,7 +1566,7 @@ mod inbox {
     /// that reaches no further than the copy is discarded.
     #[test]
     fn a_tail_answer_replaces_the_copy_unless_the_copy_reaches_as_far() {
-        let events = log(CODING);
+        let events = coding();
         let split = events.len() - 10;
         let old = copy_of(&events[..split]);
         let newer = merge_inbox(Some(&old), &entry(&tail_answer(&events), None)).expect("replaced");
@@ -1597,7 +1593,7 @@ mod inbox {
     /// many, a `stale_cursor`, no copy to continue, and no answer at all.
     #[test]
     fn an_answer_that_cannot_continue_the_copy_is_discarded() {
-        let events = log(CODING);
+        let events = coding();
         let split = events.len() - 10;
         let copy = copy_of(&events[..split]);
         let resume = resume_answer(&events[split..]);
@@ -1661,7 +1657,7 @@ fn repeated(events: &[Arc<StoredEvent>], skip: usize, copies: usize) -> Vec<Arc<
             }
             serde_json::Value::String(text) => {
                 if let Ok(at) = text.parse::<jiff::Timestamp>() {
-                    *text = (at + jiff::SignedDuration::from_hours(24 * copy as i64)).to_string();
+                    *text = (at + jiff::SignedDuration::from_hours(copy as i64)).to_string();
                 }
             }
             _ => {}
@@ -1730,9 +1726,9 @@ fn opened_at(events: &[Arc<StoredEvent>], cursor: u64) -> StateStore {
 
 #[test]
 fn a_trimmed_session_is_as_one_opened_there_and_reads_the_rest_back() {
-    let goal = goal_history::golden_delegation_events();
+    let goal = golden_events("delegation", 0);
     for events in [
-        repeated(&log(CODING), 3, 60),
+        repeated(&coding(), 3, 60),
         repeated(&goal, 1, 9_000 / goal.len()),
     ] {
         let mut trims = 0;
@@ -1767,7 +1763,7 @@ fn a_trimmed_session_is_as_one_opened_there_and_reads_the_rest_back() {
 
 /// A store with enough to trim, its latest run over, and its log.
 fn ready_to_trim() -> (StateStore, SessionId, Vec<Arc<StoredEvent>>) {
-    let events = repeated(&log(CODING), 3, 40);
+    let events = repeated(&coding(), 3, 40);
     let (mut store, session_id) = watched(&events);
     for event in &events[1..] {
         store.apply_event((**event).clone());
@@ -1789,7 +1785,7 @@ fn nothing_is_trimmed_while_the_session_is_busy_or_reads_history() {
         store.sessions.values_mut().next().unwrap()
     }
     // The next run, up to its approval waiting for an answer.
-    let next = repeated(&log(CODING), 3, 41);
+    let next = repeated(&coding(), 3, 41);
     let next = &next[events.len()..];
     let asked = next
         .iter()
@@ -1893,7 +1889,7 @@ fn nothing_is_trimmed_while_the_session_is_busy_or_reads_history() {
 #[test]
 fn a_long_run_is_never_cut() {
     // Forty copies as one run: only the first starts it, only the last ends.
-    let events = repeated(&log(CODING), 3, 40);
+    let events = repeated(&coding(), 3, 40);
     let start = 3;
     let last = events.len() - 1;
     let events = events
@@ -1917,7 +1913,7 @@ fn a_long_run_is_never_cut() {
 #[test]
 fn a_trimmed_session_reads_on_and_follows_a_revert_to_before_what_it_kept() {
     let (mut store, session_id, events) = ready_to_trim();
-    let more = repeated(&log(CODING), 3, 41);
+    let more = repeated(&coding(), 3, 41);
     assert!(store.trim_history(session_id));
     let cursor = store.next_history(session_id).unwrap();
     for delivery in catch_up_deliveries(session_id, &more[events.len()..]) {

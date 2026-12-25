@@ -672,32 +672,19 @@ fn a_native_log_holds_its_context_once_a_checkpoint_commits_and_its_file_the_pin
     );
 }
 
-/// The first golden log of `scenario`.
-/// A copy of format 3's `coding` log converted to this build's format: its
-/// checkpoint, an earlier build's, does not compose the context afresh, so it
-/// pins what precedes its window, which a current build's checkpoint does not.
+/// A copy of the `coding` log whose checkpoint is an earlier build's: it does
+/// not say that it composes the context afresh, so it pins what precedes its
+/// window, which a current build's checkpoint does not.
 fn older_coding_log() -> (tempfile::TempDir, PathBuf) {
-    let older = golden_root().with_file_name("3").join("coding");
-    let root = fs::read_dir(&older)
-        .expect("format 3's coding scenario")
-        .map(|entry| entry.expect("a directory entry").path())
-        .find(|path| path.is_dir())
-        .expect("a root session");
-    let directory = tempdir().expect("a temporary directory");
-    let copied = directory.path().join(root.file_name().expect("a root"));
-    copy_directory(&root, &copied);
-    let path = copied.join("events.jsonl");
-    let converted = crate::events::convert::convert_bytes(
-        3,
-        &fs::read(&path).expect("the older log"),
-        Some(&copied.join("blobs")),
-    )
-    .expect("the older log converts");
-    assert!(converted.moved.is_empty(), "format 4 moves no values");
-    fs::write(&path, converted.log).expect("the converted log");
+    let (directory, path) = copy_of(&golden("coding"));
+    let log = fs::read_to_string(&path).expect("the log");
+    let older = log.replace(",\"context_fresh\":true", "");
+    assert_ne!(older, log, "the log has a checkpoint");
+    fs::write(&path, older).expect("the older log");
     (directory, path)
 }
 
+/// The first golden log of `scenario`.
 fn golden(scenario: &str) -> PathBuf {
     golden_logs()
         .into_iter()

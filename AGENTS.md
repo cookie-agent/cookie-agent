@@ -29,12 +29,14 @@ strict. The frozen corpora in `crates/protocol/compat/corpus/` and the golden
 session logs in `crates/engine/tests/fixtures/history/` are never
 regenerated; a change that fails them breaks data earlier builds wrote.
 
-Session-log converters (`crates/engine_store/src/events/convert/`) are the only
-migrations allowed, and every history-format bump ships one, unless the new
-format stores records as the old one does and a `history_format_raised` record
-reaches it (format 9). Everywhere else,
-prefer removing obsolete aliases, migrations, and compatibility decoders over
-carrying them forward.
+Cookie 0.4.0 reads session history of format 7 and later, and from 0.4.0 on
+history stays readable: every later build reads and appends to the logs 0.4.0
+wrote. A log of an older format, or of none, is refused with an error that
+says so and is left as it is on disk. There is no conversion code. A
+history-format bump keeps its readers for every format since 7 and raises a
+log with a `history_format_raised` record; one that would need to rewrite logs
+needs a new decision first. Everywhere else, prefer removing obsolete aliases,
+migrations, and compatibility decoders over carrying them forward.
 
 ## Configuration
 

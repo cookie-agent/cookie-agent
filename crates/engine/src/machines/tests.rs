@@ -362,7 +362,7 @@ fn the_registry_file_is_strict() {
         MachineRegistry::open(data.path()).map(|registry| registry.machines())
     };
     assert_eq!(
-        open(r#"{"version":1,"machines":[{"name":"labpc","ids":["x"],"runtimes":["labpc"]}]}"#)
+        open(r#"{"version":2,"machines":[{"name":"labpc","ids":["x"],"runtimes":["labpc"]}]}"#)
             .unwrap()
             .len(),
         1
@@ -370,17 +370,16 @@ fn the_registry_file_is_strict() {
     assert_eq!(open(r#"{"version":2,"machines":[]}"#).unwrap().len(), 0);
     for broken in [
         r#"{"version":3,"machines":[]}"#,
-        r#"{"version":1,"machines":[],"remembered":[{"runtime":"labpc","kind":"spawned","last_seen":"2026-10-21T00:00:00Z"}]}"#,
         r#"{"version":2,"machines":[],"remembered":[{"runtime":"labpc","kind":"spawned","last_seen":"2026-10-21T00:00:00Z"},{"runtime":"labpc","kind":"dial_in","last_seen":"2026-10-21T00:00:00Z"}]}"#,
         r#"{"version":2,"machines":[],"remembered":[{"runtime":"labpc","kind":"spawned","machine_id":"","last_seen":"2026-10-21T00:00:00Z"}]}"#,
         r#"{"version":2,"machines":[],"remembered":[{"runtime":"labpc","kind":"builtin","last_seen":"2026-10-21T00:00:00Z"}]}"#,
         r#"{"version":2,"machines":[],"remembered":[{"runtime":"labpc","kind":"spawned","last_seen":"2026-10-21T00:00:00Z","extra":1}]}"#,
-        r#"{"version":1,"machines":[],"extra":true}"#,
-        r#"{"version":1,"machines":[{"name":"Lab","ids":[],"runtimes":[]}]}"#,
-        r#"{"version":1,"machines":[{"name":"a","ids":["x"],"runtimes":[]},{"name":"b","ids":["x"],"runtimes":[]}]}"#,
-        r#"{"version":1,"machines":[{"name":"a","ids":[],"runtimes":["r"]},{"name":"b","ids":[],"runtimes":["r"]}]}"#,
-        r#"{"version":1,"machines":[{"name":"a","ids":[],"runtimes":[]},{"name":"a","ids":[],"runtimes":[]}]}"#,
-        r#"{"version":1,"machines":[{"name":"a","ids":[""],"runtimes":[]}]}"#,
+        r#"{"version":2,"machines":[],"extra":true}"#,
+        r#"{"version":2,"machines":[{"name":"Lab","ids":[],"runtimes":[]}]}"#,
+        r#"{"version":2,"machines":[{"name":"a","ids":["x"],"runtimes":[]},{"name":"b","ids":["x"],"runtimes":[]}]}"#,
+        r#"{"version":2,"machines":[{"name":"a","ids":[],"runtimes":["r"]},{"name":"b","ids":[],"runtimes":["r"]}]}"#,
+        r#"{"version":2,"machines":[{"name":"a","ids":[],"runtimes":[]},{"name":"a","ids":[],"runtimes":[]}]}"#,
+        r#"{"version":2,"machines":[{"name":"a","ids":[""],"runtimes":[]}]}"#,
     ] {
         assert!(
             matches!(open(broken), Err(MachineError::Store(_))),
@@ -405,35 +404,16 @@ fn at(seconds: i64) -> jiff::Timestamp {
 }
 
 #[test]
-fn an_older_registry_reads_with_no_records_and_is_written_at_the_new_version() {
+fn an_older_registry_is_refused_and_left_as_it_is() {
     let data = tempfile::tempdir().unwrap();
     let path = data.path().join(REGISTRY_FILE);
-    fs::write(
-        &path,
-        r#"{"version":1,"machines":[{"name":"labpc","ids":["id-labpc"],"runtimes":[]}]}"#,
-    )
-    .unwrap();
-    let registry = MachineRegistry::open(data.path()).unwrap();
-    assert!(registry.registry().records.is_empty());
-    registry
-        .observe(
-            &[observed("labpc", true, Some(reported("id-labpc", "labpc")))],
-            at(0),
-        )
-        .unwrap();
-    let written: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    assert_eq!(written["version"], 2);
-    assert_eq!(
-        written["remembered"],
-        serde_json::json!([{
-            "runtime": "labpc",
-            "kind": "spawned",
-            "machine_id": "id-labpc",
-            "platform": "linux",
-            "home": "/home/u",
-            "last_seen": "2027-01-15T08:00:00Z",
-        }])
-    );
+    let older = r#"{"version":1,"machines":[{"name":"labpc","ids":["id-labpc"],"runtimes":[]}]}"#;
+    fs::write(&path, older).unwrap();
+    let Err(error) = MachineRegistry::open(data.path()) else {
+        panic!("version 1 opened");
+    };
+    assert!(error.to_string().contains("version 1 is not 2"), "{error}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), older);
 }
 
 #[test]

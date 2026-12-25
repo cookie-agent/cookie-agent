@@ -28,8 +28,7 @@
 //! It writes `<out>/<HISTORY_FORMAT>/` and refuses an `<out>` that exists.
 //! A build that bumps the history format records with it once and commits
 //! the result as `history/<new format>/` beside the older formats, which stay
-//! as they are and are then read through their converters
-//! (`crate::events::convert`).
+//! as they are.
 
 use std::{
     collections::BTreeMap,
@@ -291,9 +290,8 @@ fn differences(expected: &Value, actual: &Value, path: &str, found: &mut Vec<Str
 
 /// Removes from a snapshot's history views the file labels a build adds
 /// before each user file (`docs/site/specs/machines-on-demand.md` section
-/// 6.4): model text the engine renders as it reads, which snapshots of
-/// format 1 do not hold and later ones hold in the format of the build that
-/// recorded them (`docs/site/specs/attachment-handling.md` section 4.1).
+/// 6.4): model text the engine renders as it reads, which snapshots hold in
+/// the format of the build that recorded them (`docs/site/specs/attachment-handling.md` section 4.1).
 /// Everything else of the history must still read as recorded.
 fn without_file_labels(read: &mut Value) {
     for_each_session(read, |session| {
@@ -384,57 +382,6 @@ fn expand_recorded_events(scenario: &Path, recorded: &mut Value) {
     });
 }
 
-/// What the converters change in what a snapshot of format `format` shows:
-/// `session_created` names the format it was converted to. Format 2 moves
-/// large values to blobs, which every reader reads back; format 4 renames
-/// the permission actions of the rules a record holds; format 5 prefixes
-/// cron and webhook IDs. Format 7 turns goal checkboxes into requirement
-/// statuses. Older completions keep no evidence, and old conversation turns
-/// (including the reminder text) stay as written.
-fn as_converted(recorded: &mut Value, format: u32) {
-    for_each_session(recorded, |session| {
-        for event in session["events"].as_array_mut().into_iter().flatten() {
-            if event["payload"]["type"] == "session_created" {
-                event["payload"]["history_format"] =
-                    json!(cookie_agent_protocol::CONVERTED_HISTORY_FORMAT);
-            }
-            if format < 4 {
-                crate::events::convert::format_4_permission_actions(&mut event["payload"]);
-            }
-            if format < 5 {
-                crate::events::convert::format_5_prefixed_ids(event);
-            }
-            if format < 7 {
-                let payload = &mut event["payload"];
-                match payload["type"].as_str() {
-                    Some("goal_activated") => {
-                        payload["requirements"] = json!([]);
-                        payload["introduced"] = json!(false);
-                    }
-                    Some("goal_checklist_revised") => {
-                        let mut requirements = payload
-                            .as_object_mut()
-                            .unwrap()
-                            .remove("items")
-                            .expect("old checklist");
-                        for item in requirements.as_array_mut().unwrap() {
-                            let finished =
-                                item.as_object_mut().unwrap().remove("finished").unwrap();
-                            item["status"] = json!(if finished.as_bool().unwrap() {
-                                "completed"
-                            } else {
-                                "pending"
-                            });
-                        }
-                        payload["requirements"] = requirements;
-                    }
-                    _ => {}
-                }
-            }
-        }
-    });
-}
-
 fn tree_bytes(directory: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     fn walk(root: &Path, directory: &Path, files: &mut BTreeMap<PathBuf, Vec<u8>>) {
         for entry in std::fs::read_dir(directory)
@@ -496,8 +443,8 @@ async fn golden_history_reads_as_recorded() {
     let mut failures = Vec::new();
     for (format, scenario) in scenarios {
         assert!(
-            format <= HISTORY_FORMAT,
-            "{} is of a format newer than this build",
+            cookie_agent_protocol::is_current_history_format(format),
+            "{} is of a format this build does not read",
             scenario.display()
         );
         let mut recorded: Value = serde_json::from_slice(
@@ -506,10 +453,6 @@ async fn golden_history_reads_as_recorded() {
         .expect("recorded snapshot JSON");
         expand_recorded_events(&scenario, &mut recorded);
         without_file_labels(&mut recorded);
-        // A log of a format this build reads as it is is not converted.
-        if !cookie_agent_protocol::is_current_history_format(format) {
-            as_converted(&mut recorded, format);
-        }
         let name = scenario.strip_prefix(GOLDEN_ROOT).unwrap_or(&scenario);
         for opening in [Opening::ReadOnly, Opening::Owned] {
             let opened = open_scenario(&scenario, opening).await;
@@ -2819,8 +2762,8 @@ async fn record_delegation(scenario: &Path) {
 
 // --- what a newer build adds ------------------------------------------------
 
-/// Simulates an unindexed format-5 tree with additive event changes.
-/// Edit only copies; the owned open builds ownership over the modified logs.
+/// Adds to every log of a copied scenario what a newer build could write, and
+/// indexes and seals its trees again over the changed logs.
 fn add_future_data(copy: &Path, skippable: bool) {
     for root in scenario_roots(copy) {
         cookie_agent_engine_store::session::strip_artifact_ownership_for_test(
@@ -2840,7 +2783,6 @@ fn add_future_data(copy: &Path, skippable: bool) {
             .lines()
             .map(|line| serde_json::from_str::<Value>(line).unwrap())
             .collect::<Vec<_>>();
-        lines[0]["payload"]["history_format"] = json!(5);
         for line in &mut lines {
             line["future_envelope"] = json!({"written_by": "a newer build"});
             line["payload"]["future_member"] = json!([1, "two"]);
@@ -2873,6 +2815,12 @@ fn add_future_data(copy: &Path, skippable: bool) {
             .collect::<String>();
         std::fs::write(&entry, text).unwrap();
     }
+    for root in scenario_roots(copy) {
+        cookie_agent_engine_store::session::seal_artifact_ownership_for_test(
+            &copy.join(root.to_string()),
+        )
+        .expect("index the changed logs");
+    }
 }
 
 fn clear_skipped(tree: &mut Value) {
@@ -2897,7 +2845,7 @@ fn walkdir(directory: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// The golden trees with additive events and fields in legacy logs still
+/// The golden trees with additive events and fields in their logs still
 /// read as the recorded ones: unknown members are ignored, a display block of
 /// an unknown kind is not sent to clients, and an unknown record that says it
 /// is skippable is skipped. A fork copies every record as it was read,
@@ -2911,12 +2859,10 @@ async fn golden_history_tolerates_what_a_newer_build_adds() {
 }
 
 async fn tolerates_future_data(name: &str) {
-    // Simulate additive data in a legacy tree without changing the on-disk
-    // format of a new recording. `add_future_data` strips ownership and
-    // stamps the copy as format 5, so start with pre-requirement data.
-    const LEGACY_FIXTURE_FORMAT: u32 = 6;
+    // The oldest format, whose records are whole, so a fork copies the
+    // members a line holds.
     let scenario = PathBuf::from(GOLDEN_ROOT)
-        .join(LEGACY_FIXTURE_FORMAT.to_string())
+        .join(cookie_agent_protocol::OLDEST_CURRENT_HISTORY_FORMAT.to_string())
         .join(name);
     let mut recorded: Value = serde_json::from_slice(
         &std::fs::read(scenario.join(SNAPSHOT_FILE)).expect("recorded snapshot"),
@@ -2924,7 +2870,6 @@ async fn tolerates_future_data(name: &str) {
     .unwrap();
     expand_recorded_events(&scenario, &mut recorded);
     without_file_labels(&mut recorded);
-    as_converted(&mut recorded, LEGACY_FIXTURE_FORMAT);
     // The newer record is the logs' last.
     fn advance_tips(value: &mut Value) {
         match value {

@@ -101,7 +101,7 @@ The TUI's own tests still drive a real `server` through a dev-dependency.
 | `config` | Strict runtime configuration and Markdown agent documents from the user layer, with secret zeroization; also the `SKILL.md` parser and project skill discovery that coding runtimes use. Re-exports `AgentMode`, `PermissionAction`, `PermissionEffect`, `PermissionRule`, and `AgentDocumentSource` from `protocol`. |
 | `runtime_api` | The contract between the engine and the tools it runs: `ToolProvider`, `ToolSpec`, prepared calls, preparation and execution contexts, progress, the traits through which the engine provides output capture and artifact retention, the detach point through which a background-capable tool says when it may be backgrounded, runtime identity (`ToolOrigin`, `RuntimeInfo`, `WorkspaceContext`), tool attachment validation, and the `AGENTS.md` lookup. It re-exports the [runtime protocol](reference/runtime-protocol.md)'s wire types (`protocol`) and the symmetric JSON-RPC peer both ends run with a newline-delimited stdio transport (`rpc`), which live in the protocol crate so the plugin SDK shares them, and holds `RuntimeConnector`, which starts a runtime for a requested workspace and returns its transport with a bounded `DiagnosticTail` of what it writes outside the protocol. Depends on `protocol` only. |
 | `mcp` | The MCP client (`cookie_agent_mcp`): an `McpRegistry` per runtime that connects its servers eagerly over stdio or Streamable HTTP, publishes their tools as `<server>_<tool>` with descriptions that name their server, maps result media to attachments, reconnects dropped servers with the shared reconnect policy, and reports status and failures to subscribers and an `McpObserver`. The `oauth` feature, which only the engine enables, adds OAuth for remote servers and the `mcp-oauth.json` credential store. Depends on `runtime_api` and `config`, never on the engine. |
-| `engine_store` | The engine's storage layer (`cookie_agent_engine_store`): session directories and their `events.jsonl` logs, the projections folded from them (sessions, goals and producer messages, delegations, usage and pricing), lazy tree loads, the session-log converters (`events/convert`), and tree ownership locks. It knows nothing of runs or runtimes; where it needs the engine (a tree load's products, the ACP sessions a fork leaves behind) the engine passes a hook. Depends on `protocol`, `models`, `config`, and `identity`. |
+| `engine_store` | The engine's storage layer (`cookie_agent_engine_store`): session directories and their `events.jsonl` logs, the projections folded from them (sessions, goals and producer messages, delegations, usage and pricing), lazy tree loads, and tree ownership locks. It knows nothing of runs or runtimes; where it needs the engine (a tree load's products, the ACP sessions a fork leaves behind) the engine passes a hook. Depends on `protocol`, `models`, `config`, and `identity`. |
 | `engine_permissions` | Permission evaluation (`cookie_agent_engine_permissions`): agent and session rules, mode and memory defaults, their merge into one ordered list, runtime selectors, the approval store of tree grants, and prepared-operation identities. Pure rules over protocol types and session projections; the engine's `runtime/permission_api.rs` serves them to clients. Depends on `engine_store`, `runtime_api`, `config`, and `protocol`. |
 | `engine_memory` | The memory folder (`cookie_agent_engine_memory`): its advisory lock and first-start defaults, memory URLs, the file format and revisions, limits, reads, listings and changes, search, the similar-memory check, and the snapshot a session's model sees. The engine's memory tools and runtime glue use it. Depends on `protocol`, `models`, `config`, `identity`, and `runtime_api`. |
 | `engine` | Session actors, run loops, permissions, approvals, delegation, compaction, internal agents, the base layer tools (delegation: `delegate_subagent`, `read_subagent_result`; messaging: `send_message`; `skill`; goals; `read_artifact`; `stop_background`), background calls (`runtime/background_tasks.rs`), subagent reports (`runtime/delegation/reports.rs`), and the runtime registry with the runtime protocol client (`runtimes::remote`), the child-process connector of configured templates (`runtimes::process`), instance reconnects, and the global runtime's `McpRegistry` with the TUI's runtime-layer MCP edits and their write-back (`config_store`). Its `runtime/` module reads by capability: the run loop, tool execution, admission, and compaction at the top, and `acp/`, `approval/`, `artifacts/`, `cron/`, `delegation/`, `machines/`, `memory/`, `messaging/`, `official/`, and `sessions/` beside them. |
@@ -110,7 +110,7 @@ The TUI's own tests still drive a real `server` through a dev-dependency.
 | `web` | The browser client: a Leptos page rendered client-side, built with Trunk and styled with Tailwind, over `protocol`'s browser transport and `client_state`, with the TUI's features (see [Web](clients/web.md)), and a web app manifest and a service worker that keeps its files for offline use, which make it installable as an app. Compiles natively too, so the workspace builds without the wasm target; its native tests cover the pure logic, and headless-Firefox scenarios (`scripts/test-web-page.sh`) cover the page against a real daemon. Not published. |
 | `web_assets` | The built page (`scripts/build-web.sh` writes `crates/web_assets/bundle/`), embedded at compile time for `server` to serve, with a content type, cache rule, and `ETag` per file; a placeholder page when no bundle was built. |
 | `tui` | ratatui terminal client: composer, transcript, approvals, sessions, provider connect flow, rendering and highlighting the shared markdown. Keeps its state in `client_state` and runs over a `protocol::Client` it is handed. |
-| `cookie_agent` | CLI and composition root wiring every crate together, `cookie runtime serve`, which serves a coding runtime to a daemon over stdio or by dialing in, and `cookie sessions upgrade`, which converts session history to this build's format. The only binary. |
+| `cookie_agent` | CLI and composition root wiring every crate together, and `cookie runtime serve`, which serves a coding runtime to a daemon over stdio or by dialing in. The only binary. |
 
 `config` and `models` re-export the wire types they share with `protocol`
 (`AgentMode`, `PermissionRule`, `Modality`, `ReasoningEffort`, and others).
@@ -438,7 +438,7 @@ daemon, whatever directory it was started in (layout version 3):
   unread.json                      # the unread root sessions
   pinned.json                      # the pinned root sessions
   sessions/
-    layout.json                    # {"version":3,"history_format":…,"build":…,"pending":[]}
+    layout.json                    # {"version":3,"history_format":…,"build":…}
     activity/<yyyy-mm>.jsonl       # list entries of root sessions, by month written
     runtime-revisions.jsonl        # runtime revision index
     <yyyy-mm>/                     # UTC month of the root's UUIDv7 id
@@ -463,14 +463,10 @@ not a UUIDv7, which this build never creates, is found in whichever month
 folder holds it.
 
 A daemon refuses a store whose layout version or history format is newer
-than it knows, naming the build it needs. A store laid out by an older build,
-or written in an older history format, is migrated once at start, before the
-daemon accepts connections: one tree at a time under the tree's lock, so a
-crash leaves each tree old or done, and `layout.json` is written last. A tree
-that cannot move or convert (another process holds it, or a log is damaged)
-stays as it was, is listed in `pending` with the error, and is retried at
-every start. Before converting, the start checks that the disk has room for
-the logs it converts and refuses with the space it needs. See
+than it knows, naming the build it needs. One of an older history format is
+stamped with this build's at start, and its logs stay as they are. A tree with
+a log of a history format before 7 is refused when it is opened and left as it
+is; folders of layout 2, one per work directory, are not read either. See
 [History formats](sessions/index.md#history-formats).
 
 Directories and files are created private (`0o700` / `0o600` on Unix).
@@ -518,9 +514,7 @@ write path and later evicts like any other session.
 Tool output is content-addressed under a digest-named file, and every artifact
 belongs to exactly one tree: output written by a root or one of its descendants
 lands in that root's `blobs/`, which also holds the large values of the
-tree's logs. A tree no conversion reached yet, held by
-another process, is read from its `artifacts/`, where trees kept them
-before. A session reads only its own tree's artifacts, so a `read_artifact` digest naming content another tree stored does not
+tree's logs. A session reads only its own tree's artifacts, so a `read_artifact` digest naming content another tree stored does not
 resolve there. `read_artifact` therefore needs no permission rule: it is a
 base-layer tool that declares no permission, always published and always
 allowed.

@@ -261,13 +261,12 @@ mod tests {
 
     /// A recorded `run_started`, whose `client_run_id` no queued entry has.
     fn recorded_run_started() -> StoredEvent {
-        include_str!(
-            "../../engine/tests/fixtures/history/1/coding/01a152fa-2785-7822-b056-5a3ad818855f/events.jsonl"
-        )
-        .lines()
-        .map(|line| serde_json::from_str::<StoredEvent>(line).unwrap())
-        .find(|event| matches!(event.payload, EventPayload::RunStarted { .. }))
-        .unwrap()
+        crate::golden_history::golden_events("coding", 0)
+            .iter()
+            .find(|event| matches!(event.payload, EventPayload::RunStarted { .. }))
+            .unwrap()
+            .as_ref()
+            .clone()
     }
 
     /// A run a restart ended keeps the queue, by crash and by clean

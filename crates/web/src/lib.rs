@@ -69,3 +69,9 @@ pub fn start() {
     panics::install();
     leptos::mount::mount_to_body(App);
 }
+
+#[cfg(test)]
+#[path = "../../../test-support/golden_history.rs"]
+mod golden_history;
+#[cfg(test)]
+use cookie_agent_protocol::StoredEvent;

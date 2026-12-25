@@ -33,7 +33,7 @@ attaching clients to it.
 | [`cookie skills`](#cookie-skills) | List the daemon's skills, refresh the official ones, and check skills |
 | [`cookie agents`](#cookie-agents) | List the daemon's agents, refresh the official ones, and check agent documents |
 | [`cookie update`](#cookie-update) | Replace this binary with the newest stable or nightly release |
-| [`cookie sessions`](#cookie-sessions) | Convert stored sessions to this build's history format, or print a session's tool groups and skills |
+| [`cookie sessions`](#cookie-sessions) | Print a session's tool groups and skills |
 | [`cookie mcp`](#cookie-mcp) | List MCP servers and authorize a remote one |
 
 `cookie --help`, and `--help` after any subcommand, prints clap's usage;
@@ -1081,27 +1081,12 @@ own binary: run `cookie update` there too. See
 cookie sessions <COMMAND> [--url <URL>] [--token <TOKEN>]
 ```
 
-Works on the session history this machine stores (`upgrade`, without a
-daemon), or asks a daemon about a session (`tools`).
+Asks a daemon about a session.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--url <URL>` | `[server] url`, else the local daemon | The daemon's client URL (`tools`). |
-| `--token <TOKEN>` | `[server] token` | The daemon's bearer token (`tools`; `COOKIE_DAEMON_TOKEN`). |
-
-#### `cookie sessions upgrade`
-
-```text
-cookie sessions upgrade
-```
-
-Moves the session store in `~/.cookie-agent` to this build's layout, as a
-daemon's start does, then converts every session to this build's history
-format, as opening each one would. The originals stay beside them as `events.jsonl.v<N>.bak`,
-and a session tree another cookie process holds is skipped. It works on the
-files directly, without a daemon. It prints a line per tree it converted or
-could not convert and a summary, and exits `1` when any session could not be
-converted. See [Sessions](../sessions/index.md).
+| `--url <URL>` | `[server] url`, else the local daemon | The daemon's client URL. |
+| `--token <TOKEN>` | `[server] token` | The daemon's bearer token (`COOKIE_DAEMON_TOKEN`). |
 
 #### `cookie sessions tools`
 

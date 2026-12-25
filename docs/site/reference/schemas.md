@@ -14,10 +14,10 @@ emit only their current version and reject unsupported versions.
 | Client protocol | [`version`](../schemas/client/version) | the same major |
 | Plugin protocol | [`version`](../schemas/plugin/version) | the same major |
 | Runtime protocol | [`version`](../schemas/runtime/version) | the same major |
-| Session history (events JSONL) | history format 8 | formats 7 and 8 as they are; older formats are converted |
+| Session history (events JSONL) | history format 9 | formats 7 to 9; others are refused |
 | Session metadata | unversioned | unversioned current shape |
-| Session store layout (`sessions/layout.json`) | 3 | 3; 2 is moved to 3 at daemon start, a newer one is refused |
-| Machine registry (`machines.json`) | 2 | 1 (read with no runtime records), 2 |
+| Session store layout (`sessions/layout.json`) | 3 | 3; a newer one is refused |
+| Machine registry (`machines.json`) | 2 | 2 |
 | Catalog cache | 2 | 2 |
 | Provider store | 3 | 3 |
 | Family recipe registry | 1 | 1 |

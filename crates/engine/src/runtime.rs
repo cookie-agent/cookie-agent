@@ -1245,14 +1245,6 @@ impl Engine {
         &self.inner.transfer_relay
     }
 
-    /// Starts the work the daemon does once it is ready: the history
-    /// conversion of the session trees the start left for the background.
-    pub fn start_background_work(&self) {
-        self.inner
-            .store
-            .start_deferred_conversion(&self.inner.status);
-    }
-
     /// The daemon's status, which the engine reports its slow work on and
     /// which clients see in `daemon.status`.
     #[must_use]

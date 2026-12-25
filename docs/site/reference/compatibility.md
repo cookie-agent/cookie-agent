@@ -3,7 +3,7 @@
 The client protocol, the plugin protocol, the runtime protocol, and session
 history carry a compatibility promise: a client, plugin, or runtime written
 against 1.x keeps working with every daemon that speaks 1.x, and a session
-log keeps opening in every later build. These are the rules every change to
+log written by 0.4.0 or later keeps opening in every later build. These are the rules every change to
 them follows. The [compatibility specification](../specs/compatibility-v1.md)
 gives the reasons; this page states the rules.
 
@@ -109,8 +109,7 @@ mark a breaking change as compatible.
   failure means the change breaks data an earlier build wrote or sent.
 - **A minor release that adds wire shapes records its own corpus directory**
   next to the earlier ones. A history format bump records
-  `history/<format>/` with its own recorder run, beside the older formats,
-  which keep testing their converters.
+  `history/<format>/` with its own recorder run, beside the older formats.
 
 ## Session history
 
@@ -126,18 +125,19 @@ mark a breaking change as compatible.
 - **The loader never recomputes what it can read.** Trust stored
   fingerprints, quarantine a record that fails a cross-event check instead of
   failing the open, keep size caps writer-only, and keep every record's raw
-  line so that a fork, a publish, or a conversion copies what this build did
-  not understand.
+  line so that a fork or a publish copies what this build did not
+  understand.
 - **Storage encodings stay on disk.** An encoding only the log holds, such
   as a tool result's display ranges of its output, is expanded when the log
   is read; nothing outside the engine meets it.
+- **0.4.0 reads history formats 7 and up, and from 0.4.0 on history stays
+  readable.** Logs of formats 1 to 6, and logs with no format, are refused
+  with an error that names the format, and stay on disk as they are.
 - **The history format bumps only for a change that cannot follow the
-  additive rules**, and every bump ships a converter:
-  `crates/engine_store/src/events/convert/v<N>_to_v<N+1>.rs`, a pure function over
-  the old log's JSON lines that never uses old Rust types, registered in
-  `CONVERTERS` and kept forever, so converters chain. Converters are the only
-  migrations allowed; nothing else upconverts, aliases, or migrates stored
-  or authored data. See [History formats](events.md#history-formats).
+  additive rules.** Every format since 7 keeps its reader, and a log reaches
+  a later format by an appended `history_format_raised`, never by being
+  rewritten. Nothing upconverts, aliases, or migrates stored or authored
+  data. See [History formats](events.md#history-formats).
 
 ## Configuration
 

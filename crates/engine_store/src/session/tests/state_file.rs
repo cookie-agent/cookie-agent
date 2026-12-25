@@ -38,7 +38,7 @@ fn golden_acp_tree(temporary: &tempfile::TempDir) -> (SessionId, SessionId) {
         .join("../engine/tests/fixtures/history")
         // Format 8's, which an owned open raises: the revert race below
         // cuts the raise and checks it comes back.
-        .join(cookie_agent_protocol::CONVERTED_HISTORY_FORMAT.to_string())
+        .join(cookie_agent_protocol::LEAN_HISTORY_FORMAT.to_string())
         .join("acp");
     let golden = fs::read_dir(scenario)
         .expect("the golden ACP scenario")

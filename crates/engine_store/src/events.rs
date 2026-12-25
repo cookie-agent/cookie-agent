@@ -88,6 +88,23 @@ pub enum EventLogError {
         event: Option<String>,
         history_format: Option<u32>,
     },
+    /// A cookie before 0.4.0 wrote this log, in a history format this build
+    /// does not read (`None`: from before history formats). It does not open,
+    /// and nothing changes it.
+    #[error(
+        "{} was written by an older cookie: {}, which this version cannot read (it reads \
+         history format {} and later)",
+        path.display(),
+        history_format.map_or_else(
+            || "it has no history format".to_owned(),
+            |format| format!("history format {format}"),
+        ),
+        cookie_agent_protocol::OLDEST_CURRENT_HISTORY_FORMAT
+    )]
+    UnsupportedHistoryFormat {
+        path: PathBuf,
+        history_format: Option<u32>,
+    },
     /// The log's sequence stops increasing at the record `seq`: that record
     /// and everything after it is not read, and the session can only be
     /// viewed.
@@ -130,9 +147,6 @@ pub struct EventLog {
     /// A read-only open found a torn final record and left it in the file;
     /// an owned open cuts it.
     torn_tail_ignored: bool,
-    /// A read-only open converted the log from an older history format in
-    /// memory; the file still holds the old one.
-    converted: bool,
     /// Why the log is render-only, when it is: it can be read and followed,
     /// but nothing appends to it.
     render_only: Option<RenderOnly>,
@@ -999,8 +1013,8 @@ fn scanned_cut_from(path: &Path, from: u64, through_seq: u64) -> Result<u64, Eve
 ///
 /// A line read into its record, its values in blobs read back or not, stays in
 /// the file only, which those rare readers read again (`Self::read`); a line no
-/// record reproduces (one this build skipped, quarantined, or repaired, or one
-/// of a log converted in memory) is kept here.
+/// record reproduces (one this build skipped, quarantined, or repaired) is kept
+/// here.
 #[derive(Clone, Default)]
 pub struct RawLines {
     /// The file the lines left in a file were read from.
@@ -1052,9 +1066,6 @@ impl std::fmt::Debug for RawLines {
 struct LoadedRaw {
     buffer: Vec<u8>,
     lines: Vec<LoadedLine>,
-    /// The buffer is not the file's bytes: an older history format was
-    /// converted in memory.
-    converted: bool,
 }
 
 struct LoadedLine {
@@ -1101,7 +1112,7 @@ impl RawLines {
             .into_iter()
             .map(|line| RawLine {
                 seq: line.seq,
-                bytes: if line.strict && !loaded.converted && has_record(line.seq) {
+                bytes: if line.strict && has_record(line.seq) {
                     RawBytes::InFile {
                         start: line.start as u64,
                         end: line.end as u64,
@@ -1857,7 +1868,6 @@ impl EventLog {
             buffered_artifact_owners: AtomicBool::new(false),
             read_only: false,
             torn_tail_ignored: false,
-            converted: false,
             render_only: None,
             write_capability: Some(capability),
             #[cfg(any(test, feature = "test-support"))]
@@ -2015,7 +2025,6 @@ impl EventLog {
             buffered_artifact_owners: AtomicBool::new(false),
             read_only,
             torn_tail_ignored: torn_tail && read_only,
-            converted: false,
             render_only: None,
             write_capability,
             #[cfg(any(test, feature = "test-support"))]
@@ -2044,8 +2053,7 @@ impl EventLog {
         Ok(log)
     }
 
-    /// Opens the log by reading it whole, as a damaged one or one of an older
-    /// history format has to be.
+    /// Opens the log by reading it whole, as a damaged one has to be.
     fn open_parsed(
         path: PathBuf,
         session_id: SessionId,
@@ -2061,14 +2069,6 @@ impl EventLog {
                 TornTail::Truncate
             },
         )?;
-        if loaded.converted && !read_only {
-            // An owned open comes after its tree was converted on disk under
-            // the tree's lock (`SessionStore::hold_tree`).
-            return corrupt(
-                &path,
-                "an older history format is converted when its session tree is taken",
-            );
-        }
         let records = loaded.records.into_iter().map(Arc::new).collect::<Vec<_>>();
         if !matches!(
             records.first().map(|record| &record.payload),
@@ -2111,7 +2111,6 @@ impl EventLog {
             buffered_artifact_owners: AtomicBool::new(false),
             read_only,
             torn_tail_ignored: loaded.torn_tail,
-            converted: loaded.converted,
             render_only: loaded.render_only,
             write_capability,
             #[cfg(any(test, feature = "test-support"))]
@@ -2258,7 +2257,6 @@ impl EventLog {
             buffered_artifact_owners: AtomicBool::new(false),
             read_only: false,
             torn_tail_ignored: false,
-            converted: false,
             render_only: None,
             write_capability: Some(capability),
             #[cfg(any(test, feature = "test-support"))]
@@ -2283,12 +2281,10 @@ impl EventLog {
 
     /// An owned log over the records this read-only log parsed, without
     /// reading the file again. `None` when the parse ignored a torn final
-    /// record, which an owned open has to cut from the file, or converted an
-    /// older history format in memory, which the tree's owner converts on
-    /// disk. The caller
+    /// record, which an owned open has to cut from the file. The caller
     /// proves the file is unchanged since the parse.
     pub fn owned_from_read_only(&self, capability: WriteCapability) -> Option<Arc<Self>> {
-        if !self.read_only || self.torn_tail_ignored || self.converted {
+        if !self.read_only || self.torn_tail_ignored {
             return None;
         }
         let storage = self.storage().clone();
@@ -2310,7 +2306,6 @@ impl EventLog {
             buffered_artifact_owners: AtomicBool::new(false),
             read_only: false,
             torn_tail_ignored: false,
-            converted: false,
             render_only: self.render_only.clone(),
             write_capability: Some(capability),
             #[cfg(any(test, feature = "test-support"))]
@@ -2590,16 +2585,12 @@ impl EventLog {
     /// can have one (`docs/site/specs/forever-sessions.md` section 3.2): the file
     /// holds what it lets go of, so a log still buffered, and one whose records
     /// are not the file's stay whole. A read-only log has what it opened with:
-    /// one that read itself whole has a reason, damage or an older format, and
+    /// one that read itself whole has a reason, damage, and
     /// no appends move its tip. An open that did not read a log whole holds only
     /// its window ([`state_file`]). `narrow` is how: at an ACP agent's committed
     /// turn, at a native model's checkpoint, or both as a log opens.
     fn narrow(&self, storage: &mut EventStorage, narrow: impl FnOnce(&mut EventStorage)) {
-        if self.read_only
-            || self.converted
-            || self.render_only.is_some()
-            || !self.persisted.load(Ordering::Acquire)
-        {
+        if self.read_only || self.render_only.is_some() || !self.persisted.load(Ordering::Acquire) {
             return;
         }
         #[cfg(any(test, feature = "test-support"))]
@@ -2970,13 +2961,6 @@ impl EventLog {
         }
     }
 
-    /// Whether a read-only open converted the log from an older history
-    /// format in memory: its records and lines are not the file's.
-    #[must_use]
-    pub fn is_converted(&self) -> bool {
-        self.converted
-    }
-
     /// Whether the log takes no appends: a newer build wrote a state event
     /// this one cannot continue from, or its sequence breaks.
     #[must_use]
@@ -3073,10 +3057,8 @@ impl EventLog {
             .lock()
             .expect("validation lock poisoned")
             .let_go;
-        let reopens = !self.read_only
-            && !self.converted
-            && self.render_only.is_none()
-            && self.persisted.load(Ordering::Acquire);
+        let reopens =
+            !self.read_only && self.render_only.is_none() && self.persisted.load(Ordering::Acquire);
         if self.storage().window.is_none() && !(let_go && reopens) {
             return;
         }
@@ -6891,8 +6873,6 @@ struct LoadedEvents {
     lines: LineIndex,
     /// The file ended in a partial record, cut or ignored per [`TornTail`].
     torn_tail: bool,
-    /// The log was converted from an older history format in memory.
-    converted: bool,
     diagnostics: Vec<EventLoadDiagnostic>,
     validation_taint: ValidationTaint,
     next_seq: u64,
@@ -6919,66 +6899,30 @@ pub(crate) fn is_lean_creation(creation: &EventPayload) -> bool {
     )
 }
 
-/// Checks the history format `session_created` declares. A log without one
-/// predates history formats; a newer one needs a newer build. An older one
-/// was converted before it got here, unless no conversion from it exists.
-fn check_history_format(path: &Path, creation: Option<&Value>) -> Result<(), EventLogError> {
-    let Some(format) = creation
-        .and_then(|creation| creation.get("history_format"))
+/// The history format `creation`, a `session_created` payload, declares.
+pub(crate) fn declared_history_format(creation: &Value) -> Option<u32> {
+    creation
+        .get("history_format")
         .and_then(Value::as_u64)
-    else {
-        return corrupt_value(
-            path,
-            "SessionCreated is unsupported or corrupt: the log has no history format",
-        );
-    };
-    let format = u32::try_from(format).unwrap_or(u32::MAX);
-    if cookie_agent_protocol::is_current_history_format(format) {
-        return Ok(());
-    }
-    match format.cmp(&cookie_agent_protocol::HISTORY_FORMAT) {
-        std::cmp::Ordering::Equal => Ok(()),
-        std::cmp::Ordering::Greater => Err(EventLogError::RequiresNewerEngine {
-            path: path.to_owned(),
-            event: None,
-            history_format: Some(format),
-        }),
-        std::cmp::Ordering::Less => corrupt_value(
-            path,
-            format!(
-                "SessionCreated is unsupported or corrupt: history format {format} has no \
-                 conversion to {}",
-                cookie_agent_protocol::HISTORY_FORMAT
-            ),
-        ),
-    }
+        .map(|format| u32::try_from(format).unwrap_or(u32::MAX))
 }
 
-/// The bytes of `bytes`'s log in this build's history format: converted when
-/// its first line declares an older format a conversion exists from, else
-/// as they are, for the loader to judge. A conversion's blobs stay in
-/// memory, where the loader reads them back from.
-fn in_current_format(
-    path: &Path,
-    bytes: Vec<u8>,
-) -> Result<(Vec<u8>, Option<blobs::Blobs>), EventLogError> {
-    let first = bytes
-        .split(|byte| *byte == b'\n')
-        .find(|line| !line.is_empty())
-        .and_then(|line| serde_json::from_slice::<Value>(line).ok());
-    match first.as_ref().and_then(convert::history_format) {
-        Some(format) if convert::convertible(format) => {
-            let folder = blobs::tree_blob_dir(path);
-            let converted =
-                convert::convert_bytes(format, &bytes, Some(&folder)).map_err(|error| {
-                    EventLogError::Corrupt {
-                        path: path.to_owned(),
-                        message: error.to_string(),
-                    }
-                })?;
-            Ok((converted.log, Some(converted.moved)))
+/// Checks the history format the log at `path` declares: a newer one needs a
+/// newer build, and an older one, or none, is not read any more.
+pub(crate) fn check_history_format(path: &Path, format: Option<u32>) -> Result<(), EventLogError> {
+    match format {
+        Some(format) if cookie_agent_protocol::is_current_history_format(format) => Ok(()),
+        Some(format) if format > cookie_agent_protocol::HISTORY_FORMAT => {
+            Err(EventLogError::RequiresNewerEngine {
+                path: path.to_owned(),
+                event: None,
+                history_format: Some(format),
+            })
         }
-        _ => Ok((bytes, None)),
+        history_format => Err(EventLogError::UnsupportedHistoryFormat {
+            path: path.to_owned(),
+            history_format,
+        }),
     }
 }
 
@@ -7046,16 +6990,8 @@ fn load_event_jsonl_in_place(
     #[cfg(any(test, feature = "test-support"))]
     EVENT_LOG_PARSES.with(|parses| parses.set(parses.get() + 1));
     let (bytes, torn) = read_complete_jsonl(path, torn_tail)?;
-    let (bytes, converted_blobs) = in_current_format(path, bytes)?;
-    let converted = converted_blobs.is_some();
     let blob_dir = blobs::tree_blob_dir(path);
-    let mut fetch = |digest: &str| match converted_blobs
-        .as_ref()
-        .and_then(|converted| converted.get(digest))
-    {
-        Some(bytes) => Ok(bytes.clone()),
-        None => blobs::read(&blob_dir, digest),
-    };
+    let mut fetch = |digest: &str| blobs::read(&blob_dir, digest);
     let mut lines = LineIndex {
         len: bytes.len() as u64,
         ..LineIndex::default()
@@ -7078,8 +7014,7 @@ fn load_event_jsonl_in_place(
         .filter(|line| !line.is_empty())
         .enumerate()
     {
-        let start = (!converted).then(|| line_start(line));
-        let read = reader.read(index, line, start, &mut fetch)?;
+        let read = reader.read(index, line, Some(line_start(line)), &mut fetch)?;
         if let Some((seq, strict)) = read.sequenced {
             lines.note(seq, line_start(line));
             raw.push(raw_line(seq, line, strict));
@@ -7104,11 +7039,9 @@ fn load_event_jsonl_in_place(
         raw: LoadedRaw {
             buffer: bytes,
             lines: raw,
-            converted,
         },
         lines,
         torn_tail: torn,
-        converted,
         diagnostics: reader.diagnostics,
         validation_taint: reader.validation_taint,
         next_seq: observed_tip.saturating_add(1).max(1),
@@ -7310,7 +7243,12 @@ impl<'a> LineReader<'a> {
         // Envelope members this build does not know are ignored, on the
         // first line too: they carry what a newer build added.
         if index == 0 {
-            check_history_format(path, object.get("payload"))?;
+            let Some(creation) = object.get("payload").filter(|payload| {
+                payload.get("type").and_then(Value::as_str) == Some("session_created")
+            }) else {
+                return corrupt_value(path, "the first record is not a session_created");
+            };
+            check_history_format(path, declared_history_format(creation))?;
         }
         if let Some(tag) = object
             .get("payload")
@@ -8620,8 +8558,6 @@ pub fn prompt_block_texts(
         })
         .collect()
 }
-
-pub mod convert;
 
 #[cfg(test)]
 mod tests;

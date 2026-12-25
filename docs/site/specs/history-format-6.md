@@ -1,5 +1,10 @@
 # History format 6: artifact ownership
 
+> Since 2026-12-24 the converter and the ownership migration described here
+> are gone, and logs of format 6 and older are refused ([compatibility
+> v1](compatibility-v1.md) section 8.7). Every tree of format 7 and up is
+> sealed as it is created.
+
 Format 6 makes a storage-only break. A writer must maintain a tree's artifact
 owners as it changes the tree. A format-5 writer cannot honor that invariant,
 so format 6 is not an additive change even though the events and client,

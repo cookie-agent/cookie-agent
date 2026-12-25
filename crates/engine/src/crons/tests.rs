@@ -617,76 +617,23 @@ fn the_store_round_trips_and_refuses_unknown_fields() {
     assert!(CronStore::open(directory.path()).is_err());
 }
 
-/// A version-2 file's pin loses its `variant`, one without a variant and a
-/// template without a pin load as they were, and the file is version 3 at
-/// its next change (`docs/site/specs/delegate-model-effort.md` section 10).
+/// A file of an older version is refused, naming its version, and stays as it
+/// is.
 #[test]
-fn a_version_2_store_loses_its_pins_variants_and_is_written_as_version_3() {
+fn an_older_store_is_refused_and_left_as_it_is() {
     let directory = tempfile::tempdir().expect("temporary directory");
-    let store = CronStore::open(directory.path()).expect("no file yet");
-    let new_job = |id: &str, model: Option<cookie_agent_protocol::JobModel>| {
-        let mut saved = job(id, StoredSchedule::Cron("0 3 * * *".into()));
-        saved.target = StoredTarget::New(
-            cookie_agent_protocol::CronTemplate {
-                model,
-                ..cookie_agent_protocol::CronTemplate::for_agent("primary".parse().unwrap())
-            }
-            .into(),
-        );
-        saved
-    };
-    let pin = |model: &str| {
-        Some(cookie_agent_protocol::JobModel {
-            model: Some(model.to_owned()),
-            effort: None,
-        })
-    };
-    store
-        .mutate(|jobs| {
-            jobs.push(new_job("cron_aaaaaaa1", pin("openai/gpt-6.2-sol")));
-            jobs.push(new_job("cron_aaaaaaa2", pin("openai/gpt-6.2-sol")));
-            jobs.push(new_job("cron_aaaaaaa3", None));
-            Ok(())
-        })
-        .expect("written");
     let path = directory.path().join(super::CRONS_FILE);
-    let mut value: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&path).expect("file")).expect("json");
-    assert_eq!(value["version"], 3);
-    value["version"] = serde_json::json!(2);
-    value["jobs"][0]["target"]["new"]["model"]["variant"] = serde_json::json!("high");
-    std::fs::write(&path, serde_json::to_vec(&value).expect("json")).expect("rewritten");
-
-    let reopened = CronStore::open(directory.path()).expect("a version-2 file loads");
-    let models = reopened
-        .jobs()
-        .iter()
-        .map(|job| {
-            job.target
-                .template()
-                .and_then(|template| template.model.clone())
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(
-        models,
-        [pin("openai/gpt-6.2-sol"), pin("openai/gpt-6.2-sol"), None]
-    );
-    // Still version 2 on disk until something changes.
-    let on_disk: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&path).expect("file")).expect("json");
-    assert_eq!(on_disk["version"], 2);
-    reopened
-        .mutate(|jobs| {
-            jobs[2].prompt = "Changed.".into();
-            Ok(())
-        })
-        .expect("written");
-    let on_disk: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&path).expect("file")).expect("json");
-    assert_eq!(on_disk["version"], 3);
-    assert!(
-        on_disk["jobs"][0]["target"]["new"]["model"]
-            .get("variant")
-            .is_none()
-    );
+    for version in [1, 2] {
+        let older = format!(r#"{{"version":{version},"jobs":[]}}"#);
+        std::fs::write(&path, &older).expect("written");
+        let Err(error) = CronStore::open(directory.path()) else {
+            panic!("version {version} opened");
+        };
+        let error = error.to_string();
+        assert!(
+            error.contains(&format!("version {version} is not 3")),
+            "{error}"
+        );
+        assert_eq!(std::fs::read_to_string(&path).expect("file"), older);
+    }
 }

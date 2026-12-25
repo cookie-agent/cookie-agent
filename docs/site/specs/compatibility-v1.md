@@ -20,8 +20,7 @@ four surfaces carry a compatibility promise:
 3. **Clients** (the TUI, the CLI, a future HTML client, third-party clients)
    written against client protocol 1.x likewise.
 4. **Session history** keeps loading when new events and fields are added,
-   and a log written under an earlier history format is converted when a
-   newer build opens it.
+   and in every later build once 0.4.0 is out (section 8.7 as amended).
 
 The same change lands three features. Each one replaces an existing field,
 so each must land before the freeze:
@@ -569,6 +568,15 @@ follows:
 
 The history format bumps only when a change cannot follow 8.4's additive
 rules.
+
+> **Amended 2026-12-24 (user):** the converters are gone. Nobody but the
+> author ran a build before 0.4.0, and no log of format 6 or older is left.
+> Cookie 0.4.0 reads history formats 7 and up, and from 0.4.0 on history stays
+> readable. A log of a lower format, or of none, fails to open with an error
+> that says so and is left untouched, and `cookie sessions upgrade` is removed.
+> Formats since 7 are raised by an appended record, not rewritten. The rest of
+> this section, and the notes on format 1 to 7 converters in section 15,
+> record what was built before.
 
 **Converters** are pure functions from the old log's JSON lines to new lines.
 They never use old Rust types. Each lives in
@@ -2761,8 +2769,7 @@ the three protocol versions change.
 `delegation_reserved` drop their agent snapshots, and the setting events
 are no longer written. A format-8 reader would find no agent where it
 requires one, so the format bumps, and `sessions/layout.json` records
-format 9, so a format-8 build refuses the store. No log is converted and
-the converter chain still ends at format 8: a log of format 7 or 8 that a
+format 9, so a format-8 build refuses the store. No log is converted: a log of format 7 or 8 that a
 format-9 build opens for writing gets its `settings.json` from its setting
 events and then `history_format_raised`, after which it reads as format 9.
 A read-only open derives the settings in memory. Client protocol 6.0.0 and

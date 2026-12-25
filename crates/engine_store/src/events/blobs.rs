@@ -47,11 +47,8 @@ use cookie_agent_protocol::EventPayload;
 use serde_json::{Map, Value};
 use sha2::{Digest as _, Sha256};
 
-/// A tree's blobs, beside its root's log. It replaced `artifacts/`.
+/// A tree's blobs, beside its root's log.
 pub const BLOBS_DIR: &str = "blobs";
-/// Where a tree kept its artifacts before history format 2: a tree that was
-/// not converted yet (one another process holds) is read from there.
-pub const LEGACY_ARTIFACTS_DIR: &str = "artifacts";
 /// A tool result's output longer than this moves to a blob.
 pub const OUTPUT_BLOB_MIN_BYTES: usize = 8 * 1024;
 /// How much of a moved output the record keeps.
@@ -65,8 +62,7 @@ const URI_PREFIX: &str = "artifact://sha256/";
 /// string, a quote is escaped.
 const MARKER: &[u8] = b"_blob\":\"artifact://sha256/";
 
-/// Blobs a conversion produced in memory, by digest, until they are written
-/// or, for a read-only open, read back.
+/// Blobs in memory, by digest, until they are written.
 pub type Blobs = HashMap<String, Vec<u8>>;
 
 /// The `blobs/` folder of the tree the log at `log` belongs to: beside the
@@ -324,15 +320,6 @@ pub fn reference_stored_images(value: &mut Value, stored: &mut dyn FnMut(&str) -
         }
         _ => false,
     }
-}
-
-/// `metadata.acp.raw_output` of a tool result.
-#[must_use]
-pub fn acp_raw_output(result: &mut Value) -> Option<&mut Value> {
-    result
-        .get_mut("metadata")?
-        .get_mut("acp")?
-        .get_mut("raw_output")
 }
 
 /// Whether `name` is a blob's name: 64 lowercase hex digits.

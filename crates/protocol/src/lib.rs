@@ -321,3 +321,7 @@ pub use workspace_usage::*;
 mod goal_producer_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../../test-support/golden_history.rs"]
+mod golden_history;

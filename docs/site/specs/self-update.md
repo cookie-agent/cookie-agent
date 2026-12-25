@@ -93,8 +93,7 @@ two nightlies of the same `0.4.0` apart.
 cookie update [--check] [--channel stable|nightly] [--version <tag>] [--force]
 ```
 
-`upgrade` is a visible clap alias. `cookie sessions upgrade` is a different
-subcommand under `sessions`, so the two do not collide.
+`upgrade` is a visible clap alias.
 
 | Flag | Meaning |
 |---|---|

@@ -3154,6 +3154,10 @@ mod tests;
 #[cfg(test)]
 mod compaction_row_tests;
 
+#[cfg(test)]
+#[path = "../../../test-support/golden_history.rs"]
+mod golden_history;
+
 /// The error row for an MCP server that is unavailable to a session.
 pub(crate) fn mcp_failure_notice(failure: &cookie_agent_protocol::McpServerFailure) -> String {
     match &failure.workspace {

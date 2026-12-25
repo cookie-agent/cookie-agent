@@ -213,85 +213,37 @@ fn a_cold_answer_of_a_log_without_a_cache_parses_it_and_writes_one() {
     assert_eq!(store.log_open_count(id), opens + 1);
 }
 
-/// The `coding` golden history as history format 1 wrote it: three runs,
-/// tool calls, and a 66 KB tool result.
-const CODING_V1: &str = include_str!(
-    "../../../../engine/tests/fixtures/history/1/coding/01a152fa-2785-7822-b056-5a3ad818855f/events.jsonl"
-);
-
-/// The format-1 `coding` history with an ACP agent's live state among its
-/// events (a presentation after each call starts, a context use after each
-/// attempt starts), converted to history format 2 in `dir`, the folder of
-/// its root: a log with values in `blobs/` and `record_omitted` records.
-fn converted_coding(dir: &Path) -> (SessionId, std::path::PathBuf) {
-    let events = CODING_V1
-        .lines()
-        .map(|line| serde_json::from_str::<cookie_agent_protocol::StoredEvent>(line).unwrap())
-        .collect::<Vec<_>>();
-    let id = events[0].session_id;
-    let mut mixed = Vec::new();
-    for event in events {
-        let live = match &event.payload {
-            EventPayload::ToolCallStarted { start } => {
-                Some(cookie_agent_protocol::AcpSessionUpdate {
-                    tool_presentation: Some(cookie_agent_protocol::AcpToolPresentation {
-                        tool_call_id: start.tool_call_id,
-                        presentation: cookie_agent_protocol::PreparedPresentation::new(
-                            SafeDisplayText::new("a call, refined").unwrap(),
-                            None,
-                        ),
-                    }),
-                    ..Default::default()
-                })
+/// A copy in `dir`, the folder of its root, of the `coding` golden history of
+/// format 7: tool calls, and values in `blobs/`.
+fn golden_coding(dir: &Path) -> (SessionId, std::path::PathBuf) {
+    const ID: &str = "01a267da-8656-72f1-a023-3efdf0fed704";
+    let golden = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../engine/tests/fixtures/history/7/coding")
+        .join(ID);
+    for folder in ["", crate::events::blobs::BLOBS_DIR] {
+        create_private_test_dir_all(&dir.join(folder));
+        for entry in fs::read_dir(golden.join(folder)).expect("the golden tree") {
+            let entry = entry.expect("an entry");
+            if entry.path().is_file() {
+                write_private_test_file(
+                    &dir.join(folder).join(entry.file_name()),
+                    fs::read(entry.path()).expect("a golden file"),
+                );
             }
-            EventPayload::ModelAttemptStarted { .. } => {
-                Some(cookie_agent_protocol::AcpSessionUpdate {
-                    context: Some(cookie_agent_protocol::AcpContextUsage {
-                        used: event.seq * 100,
-                        size: Some(200_000),
-                    }),
-                    ..Default::default()
-                })
-            }
-            _ => None,
-        };
-        let template = event.clone();
-        mixed.push(event);
-        if let Some(update) = live {
-            mixed.push(cookie_agent_protocol::StoredEvent {
-                payload: EventPayload::AcpSessionUpdated { update },
-                ..template
-            });
         }
     }
-    let mut log = String::new();
-    for (index, mut event) in mixed.into_iter().enumerate() {
-        event.seq = index as u64 + 1;
-        log.push_str(
-            &cookie_agent_protocol::write_stored_history(|| serde_json::to_string(&event)).unwrap(),
-        );
-        log.push('\n');
-    }
-    create_private_test_dir_all(dir);
-    write_private_test_file(&dir.join(EVENTS_FILE), &log);
-    // A view cache of the old log goes with the conversion.
-    write_private_test_file(&dir.join(VIEW_FILE), b"{}");
-    let conversion = super::super::convert::convert_tree(id, dir).expect("conversion");
-    assert_eq!(conversion.converted.len(), 1);
-    assert!(
-        !dir.join(VIEW_FILE).exists(),
-        "the conversion drops the view cache"
-    );
-    (id, dir.join(EVENTS_FILE))
+    (
+        ID.parse().expect("the golden session's ID"),
+        dir.join(EVENTS_FILE),
+    )
 }
 
 #[test]
-fn a_format_2_log_read_from_any_line_is_the_loaders_and_answers_the_same_window() {
+fn a_log_with_blobs_read_from_any_line_is_the_loaders_and_answers_the_same_window() {
     let temporary = private_tempdir();
     let dir = temporary.path().join("root");
-    let (id, path) = converted_coding(&dir);
-    let text = fs::read_to_string(&path).expect("converted log");
-    assert!(text.contains("\"record_omitted\""), "live state is omitted");
+    let (id, path) = golden_coding(&dir);
+    let text = fs::read_to_string(&path).expect("golden log");
     assert!(text.contains("_blob\""), "values moved to blobs");
 
     // Read whole, so it knows where every line starts: a native window would

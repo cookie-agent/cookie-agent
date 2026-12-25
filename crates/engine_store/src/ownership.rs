@@ -7,13 +7,12 @@ use std::{
     },
 };
 
-/// Lock file name in the unix layout, `<root-dir>/owner.lock`. The same name
-/// inside a child directory is a legacy artifact this build sweeps away.
+/// Lock file name in the unix layout, `<root-dir>/owner.lock`.
 pub const OWNER_LOCK_FILE: &str = "owner.lock";
 #[cfg(windows)]
 const OWNER_LOCK_EXTENSION: &str = OWNER_LOCK_FILE;
-/// Sidecar suffix in the Windows layout, `<root-id>.owner.lock`. A sidecar
-/// inside `subagents/` is a legacy artifact this build sweeps away.
+/// Sidecar suffix in the Windows layout, `<root-id>.owner.lock`.
+#[cfg(any(test, feature = "test-support"))]
 pub const OWNER_LOCK_SUFFIX: &str = ".owner.lock";
 
 #[derive(Debug)]
@@ -92,10 +91,6 @@ pub fn owner_lock_path(root_dir: &Path) -> PathBuf {
 }
 
 /// Whether `path` is a root tree's ownership lock in either platform layout.
-///
-/// A lock filed inside a `subagents/` directory is a legacy per-child artifact
-/// and is deliberately not recognized: this build never writes one, and the
-/// tree load removes the ones an older build left behind.
 #[cfg(any(test, feature = "test-support"))]
 pub fn is_owner_lock_path(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
@@ -108,18 +103,10 @@ pub fn is_owner_lock_path(path: &Path) -> bool {
         return session_dir
             .file_name()
             .and_then(|name| name.to_str())
-            .is_some_and(is_canonical_uuid)
-            && !is_subagents_dir(session_dir.parent());
+            .is_some_and(is_canonical_uuid);
     }
     name.strip_suffix(OWNER_LOCK_SUFFIX)
         .is_some_and(is_canonical_uuid)
-        && !is_subagents_dir(path.parent())
-}
-
-#[cfg(any(test, feature = "test-support"))]
-fn is_subagents_dir(path: Option<&Path>) -> bool {
-    path.and_then(Path::file_name)
-        .is_some_and(|name| name == crate::session::SUBAGENTS_DIR)
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -254,21 +241,6 @@ mod tests {
             Path::new("sessions").join("0198a5d442167c7383856954cb683af1.owner.lock"),
             Path::new("sessions").join("0198A5D4-4216-7C73-8385-6954CB683AF1.owner.lock"),
             Path::new("sessions").join(format!("{id}.not-owner.lock")),
-        ] {
-            assert!(!is_owner_lock_path(&path), "accepted {path:?}");
-        }
-    }
-
-    /// Only roots are locked, so neither legacy per-child layout is an
-    /// ownership lock this build recognizes.
-    #[test]
-    fn legacy_child_lock_layouts_are_not_owner_locks() {
-        let root = "0198a5d4-4216-7c73-8385-6954cb683af1";
-        let child = "0198a5d4-4216-7c73-8385-6954cb683af2";
-        let subagents = Path::new("sessions").join(root).join("subagents");
-        for path in [
-            subagents.join(child).join("owner.lock"),
-            subagents.join(format!("{child}.owner.lock")),
         ] {
             assert!(!is_owner_lock_path(&path), "accepted {path:?}");
         }

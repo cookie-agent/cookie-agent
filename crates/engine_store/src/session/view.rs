@@ -320,7 +320,7 @@ pub(super) fn write_view(
     log: &EventLog,
     written: Option<ViewStart>,
 ) -> Result<Option<ViewStart>, SessionError> {
-    if !log.is_persisted() || log.is_render_only() || log.is_converted() {
+    if !log.is_persisted() || log.is_render_only() {
         return Ok(None);
     }
     let cuts = log.cut_count();

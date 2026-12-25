@@ -422,8 +422,7 @@ impl SessionStore {
     }
 
     /// `lock_mutation` keeps local writer authority and placement stable.
-    /// For cold roots take only the advisory lock, not `hold_tree` (which
-    /// may convert history). Never treat pending publication/adoption as
+    /// For cold roots take only the advisory lock, not `hold_tree`. Never treat pending publication/adoption as
     /// complete authority, even if some of the files are already visible.
     fn lock_artifact_tree(
         &self,
@@ -591,7 +590,7 @@ impl Reachability {
     }
 
     fn is_current(&self, dir: &Path) -> Result<bool, SessionError> {
-        let logs = super::convert::artifact_owner_logs(dir)?;
+        let logs = super::artifact_seal::artifact_owner_logs(dir)?;
         if logs.len() != self.members.len() {
             return Ok(false);
         }
@@ -614,7 +613,7 @@ impl Reachability {
         // Validate every member once per page, never per candidate. The
         // aggregate updates only for changed members, and each digest lookup
         // below is independent of tree size or the count of live owners.
-        let logs: HashSet<_> = super::convert::artifact_owner_logs(dir)?
+        let logs: HashSet<_> = super::artifact_seal::artifact_owner_logs(dir)?
             .into_iter()
             .collect();
         self.members.retain(|log, owners| {

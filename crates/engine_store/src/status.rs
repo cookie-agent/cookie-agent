@@ -12,7 +12,7 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
-use cookie_agent_protocol::{DaemonPhase, DaemonStatus, DaemonTask, JsonRpcError, TaskProgress};
+use cookie_agent_protocol::{DaemonPhase, DaemonStatus, DaemonTask, JsonRpcError};
 use tokio::sync::watch;
 
 /// The daemon's status, shared by everything that reports to it.
@@ -260,33 +260,6 @@ pub struct StatusTask {
 }
 
 impl StatusTask {
-    /// Sets how much there is to do, in `unit`s ("trees"), and starts the
-    /// count at zero.
-    pub fn set_total(&self, total: u64, unit: impl Into<String>) {
-        let unit = unit.into();
-        self.board.update(&self.id, |task| {
-            task.progress = Some(TaskProgress {
-                done: 0,
-                total: Some(total),
-                unit: Some(unit),
-            });
-            true
-        });
-    }
-
-    /// Counts `done` more done.
-    pub fn advance(&self, done: u64) {
-        self.board.update(&self.id, |task| {
-            let progress = task.progress.get_or_insert(TaskProgress {
-                done: 0,
-                total: None,
-                unit: None,
-            });
-            progress.done = progress.done.saturating_add(done);
-            true
-        });
-    }
-
     /// Says what the task is on now, or nothing.
     pub fn set_detail(&self, detail: Option<String>) {
         self.board.update(&self.id, |task| {
@@ -328,12 +301,10 @@ mod tests {
     use super::StatusBoard;
 
     #[test]
-    fn a_task_reports_progress_and_leaves_the_list_when_dropped() {
+    fn a_task_reports_its_detail_and_leaves_the_list_when_dropped() {
         let board = StatusBoard::new(DaemonPhase::Starting);
         let mut changes = board.subscribe();
         let task = board.start("Moving sessions", true);
-        task.set_total(3, "trees");
-        task.advance(2);
         task.set_detail(Some("2026-10".into()));
         let status = changes.borrow_and_update().clone();
         assert_eq!(status.phase, DaemonPhase::Starting);
@@ -343,9 +314,6 @@ mod tests {
         assert_eq!(listed.label, "Moving sessions");
         assert!(listed.blocking);
         assert_eq!(listed.detail.as_deref(), Some("2026-10"));
-        let progress = listed.progress.as_ref().expect("progress");
-        assert_eq!((progress.done, progress.total), (2, Some(3)));
-        assert_eq!(progress.unit.as_deref(), Some("trees"));
         drop(task);
         assert!(changes.has_changed().expect("board alive"));
         assert!(board.status().tasks.is_empty());

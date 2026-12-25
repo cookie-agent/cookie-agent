@@ -237,7 +237,7 @@ fn golden_coding_tree(temporary: &tempfile::TempDir) -> SessionId {
     let store = store_in(temporary);
     let golden = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../engine/tests/fixtures/history")
-        .join(cookie_agent_protocol::CONVERTED_HISTORY_FORMAT.to_string())
+        .join(cookie_agent_protocol::LEAN_HISTORY_FORMAT.to_string())
         .join("coding/01a276c0-6d2a-7303-93a7-7994c35c96c6");
     let root = "01a276c0-6d2a-7303-93a7-7994c35c96c6".parse().unwrap();
     super::state_file::copy_directory(&golden, &store.path_for(SessionLocation::Root, root));
@@ -370,7 +370,7 @@ fn a_current_layout_of_format_eight_is_stamped_without_touching_a_log() {
         .join(LAYOUT_MARKER_FILE);
     let mut layout: serde_json::Value =
         serde_json::from_slice(&fs::read(&marker).unwrap()).unwrap();
-    layout["history_format"] = serde_json::json!(cookie_agent_protocol::CONVERTED_HISTORY_FORMAT);
+    layout["history_format"] = serde_json::json!(cookie_agent_protocol::LEAN_HISTORY_FORMAT);
     fs::write(&marker, serde_json::to_vec(&layout).unwrap()).unwrap();
 
     let store = store_in(&temporary);

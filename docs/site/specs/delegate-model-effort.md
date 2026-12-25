@@ -465,7 +465,8 @@ only when the task needs it. A `max_effort` cap or the model in the
   load without; mapping the variant to its band's middle would keep the
   level but need the catalog at load. The client protocol's template
   `model` changes the same way; older clients are not accommodated
-  (user, 2026-12-17).
+  (user, 2026-12-17). Since 2026-12-24 the converter is gone: a file of
+  version 1 or 2 is refused and left as it is.
 
 ## 11. Decisions (2026-12-17)
 

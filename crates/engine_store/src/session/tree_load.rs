@@ -181,7 +181,6 @@ impl SavedChild {
         if projection.runs.len() > Self::MAX_RUNS
             || projection.usage_rollup.by_model.len() > Self::MAX_MODELS
             || !Self::eligible_meta(&projection.meta, projection.meta.session_id)
-            || projection.log.is_converted()
             || projection.log.is_render_only()
             || !projection.log.diagnostics().is_empty()
             || projection
@@ -967,9 +966,6 @@ impl SessionStore {
     fn harvest_tree(&self, root: SessionId, use_recovery: bool) -> Result<TreeFold, SessionError> {
         let mut fold = TreeFold::for_root(root);
         let _reads = TreeLoadReads::begin();
-        // Ownership is the tree's: the root's lock is the only one this build
-        // keeps, so the load pass is where an older build's per-child locks go.
-        self.remove_legacy_child_locks(root);
         // The root log belongs to the tree's one pass too: its delegation
         // records, grants, producer state, and facts as a parent arrive with
         // the tree rather than from a work-dir-wide scan (tree-local C1).

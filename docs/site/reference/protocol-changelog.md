@@ -102,8 +102,8 @@ the daemon must be updated with it.
   fire or request; `effort` is an integer from 0 to 100 laid over each model's
   own levels, and `variant` is gone ([delegate_subagent's model and
   effort](../specs/delegate-model-effort.md) section 8). The daemon stores both
-  in `crons.json` and `webhooks.json` version 3 and drops a stored pin's
-  `variant` when it first reads an older file. The event log carries no
+  in `crons.json` and `webhooks.json` version 3 and refuses an older
+  file. The event log carries no
   template, so events and the plugin protocol are unchanged.
 
 ## 4.12.0

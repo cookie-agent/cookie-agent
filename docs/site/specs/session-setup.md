@@ -239,8 +239,8 @@ leaves each log as it is until it is first opened for writing:
 - **A read-only open** derives the settings in memory and writes nothing.
 - **A revert or a fork** whose cut falls before the record appends it again
   after the cut, with the settings the session already has.
-- **A log of format 6 or older** converts to format 8 (the record
-  converters stop there) and is then raised like any other.
+- **A log of format 6 or older** is refused and left as it is (since
+  2026-12-24; [compatibility v1](compatibility-v1.md) section 8.7).
 - **A session not opened since the upgrade** lists with what its `metadata`
   cache held, without `settings`, until it is opened for writing.
 

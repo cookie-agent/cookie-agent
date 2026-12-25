@@ -36,10 +36,8 @@ mod tests;
 
 /// The registry's file in the data root.
 pub(crate) const REGISTRY_FILE: &str = "machines.json";
-/// The registry format this build writes.
+/// The one registry format this build reads and writes.
 const REGISTRY_VERSION: u32 = 2;
-/// The format before runtime records, which this build reads with none.
-const RECORDLESS_VERSION: u32 = 1;
 /// The name of a machine whose host name leaves nothing usable.
 const UNNAMED_HOST: &str = "machine";
 
@@ -50,7 +48,7 @@ struct RegistryFile {
     version: u32,
     machines: Vec<Machine>,
     /// What the registry remembers of each runtime it saw connected, in
-    /// runtime ID order. Version 1 has none.
+    /// runtime ID order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     remembered: Vec<RuntimeRecord>,
 }
@@ -332,19 +330,11 @@ fn unique_name(machines: &[Machine], base: &str) -> MachineName {
 /// Checks what [`RegistryFile`] cannot say in its types: one format, unique
 /// names, and each machine ID and runtime ID on at most one machine.
 fn validate(file: &RegistryFile) -> Result<(), String> {
-    match file.version {
-        REGISTRY_VERSION => {}
-        RECORDLESS_VERSION if file.remembered.is_empty() => {}
-        RECORDLESS_VERSION => {
-            return Err(format!(
-                "version {RECORDLESS_VERSION} has no `remembered` runtimes"
-            ));
-        }
-        version => {
-            return Err(format!(
-                "version {version} is not a registry version this build reads ({RECORDLESS_VERSION} or {REGISTRY_VERSION})"
-            ));
-        }
+    if file.version != REGISTRY_VERSION {
+        return Err(format!(
+            "version {} is not {REGISTRY_VERSION}, the registry version this build reads",
+            file.version
+        ));
     }
     let mut remembered = BTreeSet::new();
     for record in &file.remembered {

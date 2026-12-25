@@ -393,16 +393,15 @@ enum Command {
     /// or nightly.
     #[command(visible_alias = "upgrade")]
     Update(update::UpdateArgs),
-    /// Manage the session history this machine stores, or show a
-    /// session's tool groups and skills.
+    /// Show a session's tool groups and skills.
     Sessions {
         #[command(subcommand)]
         command: sessions::SessionsCommand,
-        /// The daemon's client URL (for `tools`); `[server] url` in this
+        /// The daemon's client URL; `[server] url` in this
         /// machine's `config.toml`, or the local daemon, when omitted.
         #[arg(long, global = true)]
         url: Option<String>,
-        /// The daemon's bearer token (for `tools`); `[server] token` in this
+        /// The daemon's bearer token; `[server] token` in this
         /// machine's `config.toml` when omitted.
         #[arg(
             long,
@@ -541,7 +540,6 @@ pub(crate) async fn dispatch(cli: Cli, launch: &mut Launch) -> anyhow::Result<()
             let target = daemon_target(url, token)?;
             sessions::run_session_tools(&target.url, &target.token, session_id).await
         }
-        Some(Command::Sessions { command, .. }) => sessions::run_sessions(command),
         Some(Command::Onboard { args, url, token }) => {
             let target = daemon_target(url, token)?;
             onboard::run_onboard(&target.url, &target.token, args).await

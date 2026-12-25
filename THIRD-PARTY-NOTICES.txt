@@ -19,7 +19,7 @@ CodeMirror 6 (code editor), by Marijn Haverbeke and others: MIT, https://codemir
 PDF.js 6.5.438 (PDF viewer), by Mozilla: Apache-2.0, https://github.com/mozilla/pdf.js
 
 ===============================================================================
-Rust crates (484)
+Rust crates (483)
 ===============================================================================
 
 adler2 2.0.1: 0BSD OR MIT OR Apache-2.0, https://github.com/oyvindln/adler2
@@ -133,7 +133,6 @@ fnv 1.0.7: Apache-2.0 / MIT, https://github.com/servo/rust-fnv
 foldhash 0.2.0: Zlib, https://github.com/orlp/foldhash
 form_urlencoded 1.2.3: MIT OR Apache-2.0, https://github.com/servo/rust-url
 fraction 0.15.4: MIT OR Apache-2.0, https://github.com/dnsl48/fraction.git
-fs2 0.4.3: MIT/Apache-2.0, https://github.com/danburkert/fs2-rs
 futf 0.1.5: MIT / Apache-2.0, https://github.com/servo/futf
 futures 0.3.33: MIT OR Apache-2.0, https://github.com/rust-lang/futures-rs
 futures-channel 0.3.33: MIT OR Apache-2.0, https://github.com/rust-lang/futures-rs
@@ -1402,7 +1401,6 @@ LICENSE, LICENSE-APACHE, LICENSE-APACHE.txt of:
   fnv 1.0.7
   form_urlencoded 1.2.3
   fraction 0.15.4
-  fs2 0.4.3
   futf 0.1.5
   getopts 0.2.24
   gif 0.14.2
@@ -7214,42 +7212,6 @@ DEALINGS IN THE SOFTWARE.
 
 ===============================================================================
 LICENSE-MIT of:
-  fs2 0.4.3
-  heck 0.5.0
-  unicode-properties 0.1.4
-  unicode-segmentation 1.13.3
-  unicode-width 0.2.2
-  unicode-xid 0.2.6
-===============================================================================
-
-Copyright (c) 2015 The Rust Project Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-===============================================================================
-LICENSE-MIT of:
   futf 0.1.5
   tendril 0.4.3
 ===============================================================================
@@ -7985,6 +7947,41 @@ LICENSE-MIT of:
 ===============================================================================
 
 Copyright (c) 2016 Amanieu d'Antras
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+===============================================================================
+LICENSE-MIT of:
+  heck 0.5.0
+  unicode-properties 0.1.4
+  unicode-segmentation 1.13.3
+  unicode-width 0.2.2
+  unicode-xid 0.2.6
+===============================================================================
+
+Copyright (c) 2015 The Rust Project Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated

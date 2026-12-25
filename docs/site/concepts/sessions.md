@@ -44,8 +44,8 @@ the owner exits. Clients of one daemon share its ownership, so they all write.
 
 ## History that lasts
 
-The log is a compatibility surface: a later build reads it, and a build that
-changes its format converts older logs when it opens them. See
+The log is a compatibility surface: from 0.4.0 on, every later build reads
+it. See
 [History formats](../sessions/index.md#history-formats).
 
 ## Changing history

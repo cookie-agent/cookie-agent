@@ -35,7 +35,7 @@ use super::{EventLog, EventLogError, LineReader, blobs, stored_line};
 
 /// The session every synthetic log is: the golden ACP scenario's, whose creation
 /// it starts with.
-pub const SESSION: &str = "01a263ac-b1db-7070-a6fa-5ab55bc08541";
+pub const SESSION: &str = "01a276c4-c078-7b03-bec9-d0a2a2d58049";
 
 /// How long a synthetic log is, and what it holds per run. The defaults of
 /// [`Self::largest_times`] are this store's largest log, 12.5 MB of 7,033 records,
@@ -215,7 +215,8 @@ impl Sink for AppendSink<'_> {
 /// values in blobs read back.
 struct Templates(HashMap<String, Value>);
 
-const TEMPLATE_FORMAT: u32 = 6;
+/// The history format whose golden logs the records come from.
+const TEMPLATE_FORMAT: u32 = cookie_agent_protocol::LEAN_HISTORY_FORMAT;
 
 impl Templates {
     fn golden_root() -> PathBuf {
@@ -234,7 +235,7 @@ impl Templates {
         let acp = root.join("acp").join(SESSION).join("events.jsonl");
         let compaction = root
             .join("native-compaction")
-            .join("01a263ac-9d98-7ff2-bfd1-e99b206df963")
+            .join("01a276c1-f57a-7fd2-8d9b-3543e8735155")
             .join("events.jsonl");
         let order = if native {
             [&compaction, &acp]
@@ -253,18 +254,10 @@ impl Templates {
     fn read_log(path: &Path, skip: &str, templates: &mut HashMap<String, Value>) {
         let blob_dir = blobs::tree_blob_dir(path);
         let bytes = fs::read(path).expect("a golden log");
-        // Synthetic records are written and validated as current history.
-        // Read the frozen templates through the same converters as a real log.
-        let converted = super::convert::convert_bytes(TEMPLATE_FORMAT, &bytes, Some(&blob_dir))
-            .expect("the golden template converts");
-        let mut fetch = |digest: &str| match converted.moved.get(digest) {
-            Some(bytes) => Ok(bytes.clone()),
-            None => blobs::read(&blob_dir, digest),
-        };
+        let mut fetch = |digest: &str| blobs::read(&blob_dir, digest);
         let mut reader = LineReader::new(path);
         cookie_agent_protocol::read_stored_history(|| {
-            for (index, line) in converted
-                .log
+            for (index, line) in bytes
                 .split(|byte| *byte == b'\n')
                 .filter(|line| !line.is_empty())
                 .enumerate()
@@ -1006,14 +999,6 @@ mod tests {
 
     fn creation() -> EventPayload {
         payload_of(Templates::load(false).of("session_created"))
-    }
-
-    #[test]
-    fn synthetic_creation_uses_the_converted_history_format() {
-        assert!(
-            matches!(creation(), EventPayload::SessionCreated { history_format, .. }
-            if history_format == cookie_agent_protocol::CONVERTED_HISTORY_FORMAT)
-        );
     }
 
     /// Appends a synthetic log of `runs` runs, each record as strictly as a live

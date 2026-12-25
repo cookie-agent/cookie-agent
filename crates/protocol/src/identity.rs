@@ -196,8 +196,7 @@ fn validate_cron_job_id(value: &str) -> Result<(), WireStringError> {
 
 /// Whether `value` is eight lowercase ASCII letters and digits: the part of
 /// a cron job's or a webhook's ID after its prefix.
-#[must_use]
-pub fn is_bare_id_suffix(value: &str) -> bool {
+fn is_bare_id_suffix(value: &str) -> bool {
     value.len() == 8
         && value
             .bytes()

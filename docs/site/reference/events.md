@@ -115,39 +115,25 @@ count.
 ### History formats
 
 The first record decides whether the log opens at all. Without a readable
-`session_created` the session cannot open: the engine reports an
-unsupported-era or corrupt-log error. A `session_created` without
-`history_format` was written before history formats and is not read. A
-higher `history_format` than this build's fails with
-`session_requires_newer_engine`. Format 7 is read and appended to as it is
-(its records are format-8 records that spell everything out). A lower one is
-**converted** to this build's format by the chain of converters it ships,
-one per format step, each a function from the old log's JSON lines to the
-new one's:
+`session_created` the session cannot open: the engine reports a corrupt log.
+A higher `history_format` than this build's fails with
+`session_requires_newer_engine`.
 
-- A read-only open converts in memory and leaves the files alone.
-- Taking a tree for writing converts the whole tree under its lock first:
-  the root's log, every child's, and their `metadata` caches. Each new file
-  is written beside its original and synced; only once every log converted
-  does each original become `events.jsonl.v<N>.bak` (`N` its old format) and
-  the new file take its place, and `subagents/index.json` is rebuilt by the
-  next tree load. A failure leaves every original untouched.
-- [`cookie sessions upgrade`](../sessions/index.md#history-formats) converts
-  the trees on disk up front.
+Cookie 0.4.0 reads formats 7 and up, and from 0.4.0 on history stays
+readable. A log of a lower format, or without `history_format`, fails to open
+with an error that says an older cookie wrote it and this version cannot read
+it. Its files are left as they are, and the store's other sessions are
+unaffected. A tree with one such log cannot be taken for writing.
 
-A daemon's start converts the whole store once, before it accepts
-connections, and records the format in `sessions/layout.json`; those
-backups go once the record is written ([Session storage
-layout](../architecture.md#session-storage-layout)). Backups a later conversion
-makes, when a tree another process held at that start is taken, are kept
-until you delete them. The format bumps only for a change that cannot follow
-the additive rules below.
+Nothing rewrites a log. Formats 7 and 8 are read as they are; one opened for
+writing gets a `history_format_raised` first (below). A daemon's start records
+its own format in `sessions/layout.json`, so an older build refuses the store.
 
 The formats:
 
-- **1**, the format the protocols froze with.
-- **2** keeps a record's large values in the tree's `blobs/` folder, each
-  named by the SHA-256 of its content, so a log holds less:
+- **7**, the oldest read. It keeps a record's large values in the tree's
+  `blobs/` folder, each named by the SHA-256 of its content, so a log holds
+  less:
   - a tool result's `output` longer than 8 KiB keeps its first 2 KiB (cut
     at a character boundary) as `output`, its byte length as
     `output_bytes`, and `output_blob`, the blob's reference; a display
@@ -161,70 +147,27 @@ The formats:
   - `acp_session_updated`'s `commands` and `options`, and `run_started`'s
     `agent.fallback_chain` and each internal agent's `fallbacks`, become
     `<member>_blob` when their JSON is 512 bytes or more, the blob holding
-    that JSON, so a list repeated across records is stored once.
-- **3** stores an image an ACP tool returned once: a string in a tool result's
-  `metadata.acp.raw_output` that is entirely the canonical base64 of a file in
-  `blobs/` is `artifact://sha256/<digest>` instead, which encoding that file
-  again turns back. The rest of the raw output is unchanged. A store's conversion
-  deletes the blobs that held the base64 when its backups go; `blobs.obsolete`
-  beside the root's log lists them until then.
+    that JSON, so a list repeated across records is stored once;
+  - an image an ACP tool returned is stored once: a string in a tool result's
+    `metadata.acp.raw_output` that is entirely the canonical base64 of a file
+    in `blobs/` is `artifact://sha256/<digest>` instead, which encoding that
+    file again turns back.
 
   A reference is `"artifact://sha256/<digest>"`, so a fork takes the blobs
   its history names along and a revert collects the ones only its dropped
-  records named, as for any artifact; `blobs/` replaced the tree's
-  `artifacts/` folder and holds both. A blob is synced before the log
-  record that names it: a record whose blob is missing or does not match
-  its digest is skipped with a diagnostic, never read short. Readers read
-  every value back, so clients, plugins, model replay, compaction, and the
-  approval reviewer see whole records; nothing on the wire changed. The
-  converter from format 1 (`v1_to_v2`) moves the same values, and also
-  moves `artifacts/` to `blobs/`.
+  records named, as for any artifact; `blobs/` holds both. A blob is synced
+  before the log record that names it: a record whose blob is missing or does
+  not match its digest is skipped with a diagnostic, never read short. Readers
+  read every value back, so clients, plugins, model replay, compaction, and
+  the approval reviewer see whole records.
 
-  The converter also stores an ACP agent's live state as a format-2 writer
-  does ([Live-only stream output](#live-only-stream-output)): an
-  `acp_session_updated` that holds only a `tool_presentation`, a `context`,
-  or both is live state. A call's last presentation goes into its
-  `tool_call_terminated` as `presentation` when it differs from the start's;
-  a call with no end record keeps the record of its last presentation. The
-  context record in effect at each `model_usage_recorded` and `run_finished`
-  (a reply's footer and the run's end read it), and at the log's end,
-  stays. Every other live-state record becomes a `record_omitted` at its
-  sequence, run, and time, and a record that stays keeps only the member it
-  stays for. A client folds a converted log to the same transcript as the
-  original.
-- **4** renames three permission actions and drops one
-  ([tool naming](../specs/tool-naming.md) section 5.2): in every object
-  with an `action` member and an `effect` or `resource` member (the rules
-  of the agent snapshots in `session_created`, `run_started`, and
-  `delegation_reserved`, session overlays, and approval grants), `webfetch`
-  is `web_fetch`, `delegate` is `subagent`, and `attach` is `machine`, and
-  a rule whose action is `list_runtimes` is gone from its list, since that
-  tool declares no permission. Nothing else changes.
-- **5** prefixes cron job and webhook IDs ([tool naming](../specs/tool-naming.md)
-  section 6.1.1): a bare ID (eight lowercase letters and digits) takes
-  `cron_` in every `job_id` member (`session_created`'s `cron`, a
-  `cache_expiry` checkpoint reason) and `wh_` in every `webhook_id` member
-  (`session_created`'s `webhook`); a producer owner's `source` of
-  `cron:<id>` or `webhook:<id>` becomes `cron:cron_<id>` or
-  `webhook:wh_<id>`; and a thread prompt's envelope `origin`,
-  `engine:cron-<id>` or `engine:webhook-<id>`, becomes
-  `engine:cron-cron_<id>` or `engine:webhook-wh_<id>`. Nothing else
-  changes. `crons.json` and `webhooks.json` go to version 2 with the same
-  rewrite when a daemon reads them.
-- **6** requires [tree-local artifact ownership](../specs/history-format-6.md).
-  The converter from 5 changes only the creation stamp. The store migration
-  builds and validates ownership separately, under the tree's owner lock.
-  Older writers cannot adopt a format-6 log to append events. This does not
-  make concurrent mixed-version access safe: [stop all older writers before
-  converting a shared store](../sessions/index.md#history-formats). The event
-  and protocol shapes are unchanged.
-- **7** stores goal requirements with statuses, not boolean checklist items.
-  The converter changes `goal_checklist_revised.items` to `requirements`,
-  maps `finished: true` to `completed` and `false` to `pending`, and adds
-  empty requirements and `introduced: false` to old activations. Recorded
-  transitions, model conversations, and event timestamps stay unchanged.
-  When an owned format-6 tree is converted, its artifact ownership byte
-  positions are rebuilt under the tree's lock before resealing.
+  The tree also has [artifact ownership](../specs/history-format-6.md)
+  journals beside its logs, sealed as the tree is created.
+
+  A log an earlier build converted to format 7 or 8 holds a
+  `record_omitted` where an `acp_session_updated` held only an ACP agent's
+  live state, and a compaction checkpoint without `context_fresh`. Both keep
+  their meaning.
 - **8** stores [lean records](../specs/lean-session-log.md): a line leaves
   out `session_id`, but on the first line, and a payload may list in
   `same_as` the values it repeats, each restored from a JSON pointer into
@@ -235,9 +178,8 @@ The formats:
   approval request copies its call's command, and an evaluated
   `approval_step` copies the request's evaluations. Readers restore every
   value before typing the record; a reference that does not resolve makes
-  its record unreadable, as a missing blob does. A format-7 log is not
-  converted: a format-8 build keeps appending format-7 records to it. The
-  converter from 7 changes only the creation stamp.
+  its record unreadable, as a missing blob does. A format-8 build kept
+  appending format-7 records, which spell everything out, to a format-7 log.
 - **9** keeps a session's own settings (its model pick, permission rules,
   tool exposure, and a root's permission mode and tree grants) in
   `settings.json` beside its log, and copies no shared setup into the log
@@ -262,8 +204,7 @@ The formats:
   `settings.json` from its setting events and then a
   `history_format_raised { history_format: 9 }`, after which it reads as
   format 9; the records before it keep their format. A read-only open
-  derives the settings in memory. Logs of format 6 and older convert to
-  format 8 and are then raised the same way.
+  derives the settings in memory.
 
 Changes to events follow the additive rules of
 [Compatibility](compatibility.md#session-history).
@@ -882,10 +823,10 @@ attachments.
 deliberately did not carry over, at that record's sequence, run (if any),
 time, and origin; `omitted_type` is the left-out record's `type`. Its run, when
 it has one, is a run the log started. Nothing reads it but a view. A fork
-writes it for its source's [delegation records](#delegation), and the
-conversion to history format 2 for each `acp_session_updated` that held only
-an ACP agent's live state (without the origin): clients show no row for
-those, and the display view leaves them out.
+writes it for its source's [delegation records](#delegation), and earlier
+builds wrote it for each `acp_session_updated` that held only an ACP agent's
+live state (without the origin): clients show no row for those, and the
+display view leaves them out.
 
 The runless `session_permission_overlay_set` event's `overlay`
 contains the complete active rules keyed by `(action, runtime, resource)`,

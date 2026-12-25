@@ -382,7 +382,8 @@ stay on disk. The IDs are the exception (6.1.1): both stores go to version
 prefixes its bare IDs in memory, renames `webhook-events/<id>/` folders to
 the prefixed ID, and writes version 2 at the store's next change. Thread
 maps live inside the jobs and webhooks they belong to and hold no owner
-ID, so they need nothing more.
+ID, so they need nothing more. Since 2026-12-24 only version 3 of both files is
+read; an older one is refused and left as it is.
 
 ### 6.3 Old names in old sessions
 

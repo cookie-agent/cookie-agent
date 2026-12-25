@@ -137,7 +137,7 @@ pub(crate) fn expand_and_track(directory: &Path, digests: &mut Digests) -> io::R
     record_unresolved(root, &missing)
 }
 
-/// Reuses immutable direct edges during a conversion/fork, including for
+/// Reuses immutable direct edges during a fork, including for
 /// ordinary files. Do not cache across independent publication operations:
 /// an absent digest may be published later.
 pub(crate) struct ManifestGraph<'a> {

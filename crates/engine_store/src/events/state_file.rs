@@ -674,7 +674,7 @@ impl EventLog {
 
     /// [`Self::state_behind`] of the file as this log read it, owned or not.
     fn file_state_behind(&self) -> Option<u64> {
-        if self.converted || self.render_only.is_some() || !self.is_persisted() {
+        if self.render_only.is_some() || !self.is_persisted() {
             return None;
         }
         let storage = self.storage();

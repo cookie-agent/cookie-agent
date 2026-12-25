@@ -1,7 +1,9 @@
 # History format 3: an ACP tool's images stored once
 
 Status: **implemented** (2026-11-06; bb2064021). See
-[section 9](#9-implementation-notes-2026-11-06).
+[section 9](#9-implementation-notes-2026-11-06). The converter to this format was
+removed on 2026-12-24 with the others ([compatibility v1](compatibility-v1.md)
+section 8.7); logs of format 7 and up keep the encoding.
 
 ## 1. Problem
 

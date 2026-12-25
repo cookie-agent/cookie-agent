@@ -93,7 +93,7 @@ fn queued_before_publication_survives_the_scaffold_merge() {
     private_dir(&stage).unwrap();
     fake_member(&stage, &[&staged]);
     queue_candidate(&stage, &staged).unwrap();
-    super::super::convert::seal_artifact_ownership(&stage).unwrap();
+    super::super::artifact_seal::seal(&stage).unwrap();
     store.publish_prepared_dir(&stage, &dir, root).unwrap();
     assert!(dir.join(CANDIDATES_DIR).join(&staged).is_file());
     assert!(dir.join(CANDIDATES_DIR).join(&buffered).is_file());
@@ -134,7 +134,7 @@ fn discovers_after_restart_and_reaps_only_unowned_unheld_bytes() {
     let reviewer = child.join(REVIEWER_DIR);
     private_dir(&reviewer).unwrap();
     fake_member(&reviewer, &[&shared]);
-    super::super::convert::seal_artifact_ownership(&dir).unwrap();
+    super::super::artifact_seal::seal(&dir).unwrap();
     drop(store);
 
     let store = SessionStore::open(temp.path(), temp.path()).unwrap();
@@ -206,7 +206,7 @@ fn corrupt_unsealed_missing_and_foreign_trees_never_invoke_unlink_callback() {
         assert!(dir.join(CANDIDATES_DIR).join(&digest).exists());
     };
     assert_paused();
-    super::super::convert::seal_artifact_ownership(&dir).unwrap();
+    super::super::artifact_seal::seal(&dir).unwrap();
     // Warm the cache, then damage a journal, and check that a stale unowned
     // conclusion never survives a changed/missing ownership source.
     assert!(!store.artifact_is_reachable(root, &digest).unwrap());
@@ -243,7 +243,7 @@ fn protects_the_dependents_of_a_late_published_manifest() {
     .unwrap();
     let manifest = blobs::digest(&bytes);
     fake_member(&dir, &[&manifest]);
-    super::super::convert::seal_artifact_ownership(&dir).unwrap();
+    super::super::artifact_seal::seal(&dir).unwrap();
     crate::events::artifact_refs::record_unresolved(
         &dir,
         &[manifest.clone()].into_iter().collect(),
@@ -266,7 +266,7 @@ fn optimistic_owner_snapshot_is_invalid_after_a_concurrent_replacement() {
     let (_root, dir) = fake_root(&store);
     let digest = put_blob(&dir, b"a candidate kept by the new journal");
     let log = fake_member(&dir, &[]);
-    super::super::convert::seal_artifact_ownership(&dir).unwrap();
+    super::super::artifact_seal::seal(&dir).unwrap();
     let mut snapshot = Reachability::default();
     snapshot.refresh(&dir).unwrap();
     assert!(!snapshot.contains(&digest));
@@ -347,8 +347,8 @@ fn no_cross_tree_collection_and_no_path_escape() {
     assert_eq!(left_digest, right_digest);
     fake_member(&left_dir, &[&left_digest]);
     fake_member(&right_dir, &[]);
-    super::super::convert::seal_artifact_ownership(&left_dir).unwrap();
-    super::super::convert::seal_artifact_ownership(&right_dir).unwrap();
+    super::super::artifact_seal::seal(&left_dir).unwrap();
+    super::super::artifact_seal::seal(&right_dir).unwrap();
     assert!(queue_candidate(&right_dir, "../outside").is_err());
     assert_eq!(
         store

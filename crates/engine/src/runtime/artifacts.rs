@@ -1375,7 +1375,7 @@ impl std::fmt::Debug for ArtifactRouter {
 
 impl ArtifactRouter {
     /// Store router: each root session directory under `sessions_dir` keeps
-    /// its tree's artifacts in its own `artifacts/`.
+    /// its tree's artifacts in its own `blobs/`.
     #[cfg(test)]
     pub(crate) fn open(sessions_dir: PathBuf) -> std::io::Result<Arc<Self>> {
         Ok(Self::with_layout(None, sessions_dir, None))
@@ -1457,13 +1457,6 @@ impl ArtifactRouter {
         let tree_dir = self.tree_dir(tree);
         if is_dir(&tree_dir.join(ARTIFACTS_DIR))? {
             return self.tree_store(tree).map(Some);
-        }
-        // A tree no conversion reached yet (another process holds it) keeps
-        // its artifacts where trees did before history format 2. Its store
-        // is not cached: the conversion that takes the tree moves them.
-        let legacy = tree_dir.join(crate::events::blobs::LEGACY_ARTIFACTS_DIR);
-        if is_dir(&legacy)? {
-            return self.new_store(legacy).map(Some);
         }
         Ok(None)
     }

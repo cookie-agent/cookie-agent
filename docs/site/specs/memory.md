@@ -1504,8 +1504,8 @@ phase 1 of [delegating to runtimes](runtime-delegation.md#11-implementation-note
 
 - **The file.** `machines.json` version 2 adds `remembered`, one record per
   runtime ID: `{ runtime, kind, machine_id?, platform?, home?, last_seen }`,
-  where `kind` is `spawned` or `dial_in`. Version 1 reads with no records
-  and is written as version 2 on the next change; the records are as strict
+  where `kind` is `spawned` or `dial_in`. Version 1
+  read with no records until 2026-12-24 and is refused since; the records are as strict
   as the rest of the file. Built-in runtimes get no record.
 - **When it is written.** The daemon notices connections and disconnections
   as it places runtimes after every runtime registry change. A runtime that

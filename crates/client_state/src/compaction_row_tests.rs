@@ -238,12 +238,9 @@ fn native_finished() -> EventPayload {
 
 /// A run's start, as a recorded session has one.
 pub(crate) fn run_started() -> EventPayload {
-    const CODING: &str = include_str!(
-        "../../engine/tests/fixtures/history/1/coding/01a152fa-2785-7822-b056-5a3ad818855f/events.jsonl"
-    );
-    CODING
-        .lines()
-        .map(|line| serde_json::from_str::<StoredEvent>(line).unwrap().payload)
+    crate::golden_history::golden_events("coding", 0)
+        .iter()
+        .map(|event| event.payload.clone())
         .find(|payload| matches!(payload, EventPayload::RunStarted { .. }))
         .expect("a run start")
 }

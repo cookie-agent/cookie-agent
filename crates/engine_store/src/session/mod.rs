@@ -3,10 +3,10 @@
 mod activity;
 mod archive;
 pub(crate) mod artifact_cleanup;
+mod artifact_seal;
 mod cache;
 mod child_recovery;
 mod child_recovery_lifecycle;
-mod convert;
 mod delete;
 mod dirs;
 mod fold;
@@ -28,13 +28,12 @@ pub use activity::{ListWindow, RootList};
 pub use archive::{
     ARCHIVE_INDEX_SUFFIX, ARCHIVE_SUFFIX, ArchiveIndex, ArchivedAt, ArchivedMember, TreeActivity,
 };
+#[cfg(any(test, feature = "test-support"))]
+pub use artifact_seal::{seal_artifact_ownership_for_test, strip_artifact_ownership_for_test};
 pub use cache::meta_path;
 #[cfg(windows)]
 pub use cache::replace_windows_path_with_retry;
 use cache::*;
-pub use convert::{TreeConversion, TreeUpgrade, upgrade_sessions};
-#[cfg(any(test, feature = "test-support"))]
-pub use convert::{seal_artifact_ownership_for_test, strip_artifact_ownership_for_test};
 #[cfg(unix)]
 pub use dirs::create_unix_session_directory_all;
 #[cfg(windows)]
@@ -51,8 +50,8 @@ use fold::*;
 #[cfg(any(test, feature = "test-support"))]
 pub use fold::{reference_fold_skipped, skip_reference_fold};
 pub use layout::{
-    ACTIVITY_DIR, LAYOUT_VERSION, Month, PendingTree, RUNTIME_REVISIONS_FILE, StoreLayout,
-    read_layout, root_dir_in,
+    ACTIVITY_DIR, LAYOUT_VERSION, Month, RUNTIME_REVISIONS_FILE, StoreLayout, read_layout,
+    root_dir_in,
 };
 pub use reviewer::REVIEWER_DIR;
 pub use settings_file::SETTINGS_FILE;
@@ -79,10 +78,7 @@ use std::{
 #[cfg(unix)]
 use std::{
     fs::OpenOptions,
-    os::unix::{
-        ffi::OsStrExt,
-        fs::{OpenOptionsExt, PermissionsExt},
-    },
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
 };
 
 use cookie_agent_protocol::{
@@ -100,8 +96,7 @@ use crate::events::blobs::BLOBS_DIR;
 use crate::events::{EventLog, EventLogError, fsync_directory};
 use crate::file_stamp::FileStamp;
 use crate::ownership::{
-    HeldLock, OWNER_LOCK_FILE, OWNER_LOCK_SUFFIX, SessionOwnership, WriteAuthority,
-    WriteCapability, owner_lock_path, try_acquire,
+    HeldLock, SessionOwnership, WriteAuthority, WriteCapability, owner_lock_path, try_acquire,
 };
 
 /// The session store under the data root (`~/.cookie-agent/sessions`).
@@ -242,16 +237,6 @@ pub enum SessionError {
         version: u32,
         history_format: u32,
         needed: String,
-    },
-    /// The disk cannot hold the logs a migration would convert.
-    #[error(
-        "moving the session store at {path} to layout {LAYOUT_VERSION} needs {needed} bytes free \
-         for converted logs, but {available} are; free some space and start again"
-    )]
-    StoreSpace {
-        path: PathBuf,
-        needed: u64,
-        available: u64,
     },
 }
 
@@ -684,8 +669,6 @@ pub struct SessionStore {
     /// The store, `<data_root>/sessions/`: `layout.json`, the activity
     /// journals, the runtime revision index, and a folder of roots per month.
     sessions_dir: PathBuf,
-    /// The layout as this process opened it, with the trees left pending.
-    layout: StoreLayout,
     /// Where roots whose ids are not UUIDv7 were found or created.
     root_months: Mutex<HashMap<SessionId, Month>>,
     activity: activity::ActivityJournals,
@@ -712,13 +695,6 @@ pub struct SessionStore {
     /// Serializes the cold reopens of one session, which parse its log
     /// without any store lock (see [`Self::reopen_owned`]).
     reopen_gates: Mutex<HashMap<SessionId, Arc<Mutex<()>>>>,
-    /// Per-root gates serializing a tree's background history conversion
-    /// with this process taking the tree's lock ([`Self::hold_tree`]), which
-    /// converts it too: the conversion holds the tree lock while it runs.
-    conversion_gates: Mutex<HashMap<SessionId, Arc<Mutex<()>>>>,
-    /// The trees the start left in an older history format; see
-    /// [`Self::start_deferred_conversion`].
-    deferred_conversions: Mutex<Vec<PendingTree>>,
     /// Exclusive for structural changes, shared for the writes of one
     /// session; see [`Self::lock_mutation`] and [`Self::lock_session`].
     mutation: RwLock<()>,
@@ -1394,14 +1370,14 @@ impl SessionStore {
     }
 
     /// Opens the store under `data_root`, first bringing it to this build's
-    /// layout ([`StoreLayout`]): a store a newer build laid out is refused, and
-    /// an older one migrated, before anything reads a session. `cwd` is
+    /// layout ([`StoreLayout`]): a store a newer build laid out is refused before
+    /// anything reads a session. `cwd` is
     /// where new sessions start when their creator names no directory.
     pub fn open(data_root: &Path, cwd: &Path) -> Result<Arc<Self>, SessionError> {
         Self::open_reporting(data_root, cwd, &crate::status::StatusBoard::default())
     }
 
-    /// [`Self::open`], reporting a migration's progress on `board`.
+    /// [`Self::open`], reporting slow work on `board`.
     pub fn open_reporting(
         data_root: &Path,
         cwd: &Path,
@@ -1412,14 +1388,12 @@ impl SessionStore {
         create_unix_session_directory_all(&sessions_dir)?;
         #[cfg(windows)]
         create_windows_session_directory(&sessions_dir)?;
-        let prepared = layout::prepare(&sessions_dir, board)?;
+        let deleted = layout::prepare(&sessions_dir, board)?;
         let store = Arc::new(Self {
             data_root: data_root.to_owned(),
             activity: activity::ActivityJournals::open(&sessions_dir),
             artifact_cleanup: Mutex::default(),
             sessions_dir,
-            deferred_conversions: Mutex::new(prepared.layout.deferred.clone()),
-            layout: prepared.layout,
             root_months: Mutex::new(HashMap::new()),
             cwd: cwd.canonicalize().unwrap_or_else(|_| cwd.to_owned()),
             locations: Mutex::new(HashMap::new()),
@@ -1431,7 +1405,6 @@ impl SessionStore {
             adoption_locks: Mutex::new(HashMap::new()),
             publish_locks: Mutex::new(HashMap::new()),
             reopen_gates: Mutex::new(HashMap::new()),
-            conversion_gates: Mutex::new(HashMap::new()),
             mutation: RwLock::new(()),
             busy_sessions: Mutex::new(HashSet::new()),
             session_released: Condvar::new(),
@@ -1479,7 +1452,7 @@ impl SessionStore {
         });
         // A deletion that stopped after moving its tree aside may not have
         // journaled itself.
-        for root in prepared.deleted {
+        for root in deleted {
             store.journal_deleted(root);
         }
         // Opening reads no session: roots are listed from the activity
@@ -1492,143 +1465,6 @@ impl SessionStore {
     #[must_use]
     pub fn data_root(&self) -> &Path {
         &self.data_root
-    }
-
-    /// The trees the start left in an older history format for the
-    /// background to convert, and not converted yet.
-    #[must_use]
-    pub fn deferred_conversions(&self) -> Vec<PendingTree> {
-        self.deferred_conversions
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
-    }
-
-    /// Converts the trees the start left in an older history format
-    /// ([`StoreLayout::deferred`]), newest first, a few at a time on threads
-    /// of its own, showing its progress on `board` without holding the
-    /// daemon's readiness. A tree this process took meanwhile was converted
-    /// as it was taken and is skipped. `layout.json` follows as trees
-    /// finish, so a restart picks up where this stopped. Returns at once;
-    /// the threads stop when the store closes.
-    pub fn start_deferred_conversion(self: &Arc<Self>, board: &crate::status::StatusBoard) {
-        let mut trees = self.deferred_conversions();
-        if trees.is_empty() {
-            return;
-        }
-        // Newest first: session ids are time-ordered.
-        trees.sort_by_key(|tree| std::cmp::Reverse(tree.root_session_id));
-        let store = Arc::downgrade(self);
-        let board = board.clone();
-        let spawned = std::thread::Builder::new()
-            .name("cookie-history-conversion".into())
-            .spawn(move || {
-                let task = board.start(
-                    format!(
-                        "Converting older sessions to history format {}",
-                        cookie_agent_protocol::CONVERTED_HISTORY_FORMAT
-                    ),
-                    false,
-                );
-                task.set_total(trees.len() as u64, "trees");
-                let started = Instant::now();
-                let next = std::sync::atomic::AtomicUsize::new(0);
-                let converted = std::sync::atomic::AtomicUsize::new(0);
-                std::thread::scope(|scope| {
-                    for _ in 0..BACKGROUND_CONVERSION_THREADS.min(trees.len()) {
-                        scope.spawn(|| {
-                            loop {
-                                let index = next.fetch_add(1, Ordering::Relaxed);
-                                let Some(tree) = trees.get(index) else {
-                                    break;
-                                };
-                                let Some(store) = store.upgrade() else {
-                                    break;
-                                };
-                                if store.ensure_open().is_err() {
-                                    break;
-                                }
-                                task.set_detail(Some(tree.path.clone()));
-                                match store.convert_deferred_tree(tree) {
-                                    Ok(true) => {
-                                        converted.fetch_add(1, Ordering::Relaxed);
-                                    }
-                                    Ok(false) => {}
-                                    Err(error) => eprintln!(
-                                        "cookie-agent: session tree {} is left for the next \
-                                         start to convert: {error}",
-                                        tree.root_session_id
-                                    ),
-                                }
-                                task.advance(1);
-                            }
-                        });
-                    }
-                });
-                eprintln!(
-                    "cookie-agent: converted {} older session tree(s) in the background in {:.1?}",
-                    converted.load(Ordering::Relaxed),
-                    started.elapsed()
-                );
-            });
-        if let Err(error) = spawned {
-            eprintln!("cookie-agent: background history conversion did not start: {error}");
-        }
-    }
-
-    /// Converts one deferred tree unless this process holds it already, then
-    /// drops it from the deferred list and `layout.json`. Returns whether a
-    /// log changed; an error keeps it listed for the next start.
-    fn convert_deferred_tree(&self, tree: &PendingTree) -> Result<bool, String> {
-        let root = tree.root_session_id;
-        let converted = {
-            let gate = keyed_gate(&self.conversion_gates, root);
-            let _converting = gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            let held = matches!(
-                self.ownership
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .trees
-                    .get(&root),
-                Some(held) if !matches!(held, TreeOwnership::Foreign)
-            );
-            let dir = self.sessions_dir.join(&tree.path);
-            if held || !dir.is_dir() {
-                false
-            } else {
-                layout::convert_in_place(&self.sessions_dir, &layout::OldTree { root, dir })?
-            }
-        };
-        self.forget_deferred_conversion(root);
-        Ok(converted)
-    }
-
-    /// Drops `root` from the deferred conversions and rewrites
-    /// `layout.json` without it.
-    fn forget_deferred_conversion(&self, root: SessionId) {
-        let mut deferred = self
-            .deferred_conversions
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        deferred.retain(|tree| tree.root_session_id != root);
-        // Every few trees and at the end: the next start converts what a
-        // stale list still names again, finding it current.
-        if !deferred.len().is_multiple_of(16) {
-            return;
-        }
-        let layout = StoreLayout::current(self.layout.pending.clone(), deferred.clone());
-        // Written under the list's lock, so the file never goes back to an
-        // older list. A failed write only converts the tree's logs again,
-        // finding them current, at the next start.
-        if let Err(error) = layout::write_layout(&self.sessions_dir, &layout) {
-            eprintln!("cookie-agent: layout.json was not updated after a conversion: {error}");
-        }
-    }
-
-    /// The trees a migration left in their old folders, with why.
-    #[must_use]
-    pub fn pending_trees(&self) -> &[PendingTree] {
-        &self.layout.pending
     }
 
     /// Path of `id`'s session directory for a known placement.
@@ -2788,10 +2624,6 @@ impl SessionStore {
         root: SessionId,
         id: SessionId,
     ) -> Result<(WriteCapability, Option<(HeldLock, WriteAuthority)>), SessionError> {
-        // A background conversion of this tree holds its lock while it runs:
-        // wait for it rather than take the lock for another process's.
-        let gate = keyed_gate(&self.conversion_gates, root);
-        let _converting = gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         {
             let ownership = self
                 .ownership
@@ -2826,17 +2658,7 @@ impl SessionStore {
                 });
             }
         };
-        // The tree is this process's now: a log an older build wrote is
-        // converted before anything opens it for writing. A failure leaves
-        // the tree as it was, and unlocked.
-        let conversion = convert::convert_tree(root, &root_dir)?;
-        if !conversion.converted.is_empty() {
-            eprintln!(
-                "session tree {root}: converted {} log(s) to history format {}",
-                conversion.converted.len(),
-                cookie_agent_protocol::CONVERTED_HISTORY_FORMAT
-            );
-        }
+        artifact_seal::prepare_tree(&root_dir)?;
         let authority = WriteAuthority::new();
         Ok((authority.capability(), Some((lock, authority))))
     }
@@ -4328,7 +4150,7 @@ impl SessionStore {
                         source,
                     }
                 })?;
-                convert::seal_artifact_ownership(&temporary)?;
+                artifact_seal::seal(&temporary)?;
             }
             // Only a root opens a tree, and only a root takes a lock: on unix
             // inside the temporary directory that is about to become the root,
@@ -4451,7 +4273,7 @@ impl SessionStore {
                     .log
                     .write_whole_indexed(&log_path, projection.log.path(), owner_root)?;
             if matches!(location, SessionLocation::Root) {
-                convert::seal_artifact_ownership(&temporary)?;
+                artifact_seal::seal(&temporary)?;
             }
             write_projection_cache(
                 &temporary.join(SESSION_META_FILE),
@@ -4863,32 +4685,6 @@ impl SessionStore {
         }
         ids.sort_unstable();
         Ok(ids)
-    }
-
-    /// Sweeps the per-child ownership locks an older build wrote.
-    ///
-    /// Ownership is the tree's, so the only lock this build writes or reads is
-    /// the root's. Anything matching a legacy child layout directly under
-    /// `subagents/` — `<child>/owner.lock` on unix, `<child-id>.owner.lock` as
-    /// a Windows sidecar — is dead weight. The sweep is best-effort: a file
-    /// another process still holds open simply stays, and is never consulted.
-    pub(super) fn remove_legacy_child_locks(&self, root: SessionId) {
-        let Ok(entries) = fs::read_dir(self.subagents_dir(root)) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if entry.path().is_dir() {
-                if name.parse::<SessionId>().is_ok() {
-                    let _ = fs::remove_file(entry.path().join(OWNER_LOCK_FILE));
-                }
-            } else if name
-                .strip_suffix(OWNER_LOCK_SUFFIX)
-                .is_some_and(|id| id.parse::<SessionId>().is_ok())
-            {
-                let _ = fs::remove_file(entry.path());
-            }
-        }
     }
 
     /// Residency-only summary lookup (never opens a log, never completes a tree).
@@ -5687,7 +5483,6 @@ fn retire_member_dir(directory: &Path) -> Result<(), SessionError> {
     Ok(())
 }
 
-/// The gate for `key` in a map of lazily created per-session gates.
 /// Moves the blobs of a prepared `blobs/` folder into the tree's, then
 /// removes it. A blob the tree has already is the same content.
 fn merge_blobs(prepared: &Path, into: &Path) -> Result<(), SessionError> {
@@ -5708,9 +5503,7 @@ fn merge_blobs(prepared: &Path, into: &Path) -> Result<(), SessionError> {
     fsync_directory(into).map_err(SessionError::from)
 }
 
-/// Trees the background converts at once after the daemon is ready.
-const BACKGROUND_CONVERSION_THREADS: usize = 2;
-
+/// The gate for `key` in a map of lazily created per-session gates.
 pub(super) fn keyed_gate(
     gates: &Mutex<HashMap<SessionId, Arc<Mutex<()>>>>,
     key: SessionId,

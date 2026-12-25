@@ -258,7 +258,7 @@ fn main() {
                 log.storage_len_for_test(),
             );
         }
-        // A store's copy, converted to this build's format, each log opened a record
+        // A store's copy, each log opened a record
         // at a time and then from its state.json, each compared with a parse by
         // the reference checks: what a fold let go of never refuses a record.
         "check" => check(dir),
@@ -295,9 +295,6 @@ fn session_logs(dir: &Path) -> Vec<(SessionId, std::path::PathBuf)> {
 }
 
 fn check(dir: &Path) {
-    let upgrades = cookie_agent_engine_store::session::upgrade_sessions(&dir.join("data"))
-        .expect("an upgrade");
-    println!("trees: {}", upgrades.len());
     let logs = session_logs(dir);
     let (mut folded, mut damaged, mut refused, mut from_state, mut windowed) = (0, 0, 0, 0, 0);
     for (id, path) in &logs {
@@ -305,7 +302,7 @@ fn check(dir: &Path) {
             .expect("a log opens");
         if log.opened_without_parse_for_test() {
             folded += 1;
-        } else if log.diagnostics().is_empty() && !log.is_converted() {
+        } else if log.diagnostics().is_empty() {
             refused += 1;
             println!("refused by a fold: {} records", log.record_count());
         } else {

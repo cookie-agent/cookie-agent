@@ -42,14 +42,7 @@ use crate::webhooks::{
 pub(crate) const WEBHOOKS_FILE: &str = "webhooks.json";
 /// The folder of event bodies in the data root.
 pub(crate) const EVENTS_DIR: &str = "webhook-events";
-/// The format this build writes. Version 2 stores webhook IDs with their
-/// `wh_` prefix (`docs/site/specs/tool-naming.md` section 6.1.1), and the
-/// folders of event bodies are named after them; a version-1 file is read
-/// with its bare IDs prefixed and its folders renamed. Version 3 stores a
-/// template's model as one field, `{model, effort}`
-/// (`docs/site/specs/delegate-model-effort.md` section 10); an older file is
-/// read with each pin's `variant` dropped, and written as version 3 at its
-/// next change.
+/// The one format this build reads and writes.
 const WEBHOOKS_VERSION: u32 = 3;
 /// The most delivery IDs a webhook remembers (section 5.3).
 pub(crate) const DELIVERY_IDS_KEPT: usize = 1024;
@@ -947,20 +940,8 @@ fn read(path: &Path) -> Result<WebhooksFile, WebhookError> {
     };
     let failed =
         |error: serde_json::Error| WebhookError::Store(format!("{}: {error}", path.display()));
-    let mut value: serde_json::Value = serde_json::from_slice(&bytes).map_err(failed)?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(failed)?;
     match value.get("version").and_then(serde_json::Value::as_u64) {
-        Some(1) => {
-            prefix_stored_ids(&mut value, "webhooks", WebhookId::PREFIX);
-            drop_pin_variants(&mut value, "webhooks");
-            value["version"] = serde_json::Value::from(WEBHOOKS_VERSION);
-            if let Some(data_dir) = path.parent() {
-                rename_event_folders(&data_dir.join(EVENTS_DIR))?;
-            }
-        }
-        Some(2) => {
-            drop_pin_variants(&mut value, "webhooks");
-            value["version"] = serde_json::Value::from(WEBHOOKS_VERSION);
-        }
         Some(version) if version == u64::from(WEBHOOKS_VERSION) => {}
         version => {
             return Err(WebhookError::Store(format!(
@@ -971,105 +952,6 @@ fn read(path: &Path) -> Result<WebhooksFile, WebhookError> {
         }
     }
     serde_json::from_value(value).map_err(failed)
-}
-
-/// Drops the `variant` of the model pin of every new-session entry in
-/// `value[list]`, which versions 1 and 2 of `crons.json` and `webhooks.json`
-/// stored (`docs/site/specs/delegate-model-effort.md` section 10): the
-/// session runs its model's default level. Logs which entry lost which
-/// level. A template's pin is at `target.new.model` for a job and
-/// `target.new.template.model` for a webhook.
-pub(crate) fn drop_pin_variants(value: &mut serde_json::Value, list: &str) {
-    let Some(entries) = value
-        .get_mut(list)
-        .and_then(serde_json::Value::as_array_mut)
-    else {
-        return;
-    };
-    for entry in entries {
-        let id = entry
-            .get("id")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
-        let Some(new) = entry.pointer_mut("/target/new") else {
-            continue;
-        };
-        let template = if new.get("template").is_some() {
-            new.get_mut("template")
-        } else {
-            Some(new)
-        };
-        let Some(pin) = template
-            .and_then(|template| template.get_mut("model"))
-            .and_then(serde_json::Value::as_object_mut)
-        else {
-            continue;
-        };
-        if let Some(variant) = pin.remove("variant")
-            && let Some(variant) = variant.as_str()
-        {
-            tracing::warn!(
-                "{id}: its model pin's level `{variant}` is dropped; its sessions run the model's default level"
-            );
-        }
-    }
-}
-
-/// Prefixes the bare `id` of every entry in `value[list]` with `prefix`:
-/// version 1 of `crons.json` and `webhooks.json` stored IDs without their
-/// kind. An ID that already has the prefix, or is not a bare ID, is left
-/// for the store's types to judge.
-pub(crate) fn prefix_stored_ids(value: &mut serde_json::Value, list: &str, prefix: &str) {
-    let Some(entries) = value
-        .get_mut(list)
-        .and_then(serde_json::Value::as_array_mut)
-    else {
-        return;
-    };
-    for entry in entries {
-        let Some(id) = entry.get_mut("id") else {
-            continue;
-        };
-        if let Some(bare) = id
-            .as_str()
-            .filter(|id| cookie_agent_protocol::is_bare_id_suffix(id))
-        {
-            *id = serde_json::Value::String(format!("{prefix}{bare}"));
-        }
-    }
-}
-
-/// Renames the folders of event bodies a version-1 store named after bare
-/// webhook IDs to the prefixed IDs. A folder whose new name exists is left.
-fn rename_event_folders(events_dir: &Path) -> Result<(), WebhookError> {
-    let entries = match fs::read_dir(events_dir) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => {
-            return Err(WebhookError::Store(format!(
-                "{}: {error}",
-                events_dir.display()
-            )));
-        }
-    };
-    for entry in entries.flatten() {
-        let Some(name) = entry
-            .file_name()
-            .to_str()
-            .filter(|name| cookie_agent_protocol::is_bare_id_suffix(name))
-            .map(str::to_owned)
-        else {
-            continue;
-        };
-        let renamed = events_dir.join(format!("{}{name}", WebhookId::PREFIX));
-        if renamed.exists() {
-            continue;
-        }
-        fs::rename(entry.path(), &renamed)
-            .map_err(|error| WebhookError::Store(format!("{}: {error}", entry.path().display())))?;
-    }
-    Ok(())
 }
 
 fn create_private_dir(path: &Path) -> io::Result<()> {
@@ -1331,67 +1213,26 @@ mod tests {
     }
 
     #[test]
-    fn a_version_2_store_loses_its_pins_variants_and_is_written_as_version_3() {
+    fn an_older_store_is_refused_and_left_as_it_is() {
         let dir = tempfile::tempdir().unwrap();
-        let store = WebhookStore::open(dir.path()).unwrap();
-        let pin = |model: &str| {
-            Some(cookie_agent_protocol::JobModel {
-                model: Some(model.to_owned()),
-                effort: None,
-            })
-        };
-        let new_hook = |id: &str, model: Option<cookie_agent_protocol::JobModel>| {
-            let mut hook = webhook(id);
-            hook.target = StoredWebhookTarget::from(WebhookTarget::New(WebhookTemplate {
-                model,
-                ..WebhookTemplate::for_agent("primary".parse().unwrap())
-            }));
-            hook
-        };
-        store
-            .mutate(|webhooks| {
-                webhooks.push(new_hook("wh_w7k2m9q1", pin("openai/gpt-6.2-sol")));
-                webhooks.push(new_hook("wh_w7k2m9q2", pin("openai/gpt-6.2-sol")));
-                webhooks.push(new_hook("wh_w7k2m9q3", None));
-                Ok(())
-            })
-            .unwrap();
         let path = dir.path().join(WEBHOOKS_FILE);
-        let mut value: serde_json::Value =
-            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        assert_eq!(value["version"], 3);
-        value["version"] = serde_json::json!(2);
-        value["webhooks"][0]["target"]["new"]["template"]["model"]["variant"] =
-            serde_json::json!("high");
-        fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
-
-        let reopened = WebhookStore::open(dir.path()).expect("a version-2 file loads");
-        let models = reopened
-            .webhooks()
-            .iter()
-            .map(|hook| {
-                hook.target
-                    .new_target()
-                    .and_then(|target| target.template.model.clone())
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(
-            models,
-            [pin("openai/gpt-6.2-sol"), pin("openai/gpt-6.2-sol"), None]
-        );
-        reopened
-            .mutate(|webhooks| {
-                webhooks[2].prompt = Some("Changed.".into());
-                Ok(())
-            })
-            .unwrap();
-        let on_disk: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        assert_eq!(on_disk["version"], 3);
-        assert!(
-            on_disk["webhooks"][0]["target"]["new"]["template"]["model"]
-                .get("variant")
-                .is_none()
-        );
+        let body = dir.path().join(EVENTS_DIR).join("w7k2m9qa").join("a");
+        fs::create_dir_all(body.parent().unwrap()).unwrap();
+        fs::write(&body, b"{}").unwrap();
+        for version in [1, 2] {
+            let older = format!(r#"{{"version":{version},"webhooks":[]}}"#);
+            fs::write(&path, &older).unwrap();
+            let Err(error) = WebhookStore::open(dir.path()) else {
+                panic!("version {version} opened");
+            };
+            let error = error.to_string();
+            assert!(
+                error.contains(&format!("version {version} is not 3")),
+                "{error}"
+            );
+            assert_eq!(fs::read_to_string(&path).unwrap(), older);
+            assert!(body.is_file());
+        }
     }
 
     #[test]
@@ -1399,7 +1240,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fs::write(
             dir.path().join(WEBHOOKS_FILE),
-            r#"{"version":1,"webhooks":[],"extra":true}"#,
+            r#"{"version":3,"webhooks":[],"extra":true}"#,
         )
         .unwrap();
         assert!(WebhookStore::open(dir.path()).is_err());

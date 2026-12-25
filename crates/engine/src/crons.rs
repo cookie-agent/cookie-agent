@@ -33,13 +33,7 @@ use crate::threads::{ThreadMap, ThreadOwner};
 
 /// The store's file in the data root.
 pub(crate) const CRONS_FILE: &str = "crons.json";
-/// The format this build writes. Version 2 stores job IDs with their
-/// `cron_` prefix (`docs/site/specs/tool-naming.md` section 6.1.1); a
-/// version-1 file is read with its bare IDs prefixed. Version 3 stores a
-/// template's model as one field, `{model, effort}`
-/// (`docs/site/specs/delegate-model-effort.md` section 10); an older file is
-/// read with each pin's `variant` dropped, and written as version 3 at its
-/// next change.
+/// The one format this build reads and writes.
 const CRONS_VERSION: u32 = 3;
 
 /// Why a cron request was refused or failed.
@@ -829,17 +823,8 @@ fn read(path: &Path) -> Result<CronFile, CronError> {
     };
     let failed =
         |error: serde_json::Error| CronError::Store(format!("{}: {error}", path.display()));
-    let mut value: serde_json::Value = serde_json::from_slice(&bytes).map_err(failed)?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(failed)?;
     match value.get("version").and_then(serde_json::Value::as_u64) {
-        Some(1) => {
-            crate::webhooks::store::prefix_stored_ids(&mut value, "jobs", CronJobId::PREFIX);
-            crate::webhooks::store::drop_pin_variants(&mut value, "jobs");
-            value["version"] = serde_json::Value::from(CRONS_VERSION);
-        }
-        Some(2) => {
-            crate::webhooks::store::drop_pin_variants(&mut value, "jobs");
-            value["version"] = serde_json::Value::from(CRONS_VERSION);
-        }
         Some(version) if version == u64::from(CRONS_VERSION) => {}
         version => {
             return Err(CronError::Store(format!(

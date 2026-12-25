@@ -4096,6 +4096,7 @@ mod tests {
     };
 
     use super::{Delegate, Expanded, TranscriptView, child_html, item_html, item_key, tool_html};
+    use crate::golden_history::golden_events;
 
     #[test]
     fn a_delegate_row_shows_background_wait_after_the_call_returns() {
@@ -4192,14 +4193,9 @@ mod tests {
     fn a_thread_prompt_names_its_webhook_and_redraws_when_it_is_renamed() {
         let mut store = cookie_agent_client_state::StateStore::default();
         let mut session_id = None;
-        for line in include_str!(
-            "../../../engine/tests/fixtures/history/1/coding/01a152fa-2785-7822-b056-5a3ad818855f/events.jsonl"
-        )
-        .lines()
-        {
-            let event: cookie_agent_protocol::StoredEvent = serde_json::from_str(line).unwrap();
+        for event in golden_events("coding", 0) {
             session_id = Some(event.session_id);
-            store.apply_event(event);
+            store.apply_event((*event).clone());
         }
         let session_id = session_id.unwrap();
         let mut state = store.sessions[&session_id].clone();
@@ -4263,14 +4259,9 @@ mod tests {
     fn a_delegated_task_shows_as_the_parents_message() {
         let mut store = cookie_agent_client_state::StateStore::default();
         let mut session_id = None;
-        for line in include_str!(
-            "../../../engine/tests/fixtures/history/1/coding/01a152fa-2785-7822-b056-5a3ad818855f/events.jsonl"
-        )
-        .lines()
-        {
-            let event: cookie_agent_protocol::StoredEvent = serde_json::from_str(line).unwrap();
+        for event in golden_events("coding", 0) {
             session_id = Some(event.session_id);
-            store.apply_event(event);
+            store.apply_event((*event).clone());
         }
         let session_id = session_id.unwrap();
         let mut state = store.sessions[&session_id].clone();
@@ -4332,18 +4323,13 @@ mod tests {
 
     #[test]
     fn messages_and_finished_replies_carry_their_icons_and_the_newest_keep_them_shown() {
-        // The `coding` golden history: four user messages, five finished
+        // The `coding` golden history: four user messages, four finished
         // runs, the last the session's end.
         let mut store = cookie_agent_client_state::StateStore::default();
         let mut session_id = None;
-        for line in include_str!(
-            "../../../engine/tests/fixtures/history/1/coding/01a152fa-2785-7822-b056-5a3ad818855f/events.jsonl"
-        )
-        .lines()
-        {
-            let event: cookie_agent_protocol::StoredEvent = serde_json::from_str(line).unwrap();
+        for event in golden_events("coding", 0) {
             session_id = Some(event.session_id);
-            store.apply_event(event);
+            store.apply_event((*event).clone());
         }
         let session_id = session_id.unwrap();
         let state = &store.sessions[&session_id];
@@ -4388,7 +4374,7 @@ mod tests {
             .iter()
             .filter(|item| state.reply_cut(item.id()).is_some())
             .count();
-        assert_eq!((users, replies), (4, 5));
+        assert_eq!((users, replies), (4, 4));
         for action in ["copy", "revert", "fork"] {
             assert_eq!(
                 html.matches(&format!("data-action=\"message-{action}\""))
@@ -6287,12 +6273,7 @@ mod tests {
 
         // The `coding` golden history, opened newest first: older history
         // is left out, and a page of it leaves more.
-        let events = include_str!(
-            "../../../engine/tests/fixtures/history/1/coding/01a152fa-2785-7822-b056-5a3ad818855f/events.jsonl"
-        )
-        .lines()
-        .map(|line| Arc::new(serde_json::from_str::<StoredEvent>(line).unwrap()))
-        .collect::<Vec<_>>();
+        let events: Vec<Arc<StoredEvent>> = golden_events("coding", 0);
         let session_id = events[0].session_id;
         let budget = 8 * 1024;
         let window = display_view::tail_window(&events, EventsView::Display, budget);

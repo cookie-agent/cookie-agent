@@ -5,7 +5,10 @@ user's decisions of 2026-10-31 in [section 7](#7-decisions) and notes in
 [3.4](#34-implementation-notes-2026-10-31),
 [5.1](#51-implementation-notes-2026-10-31),
 [4.2.1](#421-implementation-notes-2026-11-01), and
-[4.5](#45-implementation-notes-viewjson-2026-11-01).
+[4.5](#45-implementation-notes-viewjson-2026-11-01). Since 2026-12-24 the
+migration from layout 2 and the history converters it ran are gone
+([compatibility v1](compatibility-v1.md) section 8.7): layout-2 folders and
+logs of history format 6 and older are left on disk and not read.
 
 ## 1. Problem
 
