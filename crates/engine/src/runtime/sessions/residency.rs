@@ -88,14 +88,13 @@ impl Engine {
                     eprintln!("artifact collection failed: {error}");
                 }
                 engine.inner.store.prune_read_only_logs();
-                // Last, so what this pass paged out goes back at once. A pass
-                // that finds a run going leaves it for a later one.
-                if !engine.runs_going()
-                    && let Ok(released) = tokio::task::spawn_blocking(move || {
-                        freed.release();
-                        freed
-                    })
-                    .await
+                // Last, so what this pass paged out goes back at once.
+                let runs_going = engine.runs_going();
+                if let Ok(released) = tokio::task::spawn_blocking(move || {
+                    freed.release(runs_going);
+                    freed
+                })
+                .await
                 {
                     freed = released;
                 }

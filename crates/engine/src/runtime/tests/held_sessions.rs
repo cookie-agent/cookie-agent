@@ -332,6 +332,68 @@ async fn a_held_session_pages_out_and_its_waiting_report_reaches_the_next_run() 
     fixture.engine.shutdown().await;
 }
 
+/// A held subagent with a report waiting stays out of memory when its tree
+/// loads again, the archive sweep leaves it be without reading its log, and a
+/// resume brings it back with the report.
+#[tokio::test]
+async fn a_held_subagent_stays_out_of_memory_until_it_is_resumed() {
+    let (mut fixture, selection) = custom_fixture();
+    let root = fixture.engine.create_session(selection).unwrap().session_id;
+    let child = super::messaging::tree_session(&fixture.engine, root, root, 1);
+    fixture
+        .engine
+        .on_actor(child, move |engine| {
+            engine.append_direct(
+                child,
+                None,
+                EventOrigin::new("engine:test").unwrap(),
+                EventPayload::AutomaticRunsHeld {
+                    reason: Open::Known(HeldReason::Stopped {}),
+                },
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    send(&fixture.engine, child, delegation(), "report", "the report")
+        .await
+        .unwrap();
+    fixture.engine.shutdown().await;
+
+    let archive = &mut fixture.config.runtime.sessions.archive;
+    archive.subagent_idle_hours = 0;
+    archive.subagents_newer_sessions = 0;
+    let engine = Engine::open(crate::EngineOptions {
+        data_dir: fixture._directory.path().join("data"),
+        cwd: fixture._directory.path().to_owned(),
+        config: fixture.config.clone(),
+        model_manager: std::sync::Arc::clone(&fixture.manager),
+        runtimes: cookie_agent_runtime_api::RuntimeOptions::new(fixture._directory.path()),
+    })
+    .expect("reopened engine");
+    // The root is in memory, as a conversation someone uses is.
+    engine.on_actor(root, |_| Ok(())).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert!(engine.inner.store.is_resident(root));
+    assert!(!engine.inner.store.is_resident(child));
+
+    let opens = engine.inner.store.log_open_count(child);
+    assert!(engine.archive_idle_sessions(false).await.is_empty());
+    assert_eq!(engine.inner.store.log_open_count(child), opens);
+
+    assert!(engine.resume_held_session(child, client()).await.unwrap());
+    await_projection(&engine, child, "a run for the report", |projection| {
+        !projection.runs.is_empty()
+    })
+    .await;
+    assert!(
+        events(&engine, child)
+            .iter()
+            .any(|event| matches!(event.payload, EventPayload::ProducerMessageAdmitted { .. }))
+    );
+    engine.shutdown().await;
+}
+
 /// A session with a wake scheduled stays in memory, for the run it is about
 /// to start.
 #[tokio::test]

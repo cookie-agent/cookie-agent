@@ -2,15 +2,20 @@
 //!
 //! glibc returns little by itself: a freed chunk stays resident unless it
 //! touches the top of the heap, so after a long session is paged out its
-//! memory stays with the process. The janitor asks here on a pass that finds
-//! no run going, since a release holds the allocator's locks while it
-//! walks the free lists, and memory goes back once enough has been freed
-//! since the last time to be worth that walk.
+//! memory stays with the process. The janitor asks here on each pass, and
+//! memory goes back once enough has been freed since the last time to be worth
+//! it: a release holds the allocator's locks while it walks the free lists, so
+//! while a run is going it takes more.
 
 /// How many bytes must have been freed since the last release before the
 /// next one. As much as this can stay resident and unused.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 const RELEASE_AFTER_FREED: usize = 32 * 1024 * 1024;
+
+/// [`RELEASE_AFTER_FREED`] while a run is going. A daemon can have one going
+/// for days, so it cannot wait for none.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+const RELEASE_AFTER_FREED_IN_RUN: usize = 128 * 1024 * 1024;
 
 /// What the janitor remembers between its passes.
 #[derive(Clone, Copy, Default)]
@@ -32,11 +37,16 @@ impl FreedMemory {
     /// Releases freed memory if enough has built up. Run it off the async
     /// workers.
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    pub(crate) fn release(&mut self) {
+    pub(crate) fn release(&mut self, runs_going: bool) {
+        let threshold = if runs_going {
+            RELEASE_AFTER_FREED_IN_RUN
+        } else {
+            RELEASE_AFTER_FREED
+        };
         // SAFETY: both only read and update the allocator's own state, under
         // its own locks, and take no pointers from the caller.
         unsafe {
-            if self.worth_releasing(libc::mallinfo2().fordblks, RELEASE_AFTER_FREED) {
+            if self.worth_releasing(libc::mallinfo2().fordblks, threshold) {
                 libc::malloc_trim(0);
                 self.settled = libc::mallinfo2().fordblks;
             }
@@ -44,7 +54,7 @@ impl FreedMemory {
     }
 
     #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
-    pub(crate) fn release(&mut self) {}
+    pub(crate) fn release(&mut self, _runs_going: bool) {}
 }
 
 #[cfg(test)]

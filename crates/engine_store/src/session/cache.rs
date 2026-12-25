@@ -315,6 +315,18 @@ pub(super) fn read_browse_cache(directory: &Path) -> Option<(SessionMeta, Option
     Some((meta.meta, facts))
 }
 
+/// Whether the `metadata` in `directory` says its session is an ACP agent's own
+/// subagent, whatever its log recorded since.
+pub(super) fn saved_acp_subagent(directory: &Path) -> Option<bool> {
+    #[derive(serde::Deserialize)]
+    struct Metadata {
+        browse: BrowseCache,
+    }
+    let bytes = cookie_agent_models::secure_store::read_replaced(&meta_path(directory)).ok()?;
+    let meta: Metadata = serde_json::from_slice(&bytes).ok()?;
+    Some(meta.browse.facts.acp_subagent)
+}
+
 /// Retries a replacement that lost a race for the staged source or the target.
 /// `replace_windows_path` prefers a superseding POSIX rename, which tolerates an
 /// open target, so the remaining contention is an antivirus scanner or indexer

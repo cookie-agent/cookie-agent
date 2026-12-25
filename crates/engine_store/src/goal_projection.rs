@@ -895,14 +895,20 @@ const fn valid_hop_owner(owner: &ProducerOwner, agent_hop: Option<u32>) -> bool 
     agent_hop.is_some() == matches!(owner, ProducerOwner::Agent { .. })
 }
 
-/// Whether a log's producer state needs reconciliation after a restart: an active goal, an unread message, or a message consumed without its
-/// consumption record.
-pub fn producer_state_pending(projection: &GoalProducerProjection) -> bool {
+/// Whether a log's producer state needs reconciliation after a restart: an
+/// active goal, an unread message, or a message consumed without its
+/// consumption record. An unread message of a session whose automatic runs
+/// are `held` starts nothing until its hold ends, which loads the session, so
+/// it needs none before; only the ACP agent's own work is shown while held.
+pub fn producer_state_pending(projection: &GoalProducerProjection, held: bool) -> bool {
     projection.goal.is_some()
-        || projection
-            .messages
-            .iter()
-            .any(|message| pending(message) || (message.consumed && !message.consumption_recorded))
+        || projection.messages.iter().any(|message| {
+            if pending(message) {
+                !held || matches!(message.producer_owner, ProducerOwner::AcpAgent { .. })
+            } else {
+                message.consumed && !message.consumption_recorded
+            }
+        })
 }
 
 /// Whether a message is accepted but neither consumed nor discarded: mail

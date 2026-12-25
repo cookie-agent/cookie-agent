@@ -775,6 +775,8 @@ pub struct SessionStore {
     /// Held while a log is parsed into [`Self::read_only_logs`], so readers that
     /// find it unparsed wait for that parse instead of each doing it.
     read_only_parses: Mutex<HashMap<SessionId, Arc<Mutex<()>>>>,
+    /// What [`Self::is_acp_subagent`] found of sessions out of memory.
+    acp_subagents: Mutex<HashMap<SessionId, bool>>,
     /// Small seek indexes from recent cold tails, never used for adoption.
     page_indexes: Mutex<VecDeque<Arc<view::TailIndex>>>,
     /// The archives of each root's subagents this store has read
@@ -1450,6 +1452,7 @@ impl SessionStore {
             pinned: marks::MarkedSessions::open(data_root, marks::PINNED_FILE, "pinned sessions"),
             read_only_logs: Mutex::new(ReadOnlyLogs::default()),
             read_only_parses: Mutex::new(HashMap::new()),
+            acp_subagents: Mutex::new(HashMap::new()),
             page_indexes: Mutex::default(),
             archives: Mutex::new(HashMap::new()),
             archive_reads: Mutex::new(HashMap::new()),
@@ -2160,6 +2163,37 @@ impl SessionStore {
         self.read_only_log(id, path)
     }
 
+    /// Whether `id` is an ACP agent's own subagent. Its first records say so
+    /// for good, so its `metadata` answers however far its log has moved on;
+    /// only one that says nothing of it has its log read, once.
+    pub fn is_acp_subagent(&self, id: SessionId) -> bool {
+        if let Some(session) = self.get_resident(id) {
+            return session.log.is_acp_subagent();
+        }
+        let known = self
+            .acp_subagents
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&id)
+            .copied();
+        if let Some(acp) = known {
+            return acp;
+        }
+        let Some(acp) = self
+            .resolve_dir(id)
+            .ok()
+            .and_then(|directory| cache::saved_acp_subagent(&directory))
+            .or_else(|| self.readable_log(id).ok().map(|log| log.is_acp_subagent()))
+        else {
+            return false;
+        };
+        self.acp_subagents
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(id, acp);
+        acp
+    }
+
     /// A parsed read-only copy of `id`'s log at `path`, kept while the file
     /// is unchanged so repeated reads of a session this process does not own
     /// parse it once.
@@ -2271,25 +2305,13 @@ impl SessionStore {
                 .take(id, &fingerprint)
         });
         let parsed = parsed.and_then(|entry| {
-            let child = self.is_filed_child(id);
-            let proven = if let Some(before) = entry.child_stamp
+            if let Some(before) = entry.child_stamp
                 && let Some(after) = child_recovery::stamp(&path)
+                && before != after
             {
-                if before != after {
-                    return None;
-                }
-                true
-            } else {
-                false
-            };
-            let owned = entry.log.owned_from_read_only(capability.clone())?;
-            if child && !proven {
-                // The original fingerprint still lets the owned open take
-                // over, but it cannot certify a new recovery sidecar. Even a
-                // later append cannot independently prove this prefix.
-                owned.discard_child_recovery_blob_proof();
+                return None;
             }
-            Some(owned)
+            entry.log.owned_from_read_only(capability.clone())
         });
         let log = match parsed {
             Some(owned) => owned,
@@ -2398,11 +2420,6 @@ impl SessionStore {
         let reopened = Arc::new(reopened);
         let child_stamp = child_stamp
             .filter(|stamp| child_recovery::stamp(reopened.log.path()).as_ref() == Some(stamp));
-        if self.is_filed_child(id) && child_stamp.is_none() {
-            // The ordinary reopen can still install, but a later append must
-            // not bless a prefix whose provenance this parse could not prove.
-            reopened.log.discard_child_recovery_blob_proof();
-        }
         let mut residency = self
             .residency
             .lock()

@@ -446,7 +446,6 @@ fn a_state_file_behind_its_log_opens_with_a_longer_tail() {
     write_state(&path, &states[0].0);
     let log = EventLog::open_read_only(path.clone(), session_of(&path)).expect("open with state");
     assert!(log.opened_from_state_for_test());
-    assert_eq!(log.child_recovery_blob_dependencies(), None);
 }
 
 /// A revert removes the file, and one a write in flight puts back, or one from

@@ -644,16 +644,8 @@ impl Engine {
         matches!(meta.origin, SessionOrigin::Delegated { parent_session_id, invocation_id, .. }
             if known.contains(&(invocation_id, parent_session_id, meta.session_id))
                 || meta.archived_at.is_some()
-                || self.is_acp_subagent_session(meta.session_id))
-    }
-
-    /// Whether `session` is an ACP agent's own subagent, a child no
-    /// delegation of cookie's made.
-    fn is_acp_subagent_session(&self, session: SessionId) -> bool {
-        self.inner
-            .store
-            .get(session)
-            .is_ok_and(|child| child.log.is_acp_subagent())
+                // A child no delegation of cookie's made.
+                || self.inner.store.is_acp_subagent(meta.session_id))
     }
 
     /// A client-facing tree snapshot, not a request to load or adopt its root.

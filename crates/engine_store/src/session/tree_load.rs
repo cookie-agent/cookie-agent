@@ -166,7 +166,6 @@ pub(super) struct SavedChild {
     terminal_runs: BTreeMap<RunId, SessionStatus>,
     // Preserve the full projection's order, not the terminal map's key order.
     interrupted_runs: Vec<RunId>,
-    pub(super) blobs: child_recovery::BlobProof,
 }
 
 impl SavedChild {
@@ -202,7 +201,10 @@ impl SavedChild {
             || !state.carried_inputs().is_empty()
             || !state.runless_pending_inputs().is_empty()
             || state.open_approvals().next().is_some()
-            || crate::goal_projection::producer_state_pending(&state.producers())
+            || crate::goal_projection::producer_state_pending(
+                &state.producers(),
+                state.run_streak().held,
+            )
         {
             return None;
         }
@@ -217,10 +219,6 @@ impl SavedChild {
             usage_rollup,
             terminal_runs: terminal_runs(projection),
             interrupted_runs: interrupted_runs(projection),
-            blobs: child_recovery::BlobProof::capture(
-                projection.log.path(),
-                projection.log.child_recovery_blob_dependencies()?,
-            )?,
         };
         child.valid_for(projection.meta.session_id).then_some(child)
     }
@@ -274,7 +272,7 @@ impl SavedChild {
                 .count()
     }
 
-    fn apply(self, fold: &mut TreeFold) -> child_recovery::BlobProof {
+    fn apply(self, fold: &mut TreeFold) {
         let facts =
             ParentRunFacts::from_parts(&self.meta, Vec::new(), Vec::new(), self.interrupted_runs);
         fold.apply_child(
@@ -286,7 +284,6 @@ impl SavedChild {
             self.terminal_runs,
             facts,
         );
-        self.blobs
     }
 }
 
@@ -442,7 +439,6 @@ struct RecoveredChild {
     id: SessionId,
     log: PathBuf,
     stamp: child_recovery::Stamp,
-    blobs: child_recovery::BlobProof,
 }
 
 /// One read phase of a tree load: what was harvested, plus the fingerprints and
@@ -524,7 +520,7 @@ impl TreeFold {
             }
         }
         let producers = state.producers();
-        if crate::goal_projection::producer_state_pending(&producers) {
+        if crate::goal_projection::producer_state_pending(&producers, state.run_streak().held) {
             self.products
                 .producer_sessions
                 .push(projection.meta.session_id);
@@ -1021,12 +1017,11 @@ impl SessionStore {
                 && let Some(saved) = child_recovery::load(log, child, expected)
                 && belongs_to_tree(&saved.meta, root)
             {
-                let blobs = saved.apply(&mut fold);
+                saved.apply(&mut fold);
                 fold.recovered.push(RecoveredChild {
                     id: child,
                     log: log.clone(),
                     stamp: expected.clone(),
-                    blobs,
                 });
                 continue;
             }
@@ -1120,7 +1115,6 @@ impl SessionStore {
             if self.get_resident(child.id).is_some()
                 || self.cached_location(child.id) != Some(SessionLocation::Child { root })
                 || child_recovery::stamp(&child.log).as_ref() != Some(&child.stamp)
-                || !child.blobs.matches(&child.log)
             {
                 return Ok(Install::Stale);
             }

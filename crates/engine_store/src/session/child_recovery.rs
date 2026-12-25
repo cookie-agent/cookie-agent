@@ -18,7 +18,7 @@ use crate::{
 pub(super) const FILE: &str = "child-recovery.json";
 /// Bump for a change to the meaning of the *tree harvest* that does not
 /// already bump the projection fold version. Old files simply become misses.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 pub(super) const LIMIT: usize = 128 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,8 +121,7 @@ pub(super) fn load(log: &Path, id: SessionId, expected: &Stamp) -> Option<SavedC
         && cookie_agent_protocol::is_current_history_format(r.history_format)
         && r.fold_version == STATE_VERSION
         && r.stamp == *expected
-        && r.child.valid_for(id)
-        && r.child.blobs.matches(log))
+        && r.child.valid_for(id))
     .then_some(r.child)
 }
 
@@ -131,7 +130,6 @@ pub(super) fn load(log: &Path, id: SessionId, expected: &Stamp) -> Option<SavedC
 #[derive(Debug)]
 pub(super) struct Prepared {
     bytes: Box<[u8]>,
-    blobs: BlobProof,
 }
 
 impl Prepared {
@@ -155,13 +153,11 @@ pub(super) fn prepare(id: SessionId, expected: &Stamp, child: SavedChild) -> Opt
     };
     Some(Prepared {
         bytes: encode(&frame)?.into_boxed_slice(),
-        blobs: child.blobs,
     })
 }
 
 pub(super) fn save_prepared(log: &Path, expected: &Stamp, prepared: &Prepared) -> bool {
-    prepared.blobs.matches(log)
-        && stamp(log).as_ref() == Some(expected)
+    stamp(log).as_ref() == Some(expected)
         && replace_cache_file(
             &log.with_file_name(FILE),
             &prepared.bytes,
@@ -183,63 +179,4 @@ fn open_regular(path: &Path) -> Option<fs::File> {
         return None;
     }
     Some(file)
-}
-
-/// Only out-of-line values actually restored by the reader (or emitted by
-/// the writer) affect this fold. Ordinary tool artifact references do not.
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
-pub(super) struct BlobProof(std::collections::BTreeMap<String, FileStamp>);
-
-impl BlobProof {
-    const NAMES: usize = 64;
-    const BYTES: u64 = 4 * 1024 * 1024;
-
-    /// Verify the content address once before publishing. Never hash history,
-    /// and never read a blob body on a cache hit. Stop on any uncertainty.
-    pub(super) fn capture(log: &Path, digests: Vec<String>) -> Option<Self> {
-        use sha2::{Digest as _, Sha256};
-        if digests.len() > Self::NAMES {
-            return None;
-        }
-        let dir = blobs::tree_blob_dir(log);
-        let mut budget = Self::BYTES;
-        let mut proof = std::collections::BTreeMap::new();
-        for digest in digests {
-            if !blobs::is_digest(&digest) {
-                return None;
-            }
-            let path = dir.join(&digest);
-            let stamp = blob_stamp(&path)?;
-            budget = budget.checked_sub(stamp.length)?;
-            let mut hash = Sha256::new();
-            let size =
-                io::copy(&mut open_regular(&path)?.take(stamp.length + 1), &mut hash).ok()?;
-            if size != stamp.length
-                || format!("{:x}", hash.finalize()) != digest
-                || blob_stamp(&path)? != stamp
-            {
-                return None;
-            }
-            proof.insert(digest, stamp);
-        }
-        Some(Self(proof))
-    }
-
-    pub(super) fn matches(&self, log: &Path) -> bool {
-        if self.0.len() > Self::NAMES {
-            return false;
-        }
-        let dir = blobs::tree_blob_dir(log);
-        self.0.iter().all(|(digest, expected)| {
-            blobs::is_digest(digest) && blob_stamp(&dir.join(digest)).as_ref() == Some(expected)
-        })
-    }
-}
-
-fn blob_stamp(path: &Path) -> Option<FileStamp> {
-    let meta = fs::symlink_metadata(path).ok()?;
-    if !meta.is_file() {
-        return None;
-    }
-    attributes(path, &meta)
 }

@@ -58,12 +58,11 @@ or have damaged or unrecognized history use the ordinary reader.
 
 The private cache binds the child and root IDs, history and fold versions,
 and the identities, lengths and change times of the log and ownership files.
-For values stored outside the log, Cookie checks their content digests when
-building the cache and their file stamps on reuse. These checks are bounded:
-a child that would need more than 64 distinct blobs, 4 MiB of blob reads, or
-a cache larger than 128 KiB uses the ordinary path. The same applies to
-children with more than 2,048 runs or 256 model rollups. A checksum detects
-accidental cache damage; it does not authenticate an untrusted store.
+It holds nothing of the values stored outside the log, so a missing one shows
+when the child itself is opened. A child with a cache larger than 128 KiB, more
+than 2,048 runs or more than 256 model rollups uses the ordinary path. A
+checksum detects accidental cache damage; it does not authenticate an untrusted
+store.
 Cookie rechecks the inputs before installing a cached result. Missing,
 replaced or stale cache inputs fall back to the normal reader; an error in
 the underlying history still surfaces there. Like the existing store, this

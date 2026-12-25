@@ -98,7 +98,9 @@ archived" needs no rule of its own.)
 - a pinned session;
 - a session that an enabled cron job or webhook targets, so a weekly job's
   session is not put away between its fires;
-- a session open in a client as its writer.
+- a session open in a client as its writer;
+- a tree or subtree with a session that holds its automatic runs after
+  repeated failures, a stop or a restart, since its messages still wait.
 
 **Configuration** (`config.toml`, `[sessions.archive]`):
 

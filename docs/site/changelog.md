@@ -11,6 +11,13 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- The daemon uses less memory. A subagent that stopped after repeated failures,
+  a stop or a restart no longer stays loaded because messages wait for it, and
+  freed memory goes back to the system while agents run, not only when all are
+  idle.
+- Opening a conversation again no longer rereads the full history of its large
+  finished subagents. The first open after this update still reads each once.
+
 ## 0.4.0 — unreleased
 
 Cookie Agent becomes a daemon that stays on: sessions open from a terminal,

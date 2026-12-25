@@ -284,12 +284,16 @@ impl Engine {
         // Only trees already loaded: a tree reconciles its own producer state
         // when it loads, so no log outside a loaded tree is ever read here
         // (tree-local C7).
+        // One out of memory has nothing left to reconcile.
         for session in self.inner.store.loaded_producer_sessions() {
             if self
                 .inner
                 .store
-                .readable_log(session)
-                .is_ok_and(|log| producer_state_pending(&log.state().producers()))
+                .get_resident(session)
+                .is_some_and(|loaded| {
+                    let state = loaded.log.state();
+                    producer_state_pending(&state.producers(), state.run_streak().held)
+                })
             {
                 sessions.insert(session);
             }
@@ -2314,14 +2318,26 @@ impl Engine {
     /// (see [`Self::retain_registrations_on_eviction`]), and a later send
     /// reloads it.
     pub(in crate::runtime) fn producers_pin_session(&self, session: SessionId) -> bool {
-        // A session out of memory is read where it lies, not loaded: the
-        // archive sweep asks this of every idle subagent each pass.
-        self.producer_wake_scheduled(session)
-            || self
-                .inner
-                .store
-                .readable_log(session)
-                .is_ok_and(|log| log.state().producers().messages.iter().any(pending))
+        if self.producer_wake_scheduled(session) {
+            return true;
+        }
+        let store = &self.inner.store;
+        let log = match store.get_resident(session) {
+            Some(loaded) => Ok(loaded.log.clone()),
+            // The archive sweep asks this of every idle subagent each pass, so
+            // a session out of memory has its log read, where it lies, only
+            // when it can hold a message: nothing leaves memory with one but a
+            // held session, and its tree's load finds any other.
+            None if store
+                .summary(session)
+                .is_ok_and(|summary| summary.meta.held.is_none())
+                && !store.loaded_producer_sessions().contains(&session) =>
+            {
+                return false;
+            }
+            None => store.readable_log(session),
+        };
+        log.is_ok_and(|log| log.state().producers().messages.iter().any(pending))
     }
 
     /// Whether producers need `session` kept in memory. What waits in a held

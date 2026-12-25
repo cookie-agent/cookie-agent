@@ -133,7 +133,8 @@ impl Engine {
                 if self.session_has_work_going(&session) {
                     return Some((member, ArchiveBlocker::Running));
                 }
-            } else if let Ok(meta) = self.inner.store.meta(member) {
+            } else if let Ok(summary) = self.inner.store.summary(member) {
+                let meta = summary.meta;
                 if !meta.waiting_on.is_empty() || !meta.needs_you.is_empty() {
                     return Some((member, ArchiveBlocker::Waiting));
                 }
@@ -501,8 +502,11 @@ impl Engine {
                 .filter(|meta| meta.archived_at.is_none())
                 .map(|meta| meta.session_id)
                 .collect::<Vec<_>>();
+            // A held one is kept, as a held root is, without reading its log
+            // for what waits in it.
             let eligible = superseded
                 && Self::idle_for(now, last, idle)
+                && subtree.iter().all(|meta| meta.held.is_none())
                 && ids
                     .iter()
                     .all(|id| !protected.contains(id) && !self.inner.store.has_live_tail(*id))

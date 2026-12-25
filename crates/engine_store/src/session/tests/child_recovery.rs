@@ -541,8 +541,75 @@ fn recovery_keeps_folding_running_children_and_terminal_children_with_pending_pr
     }
 }
 
+/// Mail waiting in a held child starts nothing before the hold ends, so a load
+/// asks nothing of the child and its saved summary stands in for its log. The
+/// ACP agent's own work is shown while held, so it still does.
 #[test]
-fn cached_child_rechecks_externalized_values_even_when_the_log_has_not_changed() {
+fn a_held_childs_waiting_mail_leaves_it_to_its_summary() {
+    let cases = [
+        (
+            ProducerOwner::Agent {
+                session_id: SessionId::new_v7(),
+            },
+            Some(0),
+            false,
+        ),
+        (
+            ProducerOwner::AcpAgent {
+                agent: cookie_agent_protocol::AgentId::new("claude").expect("agent"),
+                sender: None,
+            },
+            None,
+            true,
+        ),
+    ];
+    for (producer_owner, agent_hop, reconciled) in cases {
+        let fixture = Fixture::new();
+        let owner = fixture.open();
+        let root = persist_test_session(&owner);
+        let (child, _) = completed_child(&owner, root, "held with mail");
+        for event in [
+            EventPayload::ProducerMessageAccepted {
+                message_id: ProducerMessageId::new_v7(),
+                producer_owner,
+                mode: ProducerDeliveryMode::Steer,
+                idempotency_key: ProducerIdempotencyKey::new("test-held-mail").expect("key"),
+                description: SafeDisplayText::new("Mail").expect("description"),
+                body: "a note".into(),
+                reminder: None,
+                agent_hop,
+                retained_output: None,
+            },
+            EventPayload::AutomaticRunsHeld {
+                reason: cookie_agent_protocol::Open::Known(
+                    cookie_agent_protocol::HeldReason::Failing {
+                        failures: 3,
+                        error: None,
+                    },
+                ),
+            },
+        ] {
+            owner
+                .append(child, None, test_origin(), event)
+                .expect("append to the child");
+        }
+        drop(owner);
+        let cold = fixture.open();
+        let observer = std::sync::Arc::new(ProductsObserver::default());
+        cold.set_tree_load_observer(observer.clone())
+            .expect("record recovered products");
+        cold.open_for_write(root).expect("load the tree");
+        assert_eq!(cold.log_open_count(child), usize::from(reconciled));
+        assert_eq!(
+            delivered(&observer).producer_sessions.contains(&child),
+            reconciled
+        );
+        assert!(cold.summary(child).expect("summary").meta.held.is_some());
+    }
+}
+
+#[test]
+fn a_child_with_values_stored_beside_its_log_is_served_by_its_summary() {
     use crate::events::{EventLog, blobs};
 
     let fixture = Fixture::new();
@@ -587,45 +654,19 @@ fn cached_child_rechecks_externalized_values_even_when_the_log_has_not_changed()
         .open_for_write(root)
         .expect("backfill child recovery");
     drop(backfill);
-    let cache_bytes = fs::read(&recovery).expect("cache with externalized dependency");
-    let cold = fixture.open();
-    cold.load_tree(root)
-        .expect("recover with verified externalized value");
-    assert_eq!(cold.log_open_count(child), 0);
-    assert_eq!(
-        cold.summary(child)
-            .expect("cached usage")
-            .usage_rollup
-            .request_count,
-        1
-    );
-    drop(cold);
+    assert!(recovery.is_file());
+    let served_by_summary = || {
+        let cold = fixture.open();
+        cold.load_tree(root).expect("recover from the summary");
+        assert_eq!(cold.log_open_count(child), 0);
+        let summary = cold.summary(child).expect("cached summary");
+        assert_eq!(summary.usage_rollup.request_count, 1);
+    };
+    served_by_summary();
 
-    let before = fs::metadata(&log_path).expect("log metadata");
-    let stamp = crate::file_stamp::attributes(&log_path, &before).expect("log stamp");
-    fs::remove_file(&blob_path).expect("lose the externalized result without touching the log");
-    let cold = fixture.open();
-    cold.load_tree(root)
-        .expect("fall back to the normal reader");
-    assert_eq!(cold.log_open_count(child), 1);
-    let summary = cold.summary(child).expect("child with diagnostics");
-    assert!(
-        summary
-            .meta
-            .skipped_events
-            .iter()
-            .any(|event| event.reason.contains(&digest))
-    );
-    assert_eq!(
-        fs::read(&recovery).expect("untouched cache"),
-        cache_bytes,
-        "read-only recovery does not repair a stale dependency",
-    );
-    let after = fs::metadata(&log_path).expect("log metadata after fallback");
-    assert_eq!(
-        crate::file_stamp::attributes(&log_path, &after),
-        Some(stamp)
-    );
+    // The summary holds none of the value: losing it is the log's to report.
+    fs::remove_file(&blob_path).expect("lose the externalized result");
+    served_by_summary();
     let log = EventLog::open_read_only(log_path, child).expect("normal reader opens the log");
     assert!(
         log.diagnostics()
