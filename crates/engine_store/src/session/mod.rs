@@ -11,6 +11,7 @@ mod delete;
 mod dirs;
 mod fold;
 mod in_flight;
+mod last_text;
 mod layout;
 mod marks;
 mod needs_you;
@@ -49,6 +50,7 @@ pub use fold::same_place;
 use fold::*;
 #[cfg(any(test, feature = "test-support"))]
 pub use fold::{reference_fold_skipped, skip_reference_fold};
+pub use last_text::RunText;
 pub use layout::{
     ACTIVITY_DIR, LAYOUT_VERSION, Month, RUNTIME_REVISIONS_FILE, StoreLayout, read_layout,
     root_dir_in,

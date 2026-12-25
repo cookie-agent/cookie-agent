@@ -8560,4 +8560,4 @@ pub fn prompt_block_texts(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

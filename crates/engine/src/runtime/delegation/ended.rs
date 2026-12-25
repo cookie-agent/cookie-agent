@@ -3,11 +3,11 @@
 //! parent about a failed, cancelled, or interrupted run.
 
 use cookie_agent_protocol::{
-    EventOrigin, ModelErrorKind, Open, PersistedAssistantPart, RunId, RunOutcome, SessionStatus,
-    StoredEvent,
+    EventOrigin, ModelErrorKind, Open, RunId, RunOutcome, SessionStatus, StoredEvent,
 };
 
 use crate::runtime::{EngineError, Event};
+use crate::session::RunText;
 
 /// A run that ended without completing: its status and, when one was
 /// recorded, why, in plain words.
@@ -89,8 +89,7 @@ pub(in crate::runtime) fn run_end(
 /// Folds a log's events into a [`RunEnd`].
 struct RunScan {
     run: Option<RunId>,
-    final_text: Option<String>,
-    turn_text: Option<String>,
+    text: RunText,
     ending: Option<RunEnding>,
 }
 
@@ -98,8 +97,7 @@ impl RunScan {
     fn new(run: Option<RunId>) -> Self {
         Self {
             run,
-            final_text: None,
-            turn_text: None,
+            text: RunText::default(),
             ending: None,
         }
     }
@@ -108,34 +106,11 @@ impl RunScan {
         if self.run.is_some() && event.run_id != self.run {
             return;
         }
+        self.text.observe(&event.payload);
         match &event.payload {
             // Following the latest run, a new one starts afresh.
-            Event::RunStarted { .. } if self.run.is_none() => {
-                self.final_text = None;
-                self.turn_text = None;
-                self.ending = None;
-            }
-            Event::ModelTurnCommitted { turn, .. } => {
-                let text = turn
-                    .content
-                    .iter()
-                    .filter_map(|part| match part {
-                        PersistedAssistantPart::Text { text, .. } => Some(text.as_str()),
-                        _ => None,
-                    })
-                    .collect::<String>();
-                if !text.is_empty() {
-                    self.turn_text = Some(text);
-                }
-            }
+            Event::RunStarted { .. } => self.ending = None,
             Event::RunFinished { outcome } => {
-                if let Open::Known(RunOutcome::Completed {
-                    final_text: Some(text),
-                    ..
-                }) = outcome
-                {
-                    self.final_text = Some(text.clone());
-                }
                 self.ending = ending(event.origin.as_ref(), outcome);
             }
             _ => {}
@@ -144,7 +119,7 @@ impl RunScan {
 
     fn finish(self) -> RunEnd {
         RunEnd {
-            text: self.final_text.or(self.turn_text).unwrap_or_default(),
+            text: self.text.finish(),
             ending: self.ending,
         }
     }

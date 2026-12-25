@@ -299,9 +299,10 @@ async fn idle_superseded_subagents_are_archived_and_still_answer() {
 }
 
 /// Whether a paged-out subagent can be archived is read where it lies: the
-/// sweep asks it of every idle subagent each pass.
+/// sweep asks it of every idle subagent each pass. Archiving it takes its last
+/// answer from its saved summary.
 #[tokio::test]
-async fn checking_a_paged_out_subagent_for_archiving_leaves_it_out_of_memory() {
+async fn archiving_a_paged_out_subagent_does_not_load_its_log() {
     let (fixture, root, _reached, _release) = delegated_tree(1, usize::MAX, |_| {}).await;
     wait_for_session_not_running(&fixture.engine, root).await;
     let child = fixture.engine.children(root).expect("children")[0].session_id;
@@ -313,6 +314,15 @@ async fn checking_a_paged_out_subagent_for_archiving_leaves_it_out_of_memory() {
     assert_eq!(evicted, vec![child]);
     assert!(fixture.engine.archive_blocker(&[child]).is_none());
     assert!(!fixture.engine.inner.store.is_resident(child));
+    let opens = fixture.engine.inner.store.log_open_count(child);
+    fixture
+        .engine
+        .archive_subtree(child)
+        .await
+        .expect("archive");
+    assert_eq!(fixture.engine.inner.store.log_open_count(child), opens);
+    let (_, page) = fixture.engine.archived_session(child).expect("archived");
+    assert_eq!(page.result.as_deref(), Some("child 0 done"));
 }
 
 #[tokio::test]

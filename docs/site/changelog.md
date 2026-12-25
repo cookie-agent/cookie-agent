@@ -16,7 +16,8 @@ next version so far.
   freed memory goes back to the system while agents run, not only when all are
   idle.
 - Opening a conversation again no longer rereads the full history of its large
-  finished subagents. The first open after this update still reads each once.
+  finished subagents, and archiving it no longer loads that history into
+  memory. The first open after this update still reads each once.
 - Cookie reads sessions of [history format 7 and
   up](sessions/index.md#history-formats); older ones fail to open with a clear
   error and stay on disk, and `cookie sessions upgrade` is gone. From 0.4.0 on,

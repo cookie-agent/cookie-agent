@@ -166,6 +166,10 @@ pub(super) struct SavedChild {
     terminal_runs: BTreeMap<RunId, SessionStatus>,
     // Preserve the full projection's order, not the terminal map's key order.
     interrupted_runs: Vec<RunId>,
+    /// What the latest run said last, which archiving keeps. `None` when it is
+    /// longer than [`Self::MAX_TEXT_BYTES`]: the log has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) last_text: Option<String>,
 }
 
 impl SavedChild {
@@ -173,6 +177,8 @@ impl SavedChild {
     // The encoder still applies the real byte cap; these are not fold limits.
     const MAX_RUNS: usize = 2_048;
     const MAX_MODELS: usize = 256;
+    /// Small enough that text of any kind fits the file beside the rest.
+    const MAX_TEXT_BYTES: usize = 16 * 1024;
 
     /// Capture only facts that can substitute for the *whole* contribution of
     /// this child. If anything would need a more complicated (or potentially
@@ -199,7 +205,9 @@ impl SavedChild {
             || !state.queue().is_empty()
             || !state.carried_inputs().is_empty()
             || !state.runless_pending_inputs().is_empty()
-            || state.open_approvals().next().is_some()
+            // One its ended run left open waits for nobody: resuming the child
+            // cancels it. Every run here has ended.
+            || state.open_approvals().any(|open| open.run.is_none())
             || crate::goal_projection::producer_state_pending(
                 &state.producers(),
                 state.run_streak().held,
@@ -218,6 +226,9 @@ impl SavedChild {
             usage_rollup,
             terminal_runs: terminal_runs(projection),
             interrupted_runs: interrupted_runs(projection),
+            last_text: super::last_text::last_text(&projection.log)
+                .ok()
+                .filter(|text| text.len() <= Self::MAX_TEXT_BYTES),
         };
         child.valid_for(projection.meta.session_id).then_some(child)
     }

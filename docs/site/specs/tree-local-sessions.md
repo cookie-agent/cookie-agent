@@ -50,11 +50,14 @@ An explicit `session.resume` and any operation that writes still require recover
 The root is still folded normally. For a settled delegated child without a
 `state.json`, the bulk pass can instead read `child-recovery.json` beside the
 child's log. It contains only the child's contribution to the tree: placement,
-metadata, usage (including the accounting fields), terminal run statuses and
-interrupted run IDs. It is not a transcript or a model checkpoint. Opening
-that child to continue work still opens its own history. Children that are
-running, have grants or delegation records, need producer or input recovery,
-or have damaged or unrecognized history use the ordinary reader.
+metadata, usage (including the accounting fields), terminal run statuses,
+interrupted run IDs, and what its latest run said last when that is at most
+16 KiB, which archiving keeps. It is not a transcript or a model checkpoint.
+Opening that child to continue work still opens its own history. Children that
+are running, have grants or delegation records, need producer or input
+recovery, or have damaged or unrecognized history use the ordinary reader. An
+approval that an ended run left open does not count: resuming the child cancels
+it.
 
 The private cache binds the child and root IDs, history and fold versions,
 and the identities, lengths and change times of the log and ownership files.

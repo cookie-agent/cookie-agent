@@ -3804,6 +3804,58 @@ fn current_delegation_event_fixture_is_stable_and_readable() {
     assert_eq!(log.events().len(), records.len());
 }
 
+/// A request to approve one command.
+pub(crate) fn approval_request() -> cookie_agent_protocol::ApprovalRequest {
+    let binding =
+        cookie_agent_protocol::PreparedResourceDigest::from_canonical_binding_bytes(b"binding");
+    let resource = cookie_agent_protocol::PreparedApprovalResource {
+        capability: PermissionAction::BASH,
+        canonical: cookie_agent_protocol::PreparedResourceIdentity::new("command:test")
+            .expect("identity"),
+        binding_digest: binding.clone(),
+        binding_lifetime: cookie_agent_protocol::PreparedBindingLifetime::RestartStable,
+        boundary: cookie_agent_protocol::ApprovalBoundary::Exact,
+        source: cookie_agent_protocol::ApprovalResourceSource::PrimaryOperation,
+    };
+    let operation = cookie_agent_protocol::PreparedOperationIdentity::new(
+        cookie_agent_protocol::Sha256Digest::of_bytes(b"args"),
+        vec![cookie_agent_protocol::ApprovalCapability {
+            action: PermissionAction::BASH,
+            operation: cookie_agent_protocol::PreparedCapabilityOperation::new("bash:execute")
+                .expect("operation"),
+        }],
+        vec![resource],
+        cookie_agent_protocol::Sha256Digest::of_bytes(b"context"),
+    )
+    .expect("prepared operation");
+    cookie_agent_protocol::ApprovalRequest::new(
+        cookie_agent_protocol::ApprovalId::new_v7(),
+        1,
+        cookie_agent_protocol::ToolCallId::new_v7(),
+        ApprovalTrigger::PermissionPolicy,
+        operation,
+        vec![cookie_agent_protocol::ApprovalEvaluation {
+            resource_digest: binding,
+            effect: PermissionEffect::Ask,
+            trace: cookie_agent_protocol::DecisionTrace {
+                action: PermissionAction::BASH,
+                normalized_resource: "command:test".into(),
+                candidates: Vec::new(),
+                effect: PermissionEffect::Ask,
+                precedence_reason: "test".into(),
+            },
+        }],
+        cookie_agent_protocol::ApprovalConstraints {
+            suggested_session_rules: Vec::new(),
+            allow_once: true,
+            allow_tree_grant: true,
+            cancellable: true,
+            expires_at: None,
+        },
+    )
+    .expect("approval request")
+}
+
 #[test]
 fn event_log_rejects_cross_run_approval_lifecycle() {
     let directory = tempdir().expect("temporary directory");
@@ -3830,54 +3882,7 @@ fn event_log_rejects_cross_run_approval_lifecycle() {
             },
         )
     };
-    let binding =
-        cookie_agent_protocol::PreparedResourceDigest::from_canonical_binding_bytes(b"binding");
-    let resource = cookie_agent_protocol::PreparedApprovalResource {
-        capability: PermissionAction::BASH,
-        canonical: cookie_agent_protocol::PreparedResourceIdentity::new("command:test")
-            .expect("identity"),
-        binding_digest: binding.clone(),
-        binding_lifetime: cookie_agent_protocol::PreparedBindingLifetime::RestartStable,
-        boundary: cookie_agent_protocol::ApprovalBoundary::Exact,
-        source: cookie_agent_protocol::ApprovalResourceSource::PrimaryOperation,
-    };
-    let operation = cookie_agent_protocol::PreparedOperationIdentity::new(
-        cookie_agent_protocol::Sha256Digest::of_bytes(b"args"),
-        vec![cookie_agent_protocol::ApprovalCapability {
-            action: PermissionAction::BASH,
-            operation: cookie_agent_protocol::PreparedCapabilityOperation::new("bash:execute")
-                .expect("operation"),
-        }],
-        vec![resource],
-        cookie_agent_protocol::Sha256Digest::of_bytes(b"context"),
-    )
-    .expect("prepared operation");
-    let request = cookie_agent_protocol::ApprovalRequest::new(
-        cookie_agent_protocol::ApprovalId::new_v7(),
-        1,
-        cookie_agent_protocol::ToolCallId::new_v7(),
-        ApprovalTrigger::PermissionPolicy,
-        operation,
-        vec![cookie_agent_protocol::ApprovalEvaluation {
-            resource_digest: binding,
-            effect: PermissionEffect::Ask,
-            trace: cookie_agent_protocol::DecisionTrace {
-                action: PermissionAction::BASH,
-                normalized_resource: "command:test".into(),
-                candidates: Vec::new(),
-                effect: PermissionEffect::Ask,
-                precedence_reason: "test".into(),
-            },
-        }],
-        cookie_agent_protocol::ApprovalConstraints {
-            suggested_session_rules: Vec::new(),
-            allow_once: true,
-            allow_tree_grant: true,
-            cancellable: true,
-            expires_at: None,
-        },
-    )
-    .expect("approval request");
+    let request = approval_request();
     let approval_id = request.approval_id();
     let records = [
         creation,

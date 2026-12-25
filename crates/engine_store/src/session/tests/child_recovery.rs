@@ -762,3 +762,67 @@ fn delegated_child_that_terminates_before_its_first_run_can_be_cached() {
     );
     assert!(!cold.is_resident(child));
 }
+
+/// An approval its ended run left open waits for nobody, so the child's saved
+/// summary still stands in for its log.
+#[test]
+fn an_approval_an_ended_run_left_open_leaves_the_child_to_its_summary() {
+    let fixture = Fixture::new();
+    let owner = fixture.open();
+    let root = persist_test_session(&owner);
+    let child = persist_test_session_with_origin(&owner, delegated_origin(root, root, 1));
+    let (run, ..) = fuzz_scaffolding(&owner, child);
+    owner
+        .append(
+            child,
+            Some(run),
+            test_origin(),
+            EventPayload::ApprovalRequested {
+                request: crate::events::tests::approval_request(),
+            },
+        )
+        .expect("ask for approval");
+    assert!(!child_recovery_path(&owner, child).exists());
+    end_run(&owner, child, run, RunOutcome::Cancelled { reason: None });
+    drop(owner);
+
+    let cold = fixture.open();
+    cold.open_for_write(root).expect("load the tree");
+    assert_eq!(cold.log_open_count(child), 0);
+    let log = cold.readable_log(child).expect("child log");
+    assert_eq!(log.state().open_approvals().count(), 1);
+}
+
+/// A summary holds the child's last answer up to a size; a longer one is read
+/// from the log.
+#[test]
+fn a_childs_last_text_comes_from_its_summary_unless_it_is_long() {
+    let fixture = Fixture::new();
+    let owner = fixture.open();
+    let root = persist_test_session(&owner);
+    let texts = [
+        ("short answer".to_owned(), 0),
+        ("\u{1}\"\\\n".repeat(4 * 1024), 0),
+        ("long answer ".repeat(4 * 1024), 1),
+    ];
+    let children = texts.map(|(text, opens)| {
+        let child = persist_test_session_with_origin(&owner, delegated_origin(root, root, 1));
+        let (run, ..) = fuzz_scaffolding(&owner, child);
+        end_run(
+            &owner,
+            child,
+            run,
+            RunOutcome::completed(Some(text.clone())),
+        );
+        assert!(child_recovery_path(&owner, child).is_file());
+        (child, text, opens)
+    });
+    drop(owner);
+
+    let cold = fixture.open();
+    cold.load_tree(root).expect("load the tree");
+    for (child, text, opens) in children {
+        assert_eq!(cold.last_text(child).expect("last text"), text);
+        assert_eq!(cold.log_open_count(child), opens);
+    }
+}

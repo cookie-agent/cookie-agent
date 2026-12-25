@@ -190,8 +190,7 @@ impl Engine {
             let id = *id;
             let member =
                 crate::blocking::off_worker(move || -> Result<ArchivedMember, EngineError> {
-                    let log = store.readable_log(id)?;
-                    let result = super::super::delegation::last_assistant_text(&log)?;
+                    let result = store.last_text(id)?;
                     Ok(ArchivedMember {
                         summary: store.summary(id)?,
                         result: (!result.is_empty()).then_some(result),

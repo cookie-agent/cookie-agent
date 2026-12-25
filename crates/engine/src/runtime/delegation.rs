@@ -4159,14 +4159,6 @@ fn delegate_final_text(child: &session::SessionProjection, child_run_id: Option<
         .unwrap_or_default()
 }
 
-/// The last assistant message of `log`'s most recent turn: a completed
-/// run's final text, else that run's last model turn's text.
-pub(in crate::runtime) fn last_assistant_text(
-    log: &crate::events::EventLog,
-) -> Result<String, EngineError> {
-    Ok(ended::run_end(log, None)?.text)
-}
-
 /// A subagent report within `limits`, or its first and last lines around a
 /// marker that pages the rest through `read_subagent_result`.
 fn preview_text(text: &str, handle: &str, limits: PreviewLimits) -> String {
