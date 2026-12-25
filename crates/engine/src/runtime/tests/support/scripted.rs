@@ -402,6 +402,8 @@ pub(crate) async fn scripted_stalled_stream_server(
 #[derive(Clone, Copy)]
 pub(crate) enum RetryModelResponse {
     Status(u16),
+    /// OpenAI's refusal that gives no reason.
+    Blocked,
     /// Stream partial content, then fail with a retryable in-band error.
     PartialError,
     /// Start a tool call, then fail with a retryable in-band error before its
@@ -428,8 +430,14 @@ pub(crate) async fn retry_model_server(
                     .expect("UTF-8 retry request"),
             );
             match response {
-                RetryModelResponse::Status(status) => {
-                    let body = "{}";
+                RetryModelResponse::Status(_) | RetryModelResponse::Blocked => {
+                    let (status, body) = match response {
+                        RetryModelResponse::Status(status) => (status, "{}"),
+                        _ => (
+                            400,
+                            r#"{"error":{"code":"invalid_request_error","message":"Request blocked."}}"#,
+                        ),
+                    };
                     let response = format!(
                         "HTTP/1.1 {status} Retryable Error\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
                         body.len()
@@ -455,7 +463,10 @@ pub(crate) async fn retry_model_server(
     (format!("http://{address}/v1"), task)
 }
 
+/// `response`, a failure with `status`, is retried on the first model until it
+/// was sent `expected_attempts_on_first` times, then the next model answers.
 pub(crate) async fn assert_retry_budget_and_fallback(
+    response: RetryModelResponse,
     status: u16,
     expected_attempts_on_first: usize,
 ) {
@@ -463,7 +474,7 @@ pub(crate) async fn assert_retry_budget_and_fallback(
         backoff_ceiling_ms: 1,
         ..ModelRetryConfig::default()
     };
-    let mut responses = vec![RetryModelResponse::Status(status); expected_attempts_on_first];
+    let mut responses = vec![response; expected_attempts_on_first];
     responses.push(RetryModelResponse::Success);
     let (endpoint, captured) = retry_model_server(responses).await;
     let (fixture, selection) = retry_fixture_with_endpoint(&endpoint, retry).await;

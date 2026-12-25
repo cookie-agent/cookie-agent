@@ -977,10 +977,8 @@ fn internal_retry_delay(
 ) -> Option<std::time::Duration> {
     let budget = if super::model_loop::is_overload_retry(error) {
         retry.overload_retries
-    } else if crate::model_policy::classify(error) == crate::model_policy::ErrorPolicy::RetryEntry {
-        retry.standard_retries
     } else {
-        return None;
+        crate::model_policy::standard_retry_budget(error, retry.standard_retries)?
     };
     if !super::model_loop::retry_budget_allows(budget, retries) {
         return None;

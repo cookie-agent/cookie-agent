@@ -35,6 +35,11 @@ Cancellation still interrupts the wait. A failure mid-stream counts too; the
 partial output is discarded and the request is rebuilt from committed
 history.
 
+OpenAI sometimes refuses a request with only "Request blocked." and accepts
+the same conversation when it is sent again. Cookie Agent retries that refusal
+under `standard_retries`, at most twice. Other invalid requests are not
+retried.
+
 Internal agents (the approval reviewer, compaction, and titles) retry their
 models under the same budgets, within each model's `limits.timeout_ms`: a
 retry whose wait would end past that timeout falls back instead, so a

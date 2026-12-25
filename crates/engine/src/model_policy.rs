@@ -45,6 +45,42 @@ pub(crate) fn classify(error: &ModelError) -> ErrorPolicy {
     }
 }
 
+/// The most retries of a request the provider blocked: a conversation it keeps
+/// blocking must not be sent forever.
+const BLOCKED_RETRIES: i64 = 2;
+
+/// How many times an error that is not an overload is retried on the same
+/// model, of the `configured` `[model_retry] standard_retries`; `None` when it
+/// is not retried.
+#[must_use]
+pub(crate) fn standard_retry_budget(error: &ModelError, configured: i64) -> Option<i64> {
+    if is_unexplained_block(error) {
+        return Some(if configured < 0 {
+            BLOCKED_RETRIES
+        } else {
+            configured.min(BLOCKED_RETRIES)
+        });
+    }
+    (classify(error) == ErrorPolicy::RetryEntry).then_some(configured)
+}
+
+/// Whether OpenAI refused a request with only "Request blocked.". It says so
+/// of an invalid request, but the same conversation mostly passes when it is
+/// sent again.
+fn is_unexplained_block(error: &ModelError) -> bool {
+    error.kind == OvenErrorKind::InvalidRequest
+        && error
+            .diagnostics
+            .sanitized_body
+            .as_ref()
+            .and_then(|body| serde_json::from_str::<serde_json::Value>(body.text()).ok())
+            .is_some_and(|body| {
+                body.pointer("/error/message")
+                    .and_then(serde_json::Value::as_str)
+                    == Some("Request blocked.")
+            })
+}
+
 #[must_use]
 pub(crate) fn summary(error: &ModelError) -> ModelErrorSummary {
     ModelErrorSummary {
@@ -154,7 +190,7 @@ const fn error_stage(stage: ErrorStage) -> ModelErrorStage {
 mod tests {
     use oven_sdk::{ModelError, ModelErrorKind};
 
-    use super::{ErrorPolicy, classify};
+    use super::{BLOCKED_RETRIES, ErrorPolicy, classify, standard_retry_budget};
 
     #[test]
     fn summary_preserves_provider_diagnostics_and_body() {
@@ -172,6 +208,34 @@ mod tests {
         assert_eq!(summary.http_status, Some(400));
         assert_eq!(summary.request_id.unwrap().as_str(), "req-400");
         assert_eq!(summary.vendor_code.unwrap().as_str(), "bad_parameter");
+    }
+
+    #[test]
+    fn only_a_bare_block_is_retried_among_invalid_requests() {
+        let refused = |message: &str| {
+            ModelError::invalid_request("OpenAI request failed").with_sanitized_body(
+                oven_sdk::SanitizedBody::new(
+                    serde_json::json!({"type": "error", "error": {"message": message}}).to_string(),
+                ),
+            )
+        };
+        let blocked = refused("Request blocked.");
+        assert_eq!(standard_retry_budget(&blocked, 0), Some(0));
+        assert_eq!(standard_retry_budget(&blocked, 1), Some(1));
+        for configured in [BLOCKED_RETRIES + 5, -1] {
+            assert_eq!(
+                standard_retry_budget(&blocked, configured),
+                Some(BLOCKED_RETRIES)
+            );
+        }
+        for error in [
+            refused("Request blocked. Too many images."),
+            ModelError::invalid_request("Request blocked."),
+        ] {
+            assert_eq!(standard_retry_budget(&error, 5), None);
+        }
+        let transport = ModelError::transport("connection reset");
+        assert_eq!(standard_retry_budget(&transport, -1), Some(-1));
     }
 
     #[test]

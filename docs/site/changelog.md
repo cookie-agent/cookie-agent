@@ -18,6 +18,9 @@ next version so far.
 - Opening a conversation again no longer rereads the full history of its large
   finished subagents, and archiving it no longer loads that history into
   memory. The first open after this update still reads each once.
+- A model request that OpenAI refuses with only "Request blocked." is
+  [retried](engine/models.md#model_retry) up to twice before the run fails or
+  moves to the next model.
 - Cookie reads sessions of [history format 7 and
   up](sessions/index.md#history-formats); older ones fail to open with a clear
   error and stay on disk, and `cookie sessions upgrade` is gone. From 0.4.0 on,

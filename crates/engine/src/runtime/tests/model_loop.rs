@@ -13,8 +13,9 @@ use super::support::*;
 
 #[tokio::test]
 async fn retry_loop_uses_exact_standard_and_overload_budgets_then_falls_back() {
-    assert_retry_budget_and_fallback(500, 4).await;
-    assert_retry_budget_and_fallback(503, 6).await;
+    assert_retry_budget_and_fallback(RetryModelResponse::Status(500), 500, 4).await;
+    assert_retry_budget_and_fallback(RetryModelResponse::Status(503), 503, 6).await;
+    assert_retry_budget_and_fallback(RetryModelResponse::Blocked, 400, 3).await;
 }
 
 #[tokio::test]

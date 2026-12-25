@@ -34,7 +34,10 @@ use crate::{
     events::OutputHub,
     model_bridge::{AbortBridge, TurnAccumulator},
     model_history::{persist_turn, replay_warnings, wire_model},
-    model_policy::{ErrorPolicy, classify as classify_model_error, summary as model_error_summary},
+    model_policy::{
+        ErrorPolicy, classify as classify_model_error, standard_retry_budget,
+        summary as model_error_summary,
+    },
     policy::{self, FrozenRunPolicy, freeze_root_agent_policy, resolve_agent},
 };
 
@@ -3434,11 +3437,13 @@ impl Engine {
                     }
                     Err(error)
                         if !is_overload_retry(&error)
-                            && classify_model_error(&error) == ErrorPolicy::RetryEntry
-                            && retry_budget_allows(
+                            && standard_retry_budget(
+                                &error,
                                 policy.model_retry.standard_retries,
-                                standard_retries,
-                            ) =>
+                            )
+                            .is_some_and(|budget| {
+                                retry_budget_allows(budget, standard_retries)
+                            }) =>
                     {
                         standard_retries += 1;
                         self.append(
