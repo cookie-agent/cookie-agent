@@ -19,8 +19,10 @@ configured in the repository's Actions secrets.
 5. On GitHub, draft a new release with a new `vX.Y.Z` tag targeting the release
    commit on `main`, paste the release's changelog section as the notes, its
    links made absolute (`extend/mcp.md#x` becomes
-   `https://cookie-agent.github.io/doc/latest/extend/mcp/#x`), and publish it
-   with "Set as the latest release" off (`gh release create --latest=false`).
+   `https://cookie-agent.github.io/doc/latest/extend/mcp/#x`), and publish it.
+   Then hold the previous release as the latest until this one has its files:
+   `gh release edit vPREVIOUS --latest` (publishing with `--latest=false`
+   did not, for v0.4.0).
 6. Monitor the CI run for the `release` event and verify the attached
    artifacts, then mark the release as the latest
    (`gh release edit vX.Y.Z --latest`).
