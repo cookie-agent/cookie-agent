@@ -519,7 +519,7 @@ impl Engine {
     }
 
     /// The roots section 3.3 archives: idle for `idle` with their whole
-    /// tree, not in memory, pinned, scheduled or pending.
+    /// tree, not in memory, pinned, unread, scheduled or pending.
     fn idle_root_candidates(
         &self,
         now: Timestamp,
@@ -528,6 +528,7 @@ impl Engine {
     ) -> Vec<SessionId> {
         let busy = self.busy_roots();
         let pinned = self.inner.store.pinned_ids();
+        let unread = self.inner.store.unread_ids();
         let mut roots = self
             .inner
             .store
@@ -538,6 +539,7 @@ impl Engine {
                 meta.archived_at.is_none()
                     && !meta.pinned
                     && !pinned.contains(&id)
+                    && !unread.contains(&id)
                     && !busy.contains(&id)
                     && !protected.contains(&id)
                     && meta.status != cookie_agent_protocol::SessionStatus::Running

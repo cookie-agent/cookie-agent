@@ -343,6 +343,10 @@ async fn idle_roots_are_archived_once_out_of_memory() {
         .evict_idle_roots_with(Duration::ZERO)
         .await
         .expect("evict");
+    // Nor is one with a result nobody has seen, until it is read.
+    fixture.engine.mark_unread(root);
+    assert!(fixture.engine.archive_idle_sessions(true).await.is_empty());
+    fixture.engine.mark_tree_read(root);
     assert_eq!(fixture.engine.archive_idle_sessions(true).await, vec![root]);
     let (_, page) = fixture
         .engine

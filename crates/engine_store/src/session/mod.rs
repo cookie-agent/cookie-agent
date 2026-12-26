@@ -1332,14 +1332,20 @@ impl SessionStore {
         self.unread.set(ids, unread, jiff::Timestamp::now())
     }
 
-    /// Pins or unpins the root sessions `ids`, returning those whose state
-    /// changed; the caller announces them ([`Self::announce_live_waiting`]).
+    /// The unread root sessions.
+    #[must_use]
+    pub fn unread_ids(&self) -> HashSet<SessionId> {
+        self.unread.ids().into_iter().collect()
+    }
+
     /// The pinned root sessions.
     #[must_use]
     pub fn pinned_ids(&self) -> HashSet<SessionId> {
         self.pinned.ids().into_iter().collect()
     }
 
+    /// Pins or unpins the root sessions `ids`, returning those whose state
+    /// changed; the caller announces them ([`Self::announce_live_waiting`]).
     pub fn set_pinned(&self, ids: &[SessionId], pinned: bool) -> Vec<SessionId> {
         self.pinned.set(ids, pinned, jiff::Timestamp::now())
     }

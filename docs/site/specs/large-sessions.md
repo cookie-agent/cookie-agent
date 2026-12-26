@@ -96,6 +96,8 @@ archived" needs no rule of its own.)
 
 **Never archived automatically:**
 - a pinned session;
+- an unread session, so a result nobody has seen is not put away (user,
+  2026-12-26);
 - a session that an enabled cron job or webhook targets, so a weekly job's
   session is not put away between its fires;
 - a session open in a client as its writer;

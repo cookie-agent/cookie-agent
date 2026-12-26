@@ -32,7 +32,8 @@ archived subagent unarchives it.
 | `subagent_idle_hours` | integer | `24` | Hours a superseded subagent's subtree is idle, with nothing pending, before it is archived. 0 or less archives it at the first check that finds nothing pending. |
 | `subagents_newer_sessions` | integer | `10` | How many subagents its parent delegated after one that supersede it. 0 or less drops the "superseded" condition. |
 
-Never archived automatically: a pinned session, a session an enabled cron job
+Never archived automatically: a pinned session, an unread session (once you
+read it, the idle time it already had counts), a session an enabled cron job
 or webhook targets, a session open in a client, and a session whose tree has
 anything running, waiting for approval or input, queued, or background work.
 A session unarchived for any reason waits its full idle time again, counted

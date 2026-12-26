@@ -12,6 +12,7 @@ next version so far.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
 - After a daemon restart, opening a held session always lists what waits in it, such as the restart notice, above the composer; the list sometimes stayed empty.
+- Unread sessions are no longer archived automatically: a result you have not seen stays in the session list.
 
 ## 0.4.0 — 2026-12-26
 
