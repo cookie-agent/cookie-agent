@@ -166,9 +166,9 @@ jobs:
         with:
           toolchain: '1.88.0'
           targets: ${{ join(matrix.targets, ',') }}
-      # Hand-maintained (allow-dirty = ["ci"]): only nightlies save, so the
-      # cache holds dependencies built with their profile; a stable release
-      # rebuilds them with its own and leaves the cache as it was.
+      # Hand-maintained (allow-dirty = ["ci"]): only nightlies save. A
+      # stable release restores their cache, and one saved on its tag would
+      # serve no other run.
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
         with:
           key: ${{ join(matrix.targets, '-') }}
@@ -195,15 +195,8 @@ jobs:
       - name: Build artifacts
         # Hand-maintained (allow-dirty = ["ci"]): bash on every runner — the
         # cargo metadata pre-step below uses /dev/null, which pwsh misreads.
-        # A stable release builds `profile.dist` as Cargo.toml has it (fat
-        # LTO, one codegen unit); a nightly overrides it with thin LTO and 16
-        # codegen units, which builds about twice as fast for a binary about
-        # 30% larger (RELEASING.md has the measurements).
         shell: bash
         run: |
-          if [[ "$GITHUB_EVENT_NAME" != release ]]; then
-            export CARGO_PROFILE_DIST_LTO=thin CARGO_PROFILE_DIST_CODEGEN_UNITS=16
-          fi
           cargo metadata --locked --format-version=1 > /dev/null
           # Actually do builds and make zips and whatnot
           dist build ${{ needs.plan.outputs.tag-flag }} --print=linkage --output-format=json ${{ matrix.dist_args }} > dist-manifest.json

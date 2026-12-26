@@ -19,16 +19,19 @@ configured in the repository's Actions secrets.
 5. On GitHub, draft a new release with a new `vX.Y.Z` tag targeting the release
    commit on `main`, paste the release's changelog section as the notes, its
    links made absolute (`extend/mcp.md#x` becomes
-   `https://cookie-agent.github.io/doc/latest/extend/mcp/#x`), and publish it.
-6. Monitor the CI run for the `release` event and verify the attached artifacts.
+   `https://cookie-agent.github.io/doc/latest/extend/mcp/#x`), and publish it
+   with "Set as the latest release" off (`gh release create --latest=false`).
+6. Monitor the CI run for the `release` event and verify the attached
+   artifacts, then mark the release as the latest
+   (`gh release edit vX.Y.Z --latest`).
 
 Publishing fires the `release: published` event; drafts fire nothing. CI runs
 every required check on the tag, then cargo-dist builds and uploads the
 artifacts to the existing release, keeping its title and notes (dist's generated
 notes fill in only when the body is empty). The release is public while that
-run is in flight, so the installer URLs under `releases/latest` answer 404 until
-the upload finishes. The tag's own push event does not start CI: pushes run for
-branches only.
+run is in flight; marked as the latest too early, it makes the installer URLs
+under `releases/latest` answer 404 until the upload finishes. The tag's own
+push event does not start CI: pushes run for branches only.
 
 The workflow publishes crates in dependency order: `cookie_agent_identity`,
 `cookie_agent_protocol`, `cookie_agent_protocol_transport`,
@@ -86,25 +89,12 @@ bundle, uploads its archive and checksum, and replaces the installers,
 `sha256.sum`, and `dist-manifest.json` with ones that offer it; the notes'
 list of missing platforms shrinks with it.
 
-Nightlies trade binary size for build time. A stable release builds the
-`dist` profile as `Cargo.toml` has it, fat LTO with one codegen unit; a
-nightly overrides it with `CARGO_PROFILE_DIST_LTO=thin` and
-`CARGO_PROFILE_DIST_CODEGEN_UNITS=16` in the `Build artifacts` step.
-
-Measured on 2026-10-24 with `cargo build --profile dist -p cookie_agent`
-(Linux x86_64, dependencies already built, as with CI's warm cache; the
-workspace crates rebuilt with `-j 4` on four cores, about a CI runner):
-
-| `lto` | `codegen-units` | Build | Binary |
-| --- | --- | --- | --- |
-| `fat` | 1 (stable releases) | 1008 s | 68.0 MB |
-| `fat` | 16 | 968 s | 75.7 MB |
-| `thin` | 1 | 609 s | 72.6 MB |
-| `thin` | 16 (nightlies) | 468 s | 88.5 MB |
-
-Fat LTO's single-threaded link is the cost, whatever the codegen units; thin
-LTO with 16 units halves the build. A nightly is for testing and pruned
-within two weeks, so its extra 20 MB is the cheaper side of that trade.
+Stable releases and nightlies build the same `dist` profile: thin LTO with 16
+codegen units. Fat LTO with one unit made a binary about 20 MB smaller, but
+its single-threaded link takes 11 GB of memory and twice the time: the first
+v0.4.0 run lost its aarch64 Linux runner in that link and had both macOS
+builds still linking after 100 minutes (2026-12-26). Sharing the profile also
+means a stable release ships the build the nightlies tested.
 
 `.github/workflows/nightly-prune.yml` runs each Sunday at 04:00 UTC and can be
 dispatched manually. It deletes nightly alpha releases and their tags after 14
@@ -130,18 +120,16 @@ reapply and review these edits:
   and the joined matrix targets instead of the generated Rust update step.
 - Keep the SHA-pinned `Swatinem/rust-cache` step after toolchain installation,
   including the generated matrix target key and cache provider, with
-  `save-if: ${{ github.event_name != 'release' }}`: a stable release's
-  dependencies, built with fat LTO, could otherwise become the cache the
-  nightlies restore and then rebuild.
+  `save-if: ${{ github.event_name != 'release' }}`: a stable release
+  restores the nightlies' cache, and one saved on its tag would serve no other
+  run.
 - Set `retention-days: 2` on every dist scratch `upload-artifact` step: the dist
   cache, plan manifest, local artifacts, global artifacts, and final manifest.
 - Set `COOKIE_GIT_HASH: ${{ github.sha }}` and
   `COOKIE_RELEASE_TAG: ${{ needs.plan.outputs.tag }}` in
   `build-local-artifacts`: the tag tells `cookie --version` and
   `cookie update` which channel a binary is on.
-- Run `cargo metadata --locked --format-version=1` before `dist build`, and
-  before it, outside `release` events, export `CARGO_PROFILE_DIST_LTO=thin`
-  and `CARGO_PROFILE_DIST_CODEGEN_UNITS=16` (the nightly profile above).
+- Run `cargo metadata --locked --format-version=1` before `dist build`.
 - Keep the secret scan step after `Build artifacts`: on the
   `x86_64-unknown-linux-gnu` build it unpacks that archive and runs
   `release_binary_contains_no_secret_material` on the `cookie` binary inside

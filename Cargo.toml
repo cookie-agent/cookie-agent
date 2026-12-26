@@ -103,13 +103,13 @@ debug = "line-tables-only"
 strip = true
 lto = "thin"
 
-# Shipped binaries: fat LTO with one codegen unit trades a much slower final
-# link for the smallest binary. `panic` stays `unwind` because the engine and
-# TUI recover from panics with `catch_unwind`.
+# Shipped binaries, stable and nightly: thin LTO, as fat LTO's link takes
+# more memory and time than CI's runners have (RELEASING.md). `panic` stays
+# `unwind` because the engine and TUI recover from panics with `catch_unwind`.
 [profile.dist]
 inherits = "release"
-lto = "fat"
-codegen-units = 1
+lto = "thin"
+codegen-units = 16
 
 # The web client (scripts/build-web.sh): smallest code over speed, as the
 # browser downloads it.

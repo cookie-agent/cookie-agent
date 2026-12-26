@@ -123,12 +123,8 @@ jobs:
         run: |
           ${{ matrix.packages_install }}
       - name: Build artifacts
-        # As release.yml: a prerelease builds with the nightly's thin LTO.
         shell: bash
         run: |
-          if [[ "$TAG" == *-* ]]; then
-            export CARGO_PROFILE_DIST_LTO=thin CARGO_PROFILE_DIST_CODEGEN_UNITS=16
-          fi
           cargo metadata --locked --format-version=1 > /dev/null
           dist build --tag="$TAG" --force-tag --print=linkage --output-format=json ${{ matrix.dist_args }} > dist-manifest.json
           echo "dist ran successfully"
