@@ -14,7 +14,7 @@ use cookie_agent_protocol_transport::Client;
 use sha2::{Digest as _, Sha256};
 
 /// The published documentation every skill links to.
-pub(crate) const DOCS_SITE: &str = "https://cookie-agent.github.io/doc/dev/";
+pub(crate) const DOCS_SITE: &str = "https://cookie-agent.github.io/doc/latest/";
 
 #[derive(Debug, PartialEq, Eq, Subcommand)]
 pub(crate) enum SkillsCommand {

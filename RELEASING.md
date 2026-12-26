@@ -21,11 +21,6 @@ configured in the repository's Actions secrets.
    links made absolute (`extend/mcp.md#x` becomes
    `https://cookie-agent.github.io/doc/latest/extend/mcp/#x`), and publish it.
 6. Monitor the CI run for the `release` event and verify the attached artifacts.
-7. Once the release's docs are published as `latest`, move links that point
-   at `https://cookie-agent.github.io/doc/dev/` back to `doc/latest/`
-   (`rg 'github.io/doc/dev/'`: `cli/skills.rs`'s `DOCS_SITE`, the starter
-   kit, the web client, and the official skills repository). Until a stable
-   release carries the current docs, `latest` serves older pages.
 
 Publishing fires the `release: published` event; drafts fire nothing. CI runs
 every required check on the tag, then cargo-dist builds and uploads the
