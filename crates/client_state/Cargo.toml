@@ -1,11 +1,10 @@
 [package]
 name = "cookie_agent_client_state"
 version = "0.4.0"
-publish = false
 description = "Client state reduced from Cookie Agent protocol events, shared by its clients"
 edition.workspace = true
 rust-version.workspace = true
-license = "Apache-2.0"
+license-file.workspace = true
 repository.workspace = true
 homepage = "https://cookie-agent.github.io/"
 

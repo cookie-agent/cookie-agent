@@ -51,11 +51,20 @@ const PHASE1_MANIFESTS: &[&str] = &[
     "crates/config/Cargo.toml",
     "crates/models/Cargo.toml",
 ];
-/// The crates `LICENSE` names as Apache-2.0.
 const PUBLISHED_CRATES: &[&str] = &[
+    "cookie_agent_client_state",
     "cookie_agent_identity",
     "cookie_agent_plugin_sdk",
     "cookie_agent_protocol",
+    "cookie_agent_protocol_transport",
+    "cookie_agent_web_assets",
+];
+/// The published crates `LICENSE` names as Apache-2.0; the others carry it.
+const APACHE_CRATES: &[&str] = &[
+    "cookie_agent_identity",
+    "cookie_agent_plugin_sdk",
+    "cookie_agent_protocol",
+    "cookie_agent_protocol_transport",
 ];
 
 fn cargo_metadata() -> serde_json::Value {
@@ -294,6 +303,8 @@ fn workspace_metadata_limits_publishing_and_uses_registry_syntect() {
         let name = package["name"].as_str().unwrap();
         if PUBLISHED_CRATES.contains(&name) {
             assert!(package["publish"].is_null(), "{name} must be publishable");
+            let apache = package["license"] == "Apache-2.0";
+            assert_eq!(apache, APACHE_CRATES.contains(&name), "{name}'s license");
         } else {
             assert_eq!(
                 package["publish"].as_array().map(Vec::len),

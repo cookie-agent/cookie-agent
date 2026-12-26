@@ -8,9 +8,10 @@ this section. Where the Additional Conditions conflict with the Apache
 License, the Additional Conditions prevail. This combined license is not the
 Apache License and is not an open source license.
 
-The crates in crates/identity, crates/protocol, and crates/plugin_sdk are not
-covered by this license; they are licensed under the Apache License, Version
-2.0, without the Additional Conditions (see LICENSE-APACHE).
+The crates in crates/identity, crates/protocol, crates/protocol_transport, and
+crates/plugin_sdk are not covered by this license; they are licensed under the
+Apache License, Version 2.0, without the Additional Conditions (see
+LICENSE-APACHE).
 
 Additional Conditions
 

@@ -1,11 +1,10 @@
 [package]
 name = "cookie_agent_web_assets"
 version = "0.4.0"
-publish = false
 description = "The Cookie Agent web client's built page, embedded for the daemon to serve"
 edition.workspace = true
 rust-version.workspace = true
-license = "Apache-2.0"
+license-file.workspace = true
 repository.workspace = true
 homepage = "https://cookie-agent.github.io/"
 # The built bundle is ignored by git but packaged when present.

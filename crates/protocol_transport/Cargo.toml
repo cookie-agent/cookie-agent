@@ -1,7 +1,6 @@
 [package]
 name = "cookie_agent_protocol_transport"
 version = "0.4.0"
-publish = false
 description = "Protocol client, server loop, and WebSocket transports for Cookie Agent"
 edition.workspace = true
 rust-version.workspace = true
