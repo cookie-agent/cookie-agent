@@ -69,9 +69,13 @@ the CI workflow on `main` by hand (`gh workflow run ci.yml --ref main`); it
 publishes under the same rules. A dispatch on any other branch runs the checks
 only.
 
-A platform whose build fails, or never gets a runner (GitHub's macOS arm64
-runners sometimes have none to give), does not hold a nightly back: it
-publishes the platforms that built. Its installers, `sha256.sum`, and
+Both macOS targets build on the Intel runner, which cross-compiles Apple
+silicon (`dist-workspace.toml`): GitHub often has no arm64 macOS runner to
+give within the 15 minutes a job waits, and a stable release needs every
+platform.
+
+A platform whose build fails, or never gets a runner, does not hold a nightly
+back: it publishes the platforms that built. Its installers, `sha256.sum`, and
 `dist-manifest.json` cover only those, so an installer on a missing platform
 says there is no download for it, the release notes name the missing
 platforms, and `cookie update` there keeps to the newest nightly that has
