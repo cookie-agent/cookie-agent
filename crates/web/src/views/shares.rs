@@ -144,7 +144,7 @@ pub(crate) fn ShareDialogView(workspace: Workspace) -> impl IntoView {
                             "This link works only where cookie's page can be reached. "
                             <a
                                 class="underline"
-                                href="https://cookie-agent.github.io/cookie-agent/daemon/remote-access/#public-share-links"
+                                href="https://cookie-agent.github.io/doc/latest/daemon/remote-access/#public-share-links"
                                 target="_blank"
                                 rel="noopener noreferrer"
                             >
@@ -630,7 +630,7 @@ fn SessionSharePanel(
                             "These links work only where cookie's page can be reached. "
                             <a
                                 class="underline"
-                                href="https://cookie-agent.github.io/cookie-agent/daemon/remote-access/#public-share-links"
+                                href="https://cookie-agent.github.io/doc/latest/daemon/remote-access/#public-share-links"
                                 target="_blank"
                                 rel="noopener noreferrer"
                             >

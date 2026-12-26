@@ -51,13 +51,11 @@ const PHASE1_MANIFESTS: &[&str] = &[
     "crates/config/Cargo.toml",
     "crates/models/Cargo.toml",
 ];
+/// The crates `LICENSE` names as Apache-2.0.
 const PUBLISHED_CRATES: &[&str] = &[
-    "cookie_agent_client_state",
     "cookie_agent_identity",
     "cookie_agent_plugin_sdk",
     "cookie_agent_protocol",
-    "cookie_agent_protocol_transport",
-    "cookie_agent_web_assets",
 ];
 
 fn cargo_metadata() -> serde_json::Value {

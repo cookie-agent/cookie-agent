@@ -18,13 +18,11 @@ design and history are in the [plugins spec](../specs/plugins-v1.md).
 ## Rust SDK
 
 The `cookie_agent_plugin_sdk` crate (Apache-2.0) handles the handshake,
-framing, tool preparation, hooks, and producer requests. It is not on
-crates.io; add it as a path dependency on a checkout of the cookie-agent
-repository:
+framing, tool preparation, hooks, and producer requests:
 
 ```toml
 [dependencies]
-cookie_agent_plugin_sdk = { path = "../cookie-agent/crates/plugin_sdk" }
+cookie_agent_plugin_sdk = "0.4"
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt"] }
 ```

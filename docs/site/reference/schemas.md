@@ -31,10 +31,10 @@ which versions connect. The [client](protocol-changelog.md) and
 changed.
 
 Session history is versioned apart from the protocols, by the
-`history_format` that `session_created` records (format 8 in this build). It
+`history_format` that `session_created` records (format 9 in this build). It
 bumps only when a change cannot follow the additive rules of
-[Events](events.md#history-formats); a log of a lower format is converted when
-a newer build opens it, and a log of a higher format is refused.
+[Events](events.md#history-formats). This build reads formats 7 and up as they
+are, and refuses a log of a lower or a newer format.
 The catalog view that `catalog.get` returns carries no schema
 version, only one opaque `revision`.
 

@@ -4,7 +4,7 @@ Stable releases start from a GitHub release published by hand. cargo-dist
 builds five Linux and macOS targets plus Windows x86_64 and ARM64 MSVC targets,
 creates tar or ZIP archives and SHA256 checksums, generates shell and PowerShell
 installers, and attaches those files to the published release. The workflow
-also publishes the five public Rust crates when `CARGO_REGISTRY_TOKEN` is
+also publishes the three public Rust crates when `CARGO_REGISTRY_TOKEN` is
 configured in the repository's Actions secrets.
 
 ## Stable release
@@ -35,15 +35,15 @@ run is in flight, so the installer URLs under `releases/latest` answer 404 until
 the upload finishes. The tag's own push event does not start CI: pushes run for
 branches only.
 
-The workflow publishes crates in dependency order:
-`cookie_agent_identity`, `cookie_agent_protocol`,
-`cookie_agent_protocol_transport`, `cookie_agent_client_state`,
-`cookie_agent_web_assets`, then
-`cookie_agent_plugin_sdk`. `cookie_agent_web_assets` carries the web client's
-bundle: the workflow builds it once (`build-web`), every release binary embeds
-it, and the release attaches it as `cookie-agent-web.tar.gz`. There is no
+The workflow publishes the crates `LICENSE` names as Apache-2.0, in dependency
+order: `cookie_agent_identity`, `cookie_agent_protocol`, then
+`cookie_agent_plugin_sdk`. A published version keeps its license for good, so
+name a crate there before adding it. The web client's bundle is built once
+(`build-web`): every release binary embeds it, and the release attaches it as
+`cookie-agent-web.tar.gz`. There is no
 starter kit: daemons fetch the official agents from `cookie-agent/agents`
-and the official skills from `cookie-agent/skills` themselves. It waits for each dependency version to appear in
+and the official skills from `cookie-agent/skills` themselves. The workflow
+waits for each dependency version to appear in
 the crates.io sparse index before publishing the dependent crate. Publication
 finishes before the artifacts are uploaded. Each crate is skipped when its exact
 version is already indexed, so rerunning a partially completed release resumes

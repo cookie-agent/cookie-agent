@@ -11,23 +11,7 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
-- The daemon uses less memory. A subagent that stopped after repeated failures,
-  a stop or a restart no longer stays loaded because messages wait for it, and
-  freed memory goes back to the system while agents run, not only when all are
-  idle.
-- Opening a conversation again no longer rereads the full history of its large
-  finished subagents, and archiving it no longer loads that history into
-  memory. The first open after this update still reads each once.
-- A model request that OpenAI refuses with only "Request blocked." is
-  [retried](engine/models.md#model_retry) up to twice before the run fails or
-  moves to the next model.
-- Cookie reads sessions of [history format 7 and
-  up](sessions/index.md#history-formats); older ones fail to open with a clear
-  error and stay on disk, and `cookie sessions upgrade` is gone. From 0.4.0 on,
-  session history stays readable. `crons.json`, `webhooks.json`, and
-  `machines.json` of older versions are refused too, and left as they are.
-
-## 0.4.0 — unreleased
+## 0.4.0 — 2026-12-26
 
 Cookie Agent becomes a daemon that stays on: sessions open from a terminal,
 a browser, or a phone, agents work on any of your machines, run on a
@@ -107,6 +91,12 @@ Agents and permissions:
 
 If you ran a 0.4.0 nightly:
 
+- Sessions of [history formats](sessions/index.md#history-formats) 1 to 6 fail
+  to open with a clear error and stay on disk, and `cookie sessions upgrade` is
+  gone. `crons.json`, `webhooks.json`, and `machines.json` of older versions
+  are refused too, and left as they are.
+- The first open of each session after the update reads the logs of its
+  finished subagents once, so a large one takes longer that time.
 - Nightlies from before `cookie update` existed cannot update themselves;
   update once with the installer.
 - `[share] url` and `[share] listen` moved to `[public] url` and
@@ -463,8 +453,9 @@ If you ran a 0.4.0 nightly:
   `max`, and `budget-min` is gone.
 - The TUI's session list shows the last 30 days by default, and the web
   client's the last 7; pinned sessions always show.
-- Stored sessions record a history format and are converted when a newer
-  daemon starts ([History formats](sessions/index.md#history-formats)).
+- Stored sessions record a [history
+  format](sessions/index.md#history-formats). From 0.4.0 on, later versions
+  keep reading them.
 - The documentation is reorganized; links to 0.3 pages under `guide/` no
   longer resolve.
 - Refusals and errors tell the model what happened and what to do next: a
@@ -627,6 +618,14 @@ If you ran a 0.4.0 nightly:
 
 #### Speed, memory, and disk use
 
+- The daemon uses less memory. A subagent that stopped after repeated failures,
+  a stop or a restart no longer stays loaded because messages wait for it, and
+  freed memory goes back to the system while agents run, not only when all are
+  idle.
+- Opening a [session](sessions/index.md) again no longer rereads the full
+  history of its large finished subagents, and
+  [archiving](engine/sessions.md#archiving) it no longer loads that history
+  into memory.
 - A finished background call, a subagent's report, and the first approval
   review of a subagent no longer read a long [session](sessions/index.md)'s
   whole log, which took seconds each in a very long one.
@@ -854,6 +853,9 @@ If you ran a 0.4.0 nightly:
 
 #### Models
 
+- A request that OpenAI refuses with only "Request blocked." is
+  [retried](engine/models.md#model_retry) up to twice before the run fails or
+  moves to the next model.
 - A tool call that an OpenAI Responses provider marks incomplete, such as one
   cut off by the output limit, no longer runs ([models](engine/models.md)).
 - Gemini rate limits that name a delay are now

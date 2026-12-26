@@ -548,9 +548,8 @@ where each feature lands.
 - **Release.**
   - The release workflow builds the bundle before cargo-dist builds
     `cookie`, so every release binary embeds the real page.
-  - `cookie_agent_web_assets` is published to crates.io with the bundle
-    included through `include` in its `Cargo.toml`, so `cargo install
-    cookie_agent` gets the real page too.
+  - `cookie_agent_web_assets` is not published to crates.io: neither is
+    `cookie_agent`, and `LICENSE` does not name it as Apache-2.0.
   - The bundle archive is attached to the GitHub release for hosting
     elsewhere.
 
