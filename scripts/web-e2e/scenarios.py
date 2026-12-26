@@ -787,7 +787,15 @@ def approval_before_its_call(browser):
     browser.wait("the call's own title", lambda: browser.text(title) != "bash")
     assert "seq 1 100" in browser.text("#approval-dock"), browser.text("#approval-dock")
     browser.shot("approval-with-its-call")
+    # The page is loaded again without the wrapper, which would hold back the
+    # subscriptions of every scenario after this one.
     browser.cdp("Page.removeScriptToEvaluateOnNewDocument", {"identifier": held["identifier"]})
+    browser.script("location.reload()")
+    time.sleep(0.5)
+    browser.wait("the connection", lambda: browser.text("#connected") != "")
+    browser.wait("the session row", lambda: count(browser, row) == 1)
+    click_row(browser, row)
+    browser.wait("the call again", lambda: count(browser, "#transcript [data-tool]") == 1)
     print("an approval listed before its call says what it asks, then follows the call")
 
 
@@ -1890,6 +1898,11 @@ def session_list_older(browser):
         aged = json.load(file)
     row = lambda label: 'aside [data-session-row="%s"]' % aged[label]
     listed = lambda label: count(browser, row(label)) == 1
+    # Seen twice in CI: the unread session missing below. This tells an
+    # earlier scenario that opened it, and so read it, from a list that
+    # leaves it out.
+    with open(os.path.join(HOME, ".cookie-agent", "unread.json")) as file:
+        assert aged["days120"] in file.read(), "an earlier scenario read the unread session"
     # A session of the last 7 days, read, then the list read afresh: with
     # none, the list would roll back to the newest old one's days.
     new_session(browser)
