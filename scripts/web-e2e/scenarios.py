@@ -754,6 +754,43 @@ def expanded(browser, row):
     )
 
 
+def approval_before_its_call(browser):
+    """A page opened while an approval waits may read the approval before the
+    transcript that holds its call: the card says what is asked from the
+    approval itself, then follows the call. The page's subscription is held
+    back here so that the approval always comes first."""
+    session = open_session_id(browser)
+    held = browser.cdp(
+        "Page.addScriptToEvaluateOnNewDocument",
+        {
+            "source": "const send = WebSocket.prototype.send;"
+            "WebSocket.prototype.send = function (data) {"
+            "  if (String(data).includes('event.subscribe\"')) setTimeout(() => send.call(this, data), 4000);"
+            "  else send.call(this, data);"
+            "};"
+        },
+    )
+    title, body = "#approval-dock [data-approval-title]", "#approval-dock [data-approval-body]"
+    without_cache(browser, LINK.split("#")[0])
+    browser.script("location.reload()")
+    time.sleep(0.5)
+    browser.wait("the connection", lambda: browser.text("#connected") != "")
+    row = 'aside [data-session="%s"]' % session
+    browser.wait("the session row", lambda: count(browser, row) == 1)
+    click_row(browser, row)
+    browser.wait("the approval", lambda: count(browser, title) == 1)
+    assert count(browser, "#transcript [data-tool]") == 0, "the call came before its approval"
+    assert browser.text(title) == "bash", browser.text(title)
+    assert "seq 1 100" in browser.text(body), browser.text(body)
+    browser.shot("approval-before-its-call")
+    browser.wait("the call", lambda: count(browser, "#transcript [data-tool]") == 1)
+    browser.wait("the call's own title", lambda: browser.text(title) != "bash")
+    assert "seq 1 100" in browser.text("#approval-dock"), browser.text("#approval-dock")
+    browser.shot("approval-with-its-call")
+    browser.cdp("Page.removeScriptToEvaluateOnNewDocument", {"identifier": held["identifier"]})
+    print("an approval listed before its call says what it asks, then follows the call")
+
+
 def tool_rows(browser):
     """Tool calls start collapsed and open on a click, kept per session; a
     running call shows its progress collapsed; long output stops at the
@@ -763,6 +800,7 @@ def tool_rows(browser):
     send(browser, "print many lines")
     browser.wait("the approval", lambda: count(browser, "#transcript [data-action=approvals]") == 1)
     review_shots(browser, "tool-waiting", "#transcript [data-action=approvals]")
+    approval_before_its_call(browser)
     browser.click("#transcript [data-action=approvals]")
     browser.wait("the approval sheet", lambda: count(browser, "#sheet [data-decision=approve_once]") > 0)
     reviewer = browser.text("#sheet [data-reviewer]")

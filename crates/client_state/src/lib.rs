@@ -460,6 +460,18 @@ impl ReviewerNote {
 }
 
 impl ApprovalState {
+    /// What `resource`, one of [`Self::resources`], names, as its evaluation
+    /// reads it: a command, a path, an address.
+    #[must_use]
+    pub fn resource_text<'a>(&'a self, resource: &'a PreparedApprovalResource) -> &'a str {
+        self.evaluations
+            .iter()
+            .find(|evaluation| evaluation.resource_digest == resource.binding_digest)
+            .map_or(resource.canonical.as_str(), |evaluation| {
+                evaluation.trace.normalized_resource.as_str()
+            })
+    }
+
     /// Whether the approval reviewer is still deciding: the request is
     /// neither escalated to the user nor evaluated yet.
     pub fn is_under_review(&self) -> bool {

@@ -7596,26 +7596,22 @@ fn approval_card(
     approval: cookie_agent_client_state::ApprovalState,
     place: &'static str,
 ) -> impl IntoView {
-    let (title, preview, icon) = workspace.with_store(|store| {
-        store
-            .sessions
-            .get(&approval.session_id)
-            .and_then(|state| state.tools.get(&approval.tool_call_id))
-            .map(|tool| {
-                (
-                    approval_title(tool),
-                    display_html(&tool.presentation.preview, BlockPlace::plain),
-                    icons::hint_icon(tool.presentation.hint.as_ref().map(|hint| hint.rendered())),
+    // The card is built once for its approval, and its call may come after
+    // it, or say more of itself later: what the card shows follows the call.
+    let shown = {
+        let approval = approval.clone();
+        Memo::new(move |_| {
+            workspace.with_store(|store| {
+                approval_shown(
+                    &approval,
+                    store
+                        .sessions
+                        .get(&approval.session_id)
+                        .and_then(|state| state.tools.get(&approval.tool_call_id)),
                 )
             })
-            .unwrap_or_else(|| {
-                (
-                    ("a tool call".into(), String::new()),
-                    String::new(),
-                    icons::hint_icon(None),
-                )
-            })
-    });
+        })
+    };
     let reviewer = approval
         .reviewer
         .as_ref()
@@ -7780,22 +7776,30 @@ fn approval_card(
                 </span>
             }
         });
-    let (verb, argument) = title;
-    let argument = (!argument.is_empty())
-        .then(|| view! { <code class=format!("{INLINE_CODE} min-w-0 font-normal text-fg break-all")>{argument}</code> });
+    let icon = move || {
+        let icon = shown.with(|shown| icons::hint_icon(shown.hint.as_deref()));
+        view! { <Glyph icon=icon /> }
+    };
+    let argument = move || {
+        shown.with(|shown| {
+            (!shown.argument.is_empty()).then(|| {
+                view! { <code class=format!("{INLINE_CODE} min-w-0 font-normal text-fg break-all")>{shown.argument.clone()}</code> }
+            })
+        })
+    };
     view! {
         <div class="approval rise-in flex flex-col gap-2.5 rounded-[1.125rem] bg-raised p-4 shadow-[0_0_0_1px_color-mix(in_srgb,var(--color-warn)_45%,transparent),0_0_0_4px_var(--color-warn-soft),0_14px_40px_-12px_rgb(0_0_0/0.2)]" aria-busy=move || busy().to_string()>
             <p class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm font-semibold">
                 <span class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-warn-soft text-warn">
-                    <Glyph icon=icon />
+                    {icon}
                 </span>
-                <span class="min-w-0 break-words" data-approval-title>{with_code(&verb)}</span>
+                <span class="min-w-0 break-words" data-approval-title>{move || shown.with(|shown| with_code(&shown.verb))}</span>
                 {argument}
                 {machine}
                 {source}
                 {asked_by_subagent(workspace, approval.session_id)}
             </p>
-            <div class="min-w-0" inner_html=preview></div>
+            <div class="min-w-0" data-approval-body inner_html=move || shown.with(|shown| display_html(&shown.blocks, BlockPlace::plain))></div>
             {reviewer}
             <input
                 type="text"
@@ -7811,6 +7815,62 @@ fn approval_card(
             <div class="flex flex-wrap gap-2">{buttons}</div>
             {rule_editor}
         </div>
+    }
+}
+
+/// What an approval card shows of the call it asks about.
+#[derive(Clone, Debug, PartialEq)]
+struct ApprovalShown {
+    verb: String,
+    argument: String,
+    hint: Option<String>,
+    blocks: Vec<cookie_agent_protocol::Open<cookie_agent_protocol::DisplayBlock>>,
+}
+
+/// What the card of `approval` shows of its call: the call's title and its
+/// preview, or the arguments its title leaves out. A call that is not
+/// loaded, or says nothing yet of what it does, shows what the approval
+/// itself asks for.
+fn approval_shown(
+    approval: &cookie_agent_client_state::ApprovalState,
+    tool: Option<&cookie_agent_client_state::ToolCallState>,
+) -> ApprovalShown {
+    let (verb, argument) = tool.map_or_else(
+        || {
+            let action = approval
+                .resources
+                .first()
+                .map_or("a tool call", |resource| resource.capability.as_str());
+            (action.to_owned(), String::new())
+        },
+        approval_title,
+    );
+    let presentation = tool.map(|tool| &tool.presentation);
+    let blocks = match presentation {
+        Some(call) if !call.preview.is_empty() => call.preview.clone(),
+        Some(call) if call.primary_argument.is_some() || !call.arguments.is_empty() => {
+            cookie_agent_client_state::tool_header::shown_arguments(call)
+        }
+        _ => approval
+            .resources
+            .iter()
+            .map(|resource| {
+                cookie_agent_protocol::Open::Known(cookie_agent_protocol::DisplayBlock::Code {
+                    text: approval.resource_text(resource).to_owned(),
+                    language: None,
+                    start_line: None,
+                    omitted_lines: None,
+                })
+            })
+            .collect(),
+    };
+    ApprovalShown {
+        verb,
+        argument,
+        hint: presentation
+            .and_then(|call| call.hint.as_ref())
+            .map(|hint| hint.rendered().to_owned()),
+        blocks,
     }
 }
 
@@ -8530,4 +8590,83 @@ fn fill_row(row: &web_sys::Element, workspace: Workspace) {
     crate::highlight::highlight_within(row);
     crate::math::typeset_within(row);
     crate::assets::show_within(row, workspace);
+}
+
+#[cfg(test)]
+mod approval_card_tests {
+    use cookie_agent_protocol as p;
+
+    use super::approval_shown;
+
+    /// An approval of `git status`, as `approval.list` gives it.
+    fn listed() -> cookie_agent_client_state::ApprovalState {
+        let resource = p::PreparedApprovalResource {
+            capability: p::PermissionAction::BASH,
+            canonical: p::PreparedResourceIdentity::new("bash:digest").expect("identity"),
+            binding_digest: p::PreparedResourceDigest::from_canonical_binding_bytes(b"git status"),
+            binding_lifetime: p::PreparedBindingLifetime::ProcessLocal,
+            boundary: p::ApprovalBoundary::Exact,
+            source: p::ApprovalResourceSource::PrimaryOperation,
+        };
+        let evaluation = p::ApprovalEvaluation {
+            resource_digest: resource.binding_digest.clone(),
+            effect: p::PermissionEffect::Ask,
+            trace: p::DecisionTrace {
+                action: p::PermissionAction::BASH,
+                normalized_resource: "git status".into(),
+                candidates: Vec::new(),
+                effect: p::PermissionEffect::Ask,
+                precedence_reason: "test".into(),
+            },
+        };
+        let operation = p::PreparedOperationIdentity::new(
+            p::Sha256Digest::of_bytes(b"arguments"),
+            vec![p::ApprovalCapability {
+                action: p::PermissionAction::BASH,
+                operation: p::PreparedCapabilityOperation::new("execute").expect("operation"),
+            }],
+            vec![resource],
+            p::Sha256Digest::of_bytes(b"context"),
+        )
+        .expect("operation");
+        let request = p::ApprovalRequest::new(
+            p::ApprovalId::new_v7(),
+            1,
+            p::ToolCallId::new_v7(),
+            p::ApprovalTrigger::PermissionPolicy,
+            operation,
+            vec![evaluation],
+            p::ApprovalConstraints {
+                suggested_session_rules: Vec::new(),
+                allow_once: true,
+                allow_tree_grant: false,
+                cancellable: true,
+                expires_at: None,
+            },
+        )
+        .expect("request");
+        let record = p::ApprovalRecord {
+            session_id: p::SessionId::new_v7(),
+            request,
+            status: p::ApprovalStatus::Escalated,
+            internal_decision: None,
+            user_decision: None,
+            final_decision: None,
+        };
+        cookie_agent_client_state::approval_state_from_record(record).expect("escalated")
+    }
+
+    #[test]
+    fn a_card_whose_call_is_not_loaded_shows_what_the_approval_asks_for() {
+        let shown = approval_shown(&listed(), None);
+        assert_eq!(shown.verb, "bash");
+        assert!(
+            matches!(
+                shown.blocks.as_slice(),
+                [p::Open::Known(p::DisplayBlock::Code { text, .. })] if text == "git status"
+            ),
+            "{:?}",
+            shown.blocks
+        );
+    }
 }

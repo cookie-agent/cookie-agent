@@ -622,14 +622,6 @@ fn approval_body(
     if show_resources {
         let band = theme.code_background();
         for resource in &approval.resources {
-            let normalized = approval
-                .evaluations
-                .iter()
-                .find(|evaluation| evaluation.resource_digest == resource.binding_digest)
-                .map_or_else(
-                    || resource.canonical.as_str(),
-                    |evaluation| evaluation.trace.normalized_resource.as_str(),
-                );
             let label = Span::styled(
                 format!(
                     " {}",
@@ -640,7 +632,7 @@ fn approval_body(
             rows.extend(
                 labeled_rows(
                     label,
-                    Line::styled(normalized.to_owned(), theme.body()),
+                    Line::styled(approval.resource_text(resource).to_owned(), theme.body()),
                     width,
                 )
                 .into_iter()
