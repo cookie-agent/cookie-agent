@@ -1147,6 +1147,46 @@ async fn a_restart_holds_queue_lists_the_notice_then_the_carried_input() {
     fixture.engine.shutdown().await;
 }
 
+/// A list read before a session's log is loaded has no queue for it:
+/// opening the session tells every client what waits in it, whoever read
+/// its metadata in between.
+#[tokio::test]
+async fn opening_a_held_session_after_a_restart_announces_its_queue() {
+    use cookie_agent_protocol::{QueueItemKind, SessionsChangedNotification};
+    let (mut fixture, selection) = custom_fixture();
+    let session = fixture
+        .engine
+        .create_session(selection.clone())
+        .unwrap()
+        .session_id;
+    crash_mid_run(&fixture.engine, session, &selection, false);
+    restart(&mut fixture).await;
+    fixture.engine.resume(session).await.expect("adopted");
+    assert_eq!(notices(&fixture.engine, session).len(), 1);
+
+    restart(&mut fixture).await;
+    let engine = &fixture.engine;
+    let listed = engine.list_sessions();
+    let listed = listed
+        .iter()
+        .find(|meta| meta.session_id == session)
+        .expect("listed");
+    assert!(listed.queue.is_empty(), "the log is not loaded yet");
+    let mut changes = engine.subscribe_session_changes();
+    engine.resume(session).await.expect("adopted");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let mut told = None;
+    while let Ok(change) = changes.try_recv() {
+        if let SessionsChangedNotification::Upserted { session: meta } = change
+            && meta.session_id == session
+        {
+            told = Some(meta.queue.iter().map(|item| item.kind).collect::<Vec<_>>());
+        }
+    }
+    assert_eq!(told, Some(vec![QueueItemKind::RestartNotice]));
+    fixture.engine.shutdown().await;
+}
+
 /// The summary of a server-side compaction runs on after its run ended
 /// (`docs/site/specs/chatgpt-sign-in.md` section 7.4). A restart that cut
 /// it off leaves its start open in an idle session: adopting the session

@@ -737,7 +737,7 @@ pub struct SessionStore {
     /// When the engine's wake of each session starts, while a retry's
     /// backoff delays it, see [`Self::record_wake_delay`]. Never persisted.
     wake_delays: Mutex<HashMap<SessionId, jiff::Timestamp>>,
-    /// The queue last reported for each loaded session, so an append that
+    /// The queue last announced for each loaded session, so an append that
     /// changes it announces the session. Never persisted.
     reported_queues: Mutex<HashMap<SessionId, Vec<cookie_agent_protocol::QueueItem>>>,
     /// Sessions whose appends are not activity: a compaction before the
@@ -968,9 +968,21 @@ impl SessionStore {
     fn notify_upserted(&self, meta: &SessionMeta) {
         let session = self.for_clients(meta.clone());
         let root = matches!(session.origin, SessionOrigin::Root);
+        // Only a broadcast reaches every client. A concurrent list or tree
+        // read by a single one must not mark the queue or the subagent
+        // counts as announced.
+        {
+            let mut reported = self
+                .reported_queues
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if session.queue.is_empty() {
+                reported.remove(&session.session_id);
+            } else {
+                reported.insert(session.session_id, session.queue.clone());
+            }
+        }
         if root {
-            // Only a broadcast reaches every sidebar. A concurrent list or tree
-            // read by a single client must not mark these counts as announced.
             self.reported_subagents
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -1101,32 +1113,15 @@ impl SessionStore {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .get(&meta.session_id)
             .cloned();
-        meta.queue = self.queue_now(meta.session_id).unwrap_or_default();
+        meta.queue = self.queue_now(meta.session_id);
         meta
     }
 
-    /// `id`'s queue now, from its loaded log, which it also records as
-    /// reported; `None` when its log is not loaded.
-    fn queue_now(&self, id: SessionId) -> Option<Vec<cookie_agent_protocol::QueueItem>> {
-        let resident = self.get_resident(id)?;
-        let delayed_until = self
-            .wake_delays
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(&id)
-            .copied();
-        let queue = queue::queue_items(&resident, delayed_until);
-        self.reported_queues
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(id, queue.clone());
-        Some(queue)
-    }
-
-    /// Whether `id`'s queue differs from the one last reported.
-    fn queue_changed(&self, id: SessionId) -> bool {
+    /// `id`'s queue now, from its loaded log; empty when its log is not
+    /// loaded.
+    fn queue_now(&self, id: SessionId) -> Vec<cookie_agent_protocol::QueueItem> {
         let Some(resident) = self.get_resident(id) else {
-            return false;
+            return Vec::new();
         };
         let delayed_until = self
             .wake_delays
@@ -1134,7 +1129,21 @@ impl SessionStore {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .get(&id)
             .copied();
-        let queue = queue::queue_items(&resident, delayed_until);
+        queue::queue_items(&resident, delayed_until)
+    }
+
+    /// Announces `id` when what waits in it differs from what clients were
+    /// last told, as when its log was just loaded: a list read before that
+    /// has no queue for it.
+    pub fn announce_queue(&self, id: SessionId) {
+        if self.queue_changed(id) {
+            self.announce_live_waiting(id);
+        }
+    }
+
+    /// Whether `id`'s queue differs from the one last announced.
+    fn queue_changed(&self, id: SessionId) -> bool {
+        let queue = self.queue_now(id);
         self.reported_queues
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

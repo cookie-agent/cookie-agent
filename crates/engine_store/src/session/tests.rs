@@ -2231,7 +2231,12 @@ fn a_session_paged_out_leaves_no_gates_behind() {
     let root = persist_test_session(&store);
     let child = persist_test_session_with_origin(&store, delegated_origin(root, root, 1));
     let held = super::keyed_gate(&store.reopen_gates, root);
-    store.queue_now(child);
+    // As announcing a queue leaves it.
+    store
+        .reported_queues
+        .lock()
+        .unwrap()
+        .insert(child, Vec::new());
     assert!(store.publish_locks.lock().unwrap().contains_key(&child));
     assert!(store.reported_queues.lock().unwrap().contains_key(&child));
     assert!(store.evict(child).expect("evict child"));

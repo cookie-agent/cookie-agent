@@ -728,6 +728,7 @@ impl Engine {
         }
         self.connect_session(id).await;
         self.drain_queued_input(id).await;
+        self.inner.store.announce_queue(id);
         Ok(self.inner.store.for_clients(meta))
     }
     /// Delegated sessions a revert to `cut` deletes: children whose

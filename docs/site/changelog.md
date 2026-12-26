@@ -11,6 +11,8 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
+- After a daemon restart, opening a held session always lists what waits in it, such as the restart notice, above the composer; the list sometimes stayed empty.
+
 ## 0.4.0 — 2026-12-26
 
 Cookie Agent becomes a daemon that stays on: sessions open from a terminal,
