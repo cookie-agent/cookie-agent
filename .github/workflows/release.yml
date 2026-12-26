@@ -246,11 +246,15 @@ jobs:
   # downloading a 404; `release-target.yml` adds a late platform's archive.
   # The x86_64 Linux archive is the one the secret scan checks, so a nightly
   # without it publishes nothing. A stable release needs every platform.
+  #
+  # GitHub cancels a job that never got a runner, and `cancelled()` is then
+  # true here as if a person had cancelled the run. The first step tells the
+  # two apart: a build a person cancelled had started.
   build-global-artifacts:
     needs:
       - plan
       - build-local-artifacts
-    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.build-local-artifacts.result == 'success' || (github.event_name != 'release' && needs.plan.outputs.publishing == 'true' && (needs.build-local-artifacts.result == 'failure' || needs.build-local-artifacts.result == 'cancelled'))) }}
+    if: ${{ (!cancelled() || needs.build-local-artifacts.result == 'cancelled') && needs.plan.result == 'success' && (needs.build-local-artifacts.result == 'success' || (github.event_name != 'release' && needs.plan.outputs.publishing == 'true' && (needs.build-local-artifacts.result == 'failure' || needs.build-local-artifacts.result == 'cancelled'))) }}
     runs-on: "ubuntu-22.04"
     outputs:
       target-flags: ${{ steps.built.outputs.target-flags }}
@@ -259,6 +263,15 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       BUILD_MANIFEST_NAME: target/distrib/global-dist-manifest.json
     steps:
+      - name: Stop if a person cancelled the run
+        if: ${{ needs.build-local-artifacts.result == 'cancelled' }}
+        run: |
+          stopped=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "cancelled" and (.steps | length) > 0) | .name')
+          if [[ -n "$stopped" ]]; then
+            echo "::error::Cancelled while building, so nothing is published: $stopped"
+            exit 1
+          fi
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
@@ -317,7 +330,7 @@ jobs:
     # Hand-maintained (allow-dirty = ["ci"]): a nightly also runs when some
     # platforms' builds failed, once build-global-artifacts has checked the
     # ones that exist.
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.publishing == 'true' && (needs.publish-crates.result == 'success' || needs.publish-crates.result == 'skipped') && (needs.build-global-artifacts.result == 'skipped' || needs.build-global-artifacts.result == 'success') && (needs.build-local-artifacts.result == 'skipped' || needs.build-local-artifacts.result == 'success' || (github.event_name != 'release' && needs.build-global-artifacts.result == 'success')) }}
+    if: ${{ (!cancelled() || needs.build-local-artifacts.result == 'cancelled') && needs.plan.result == 'success' && needs.plan.outputs.publishing == 'true' && (needs.publish-crates.result == 'success' || needs.publish-crates.result == 'skipped') && (needs.build-global-artifacts.result == 'skipped' || needs.build-global-artifacts.result == 'success') && (needs.build-local-artifacts.result == 'skipped' || needs.build-local-artifacts.result == 'success' || (github.event_name != 'release' && needs.build-global-artifacts.result == 'success')) }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     runs-on: "ubuntu-22.04"

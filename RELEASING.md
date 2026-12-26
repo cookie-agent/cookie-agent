@@ -142,7 +142,10 @@ reapply and review these edits:
   `build-global-artifacts` runs `scripts/release-targets.sh`, which fails
   without the scanned x86_64 Linux archive, and passes its `--target` flags to
   its `dist build` and to `host`'s `dist host`; `host` adds the `missing`
-  platforms to the notes. A `release` event still needs every build.
+  platforms to the notes. A `release` event still needs every build. Both
+  conditions let `cancelled()` pass when `build-local-artifacts` was
+  cancelled, since GitHub cancels a build that never got a runner; the first
+  step of `build-global-artifacts` stops a run a person cancelled mid-build.
 - Preserve the `publish-crates` job, its `refs/tags/v` gate, and its
   `fromJson(needs.plan.outputs.val).announcement_is_prerelease == false` guard.
   The `host` job accepts that job being skipped for branch nightlies but still
