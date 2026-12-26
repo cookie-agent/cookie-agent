@@ -107,6 +107,10 @@ fn assert_no_secret_material(path: &Path, bytes: &[u8]) {
     assert!(
         !bytes.windows(20).any(|window| {
             window.starts_with(b"AKIA")
+                // oven-sdk's list of the prefixes it redacts, `AIza`, `AKIA`,
+                // `ASIA`, which the linker packs together, before constants
+                // that may be digits.
+                && !window[4..].starts_with(b"ASIA")
                 && window[4..]
                     .iter()
                     .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
