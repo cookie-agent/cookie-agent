@@ -801,6 +801,62 @@ async fn the_latest_fire_missed_within_the_grace_fires_at_start() {
 }
 
 #[tokio::test]
+async fn the_automatic_title_of_a_fires_session_reads_the_jobs_message() {
+    let (endpoint, responses, captured) = scripted_channel_server(2).await;
+    let (mut fixture, selection) = custom_fixture_with_endpoint(&endpoint);
+    fixture.config.runtime.session_title.generate_on_first_turn = true;
+    fixture.engine.shutdown().await;
+    let engine = reopen_engine(&fixture);
+    let mut create = params(
+        "Write the daily summary.",
+        daily(),
+        CronTarget::New(CronTemplate {
+            agent: selection.agent.clone(),
+            preset: None,
+            model: None,
+            permission_rules: Vec::new(),
+            runtimes: None,
+            global: true,
+            cwd: None,
+            project: None,
+            acp_runtime: None,
+            thread_key: None,
+            thread_prompt: None,
+            title: None,
+            title_auto: true,
+        }),
+    );
+    create.title = Some("Daily summary".into());
+    let job = engine.create_cron(create).await.expect("created");
+    fire_now(&engine, &job.id).await;
+    for text in ["summarized", "Summary of the day"] {
+        responses
+            .send(MatchedScriptedResponse::last_message_contains(
+                "Write the daily summary.",
+                scripted_text_body(text),
+            ))
+            .unwrap();
+    }
+    let fired = await_job(&engine, &job.id, "the run's end", |job| {
+        job.history
+            .last()
+            .is_some_and(|fire| fire.run_end.is_some())
+    })
+    .await;
+    let run_session = fired.history.last().unwrap().session_id.unwrap();
+    await_projection(&engine, run_session, "the title", |projection| {
+        projection
+            .meta
+            .title
+            .as_ref()
+            .is_some_and(|title| title.as_str() == "Summary of the day")
+    })
+    .await;
+    captured.await.expect("model requests");
+    engine.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_new_session_fire_creates_a_run_session_that_records_its_job() {
     let (endpoint, responses, captured) = scripted_channel_server(1).await;
     let (fixture, selection) = custom_fixture_with_endpoint(&endpoint);

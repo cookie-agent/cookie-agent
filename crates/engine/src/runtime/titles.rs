@@ -131,6 +131,14 @@ impl Engine {
                 (inputs, input)
             }
         };
+        let mut inputs = inputs;
+        // A cron job's or a webhook's session opens with the job's message,
+        // which is no submitted input.
+        if (projection.meta.cron.is_some() || projection.meta.webhook.is_some())
+            && let Some(message) = job_message(&projection, input_through_seq)?
+        {
+            inputs.insert(0, message);
+        }
         let input = input.unwrap_or_default();
         let prompt = title_prompt(inputs.iter().map(String::as_str), policy.max_input_messages);
         let generated = self
@@ -226,6 +234,24 @@ impl Engine {
         )
         .await
     }
+}
+
+/// The first message a producer sent the session: a pass that stops at it,
+/// near the log's start in a session a job created.
+fn job_message(
+    projection: &crate::session::SessionProjection,
+    through_seq: u64,
+) -> Result<Option<String>, EngineError> {
+    for event in projection.log.history()? {
+        let event = event?;
+        if event.seq > through_seq {
+            break;
+        }
+        if let Event::ProducerMessageAccepted { body, .. } = &event.payload {
+            return Ok(Some(body.as_plain_text().into_owned()));
+        }
+    }
+    Ok(None)
 }
 
 fn title_prompt<'a>(
