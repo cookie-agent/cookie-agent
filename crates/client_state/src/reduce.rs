@@ -4218,6 +4218,7 @@ pub(super) fn approval_state_from_request(
         reviewer: None,
         requested_at: None,
         agent_options: request.agent_options().to_vec(),
+        agent_reason: request.agent_reason().map(str::to_owned),
     }
 }
 

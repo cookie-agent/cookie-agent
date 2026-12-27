@@ -772,6 +772,11 @@ pub struct ApprovalRequest {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(length(max = 16))]
     agent_options: Vec<ApprovalAgentOption>,
+    /// For an ACP agent's permission request, why its harness asks, in its
+    /// words, at most 1000 characters (client protocol 6.2.0). Absent when
+    /// it gave no reason, and for every other request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    agent_reason: Option<String>,
 }
 impl ApprovalRequest {
     /// A request for `operation` of call `tool_call_id`, whose fingerprint
@@ -853,6 +858,7 @@ impl ApprovalRequest {
             constraints,
             runtime_id: None,
             agent_options: Vec::new(),
+            agent_reason: None,
         })
     }
     /// The request answered with one of `options`, an ACP agent's harness's
@@ -868,6 +874,26 @@ impl ApprovalRequest {
     #[must_use]
     pub fn agent_options(&self) -> &[ApprovalAgentOption] {
         &self.agent_options
+    }
+    /// The request asked by an ACP agent's harness for `reason`, without
+    /// control characters and cut to 1000 characters; a blank one is none.
+    #[must_use]
+    pub fn with_agent_reason(mut self, reason: Option<&str>) -> Self {
+        self.agent_reason = reason
+            .map(|reason| {
+                crate::sanitize_display_text(reason)
+                    .trim()
+                    .chars()
+                    .take(1000)
+                    .collect()
+            })
+            .filter(|reason: &String| !reason.is_empty());
+        self
+    }
+    /// Why an ACP agent's harness asks, when it said.
+    #[must_use]
+    pub fn agent_reason(&self) -> Option<&str> {
+        self.agent_reason.as_deref()
     }
     /// The request for a tool of the runtime with ID `runtime_id` (`None`
     /// for the base layer).
@@ -937,6 +963,8 @@ impl<'de> Deserialize<'de> for ApprovalRequest {
             runtime_id: Option<RuntimeId>,
             #[serde(default)]
             agent_options: Vec<ApprovalAgentOption>,
+            #[serde(default)]
+            agent_reason: Option<String>,
         }
         let w = Wire::deserialize(d)?;
         Ok(Self::with_fingerprint(
@@ -951,7 +979,8 @@ impl<'de> Deserialize<'de> for ApprovalRequest {
         )
         .map_err(serde::de::Error::custom)?
         .with_runtime(w.runtime_id)
-        .with_agent_options(w.agent_options))
+        .with_agent_options(w.agent_options)
+        .with_agent_reason(w.agent_reason.as_deref()))
     }
 }
 

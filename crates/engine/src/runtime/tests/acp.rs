@@ -1742,6 +1742,13 @@ async fn an_acp_agents_approval_answers_with_the_option_the_user_chose() {
             ("no-always", false)
         ]
     );
+    // Its own reason for asking comes with it.
+    assert!(
+        approval
+            .request
+            .agent_reason()
+            .is_some_and(|reason| reason.contains("make deploy"))
+    );
     let respond = |decision, option: &str, key: &str| {
         let approval = approval.clone();
         let option = option.to_owned();

@@ -381,6 +381,13 @@
           "maxItems": 16,
           "type": "array"
         },
+        "agent_reason": {
+          "description": "For an ACP agent's permission request, why its harness asks, in its\nwords, at most 1000 characters (client protocol 6.2.0). Absent when\nit gave no reason, and for every other request.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "approval_id": {
           "format": "uuid",
           "type": "string"

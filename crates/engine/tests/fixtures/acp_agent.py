@@ -461,6 +461,7 @@ def permission(session_id, call_id, kind, resource, title=None, raw=None):
     answer = request("session/request_permission", {
         "sessionId": session_id,
         "title": f"Allow {title}?",
+        "description": f"Reason: {title} needs a yes",
         "subject": {"type": "tool_call", "toolCall": {"toolCallId": call_id}},
         "options": [
             {"optionId": "yes-always", "name": "Always allow", "kind": "allow_always"},

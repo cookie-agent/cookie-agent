@@ -647,6 +647,13 @@ fn approval_body(
         Line::styled(approval_reason(approval), theme.muted_text()),
         width,
     )));
+    if let Some(reason) = &approval.agent_reason {
+        rows.extend(plain_rows(labeled_rows(
+            Span::styled("agent", theme.muted()),
+            Line::styled(reason.clone(), theme.body()),
+            width,
+        )));
+    }
     if let Some(line) = approval
         .reviewer
         .as_ref()

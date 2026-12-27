@@ -2980,7 +2980,7 @@ impl Turn<'_> {
         let run = self.run;
         tokio::spawn(async move {
             let decided = tokio::select! {
-                decided = engine.decide_bridged_request(&active, run, &prepared, &request.options) => Some(decided),
+                decided = engine.decide_bridged_request(&active, run, &prepared, &request) => Some(decided),
                 () = active.cancellation.cancelled() => None,
             };
             if let Some(note) = decided.as_ref().and_then(|decided| decided.note.as_deref()) {

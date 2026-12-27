@@ -13,6 +13,7 @@ next version so far.
 
 - After a daemon restart, opening a held session always lists what waits in it, such as the restart notice, above the composer; the list sometimes stayed empty.
 - Unread sessions are no longer archived automatically: a result you have not seen stays in the session list.
+- An approval an ACP agent asks for shows the agent's own reason, such as the safety check in Claude Code that still asks in its bypass mode.
 
 ## 0.4.0 — 2026-12-26
 

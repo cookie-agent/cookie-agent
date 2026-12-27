@@ -276,6 +276,8 @@ pub(crate) struct PermissionRequest {
     pub session_id: String,
     /// What the request asks, in the agent's words for the user.
     pub title: Option<String>,
+    /// Why it asks, in the agent's words.
+    pub description: Option<String>,
     /// The tool call it asks about; empty for another subject.
     pub tool_call: ToolCallFields,
     pub options: Vec<PermissionOption>,
@@ -289,6 +291,8 @@ impl<'de> Deserialize<'de> for PermissionRequest {
             session_id: String,
             #[serde(default)]
             title: String,
+            #[serde(default)]
+            description: Option<String>,
             #[serde(default)]
             subject: Option<Value>,
             #[serde(default)]
@@ -304,6 +308,7 @@ impl<'de> Deserialize<'de> for PermissionRequest {
         Ok(Self {
             session_id: wire.session_id,
             title: Some(wire.title).filter(|title| !title.trim().is_empty()),
+            description: wire.description,
             tool_call,
             options: wire.options,
         })

@@ -370,6 +370,8 @@ pub struct ApprovalState {
     /// For an ACP agent's permission request, its harness's options in
     /// its order: the buttons the user answers with.
     pub agent_options: Vec<cookie_agent_protocol::ApprovalAgentOption>,
+    /// Why its harness asks, in its words, when it said.
+    pub agent_reason: Option<String>,
 }
 
 /// The approval reviewer's part in an approval, as clients show it

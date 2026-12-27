@@ -574,6 +574,9 @@ allow}` covers an `exa` server whether cookie or the agent connects it.
   for the tool, and the approval is on it with cookie's preview (an edit's
   diff, the command and its machine). Once allowed, the call runs on that
   row without being asked about again.
+- **The agent's reason is on the card.** When the agent says why it asks,
+  such as a safety check of Claude Code's that still asks in its bypass mode,
+  the approval shows it.
 - **Reject with a note.** The note reaches the agent as a message steered
   into its turn, since an ACP answer carries no text.
 - **Always allow is the harness's.** The harness remembers it per tool, not

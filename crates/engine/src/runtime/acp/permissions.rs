@@ -585,7 +585,9 @@ impl Engine {
                 suggested_session_rules: Vec::new(),
             },
         ) {
-            Ok(approval) => approval.with_agent_options(agent_options(&request.options)),
+            Ok(approval) => approval
+                .with_agent_options(agent_options(&request.options))
+                .with_agent_reason(request.description.as_deref()),
             Err(_) => return refused,
         };
         let approval_id = request.approval_id();
@@ -612,13 +614,14 @@ impl Engine {
     /// Decides the agent's request to call one of cookie's tools,
     /// `prepared` as the bridged call will be: `deny` rejects it, `allow`
     /// and tree grants allow it, and otherwise the user is asked on the
-    /// call's own row, with the agent's `options`.
+    /// call's own row, with the options and the reason of the
+    /// agent's `request`.
     pub(in crate::runtime) async fn decide_bridged_request(
         &self,
         active: &ActiveRun,
         run: cookie_agent_protocol::RunId,
         prepared: &super::super::PreparedToolCall,
-        options: &[wire::PermissionOption],
+        request: &wire::PermissionRequest,
     ) -> AcpAnswer {
         // A call cookie cannot prepare would fail at the bridge anyway: let
         // the agent make it and read why.
@@ -651,7 +654,11 @@ impl Engine {
                 suggested_session_rules: Vec::new(),
             },
         )
-        .map(|request| request.with_agent_options(agent_options(options))) else {
+        .map(|approval| {
+            approval
+                .with_agent_options(agent_options(&request.options))
+                .with_agent_reason(request.description.as_deref())
+        }) else {
             return AcpAnswer::decided(false);
         };
         let approval_id = request.approval_id();

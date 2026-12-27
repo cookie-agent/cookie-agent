@@ -521,7 +521,12 @@ async fn an_acp_agents_request_offers_its_own_options() {
         option("once", "Allow", Kind::AllowOnce),
         option("no", "Reject", Kind::RejectOnce),
     ];
-    rendered_frame(&mut app, 140, 40);
+    // Why the agent asks, in its words.
+    let reason = "Dangerous rm operation";
+    assert!(!rendered_frame(&mut app, 140, 40).contains(reason));
+    app.store.sessions.get_mut(&session).unwrap().approvals[0].agent_reason = Some(reason.into());
+    let rendered = rendered_frame(&mut app, 140, 40);
+    assert!(rendered.contains(reason), "{rendered}");
     // The agent's options in its order, then cancel; each answers with
     // the option it stands for.
     let actions = &app.hit_map.approval_actions;

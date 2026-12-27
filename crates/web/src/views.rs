@@ -7586,7 +7586,8 @@ fn approvals_sheet(workspace: Workspace) -> impl IntoView {
     }
 }
 
-/// One approval: what the call wants, where, the reviewer's reason, a note
+/// One approval: what the call wants, where, why the agent's harness asks,
+/// the reviewer's reason, a note
 /// for the agent, and the answers in one row, the suggested session rule
 /// among them. Once an answer is sent, every button waits, the chosen one
 /// saying so, until the approval resolves; an answer that did not reach
@@ -7617,6 +7618,10 @@ fn approval_card(
         .as_ref()
         .and_then(cookie_agent_client_state::ReviewerNote::escalation_line)
         .map(|line| view! { <p class=NOTE data-reviewer>{line}</p> });
+    let agent_reason = approval
+        .agent_reason
+        .clone()
+        .map(|reason| view! { <p class=format!("{NOTE} wrap-anywhere whitespace-pre-line") data-agent-reason>{reason}</p> });
     // The note goes with a rejection, to the agent.
     let note = RwSignal::new(String::new());
     let key = approval_key(&approval);
@@ -7800,6 +7805,7 @@ fn approval_card(
                 {asked_by_subagent(workspace, approval.session_id)}
             </p>
             <div class="min-w-0" data-approval-body inner_html=move || shown.with(|shown| display_html(&shown.blocks, BlockPlace::plain))></div>
+            {agent_reason}
             {reviewer}
             <input
                 type="text"

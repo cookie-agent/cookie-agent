@@ -5,6 +5,14 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md)).
 
+## 6.2.0
+
+Plugin protocol 5.2.0 carries the same event change.
+
+- `ApprovalRequest` gains the optional `agent_reason`: why an ACP agent's
+  harness asks, in its words, at most 1000 characters. It comes from the
+  `description` of the agent's `session/request_permission`.
+
 ## 6.1.0
 
 Plugin protocol 5.1.0 carries the same event.
