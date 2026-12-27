@@ -253,8 +253,8 @@ class Browser:
         deadline = time.time() + timeout
         while time.time() < deadline:
             try:
-                if check():
-                    return
+                if found := check():
+                    return found
             except RuntimeError:
                 pass
             time.sleep(0.2)
@@ -4531,14 +4531,16 @@ def click_row(browser, selector):
     all just after the page loads; a click that did not reach the row is
     made again."""
     for attempt in range(5):
-        width, dy = browser.script(
-            "const row = document.querySelector(arguments[0]), r = row.getBoundingClientRect();"
+        # The redraw can also take the row away for a moment.
+        width, dy = browser.wait("the row %s" % selector, lambda: browser.script(
+            "const row = document.querySelector(arguments[0]); if (!row) return null;"
+            "const r = row.getBoundingClientRect();"
             "const title = row.querySelector('[data-session-title]');"
             "if (!title) return [r.width, 0];"
             "const t = title.getBoundingClientRect();"
             "return [r.width, (t.top + t.height / 2) - (r.top + r.height / 2)]",
             selector,
-        )
+        ))
         origin = {ELEMENT: browser.find(selector)}
         browser.script(
             "window.__clickedRow = false;"
@@ -7996,8 +7998,8 @@ def install_on_phones():
                     phone.click("main [data-install-action]")
                     phone.wait("iOS's steps", lambda: "Add to Home Screen" in phone.text("main [data-install-steps]"))
                     # The page redials meanwhile; the steps stay open.
-                    phone.wait("the next redial's countdown", lambda: re.search(r"in (\d+) s", phone.text("#waiting-status")))
-                    time.sleep(int(re.search(r"in (\d+) s", phone.text("#waiting-status")).group(1)) + 1.5)
+                    countdown = phone.wait("the next redial's countdown", lambda: re.search(r"in (\d+) s", phone.text("#waiting-status")))
+                    time.sleep(int(countdown.group(1)) + 1.5)
                     assert "Add to Home Screen" in phone.text("main [data-install-steps]"), "a redial closed iOS's steps"
                 fits(phone, "%s connect screen" % platform)
                 phone.script("document.querySelector('main [data-install-action]').scrollIntoView({block: 'center'})")
