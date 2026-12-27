@@ -5,7 +5,7 @@
 //! memory stays with the process. The janitor asks here on each pass, and
 //! memory goes back once enough has been freed since the last time to be worth
 //! it: a release holds the allocator's locks while it walks the free lists, so
-//! while a run is going it takes more.
+//! while a run is going it takes more, unless a catalog check just ended.
 
 /// How many bytes must have been freed since the last release before the
 /// next one. As much as this can stay resident and unused.
@@ -34,11 +34,11 @@ impl FreedMemory {
         free - self.settled >= threshold
     }
 
-    /// Releases freed memory if enough has built up. Run it off the async
-    /// workers.
+    /// Releases freed memory if enough has built up, or much more than that
+    /// with `wait_for_more`. Run it off the async workers.
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    pub(crate) fn release(&mut self, runs_going: bool) {
-        let threshold = if runs_going {
+    pub(crate) fn release(&mut self, wait_for_more: bool) {
+        let threshold = if wait_for_more {
             RELEASE_AFTER_FREED_IN_RUN
         } else {
             RELEASE_AFTER_FREED
@@ -54,7 +54,7 @@ impl FreedMemory {
     }
 
     #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
-    pub(crate) fn release(&mut self, _runs_going: bool) {}
+    pub(crate) fn release(&mut self, _wait_for_more: bool) {}
 }
 
 #[cfg(test)]

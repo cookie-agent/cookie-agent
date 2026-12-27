@@ -89,9 +89,15 @@ impl Engine {
                 }
                 engine.inner.store.prune_read_only_logs();
                 // Last, so what this pass paged out goes back at once.
-                let runs_going = engine.runs_going();
+                // What a catalog check left does not wait for the runs to end.
+                let catalog_checked = engine
+                    .inner
+                    .catalog_refresh
+                    .freed_memory
+                    .swap(false, std::sync::atomic::Ordering::Relaxed);
+                let wait_for_more = engine.runs_going() && !catalog_checked;
                 if let Ok(released) = tokio::task::spawn_blocking(move || {
-                    freed.release(runs_going);
+                    freed.release(wait_for_more);
                     freed
                 })
                 .await

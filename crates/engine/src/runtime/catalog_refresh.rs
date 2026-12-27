@@ -2,7 +2,10 @@
 //! not take the runtime mutation lock; each source publishes independently
 //! through its normal runtime publication path.
 
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{
+    Arc, Mutex, OnceLock, PoisonError,
+    atomic::{AtomicBool, Ordering},
+};
 
 use cookie_agent_models::catalog::{
     CatalogError, CatalogManager, CatalogSnapshot, CatalogSource, CatalogTransport,
@@ -22,6 +25,9 @@ pub(super) struct CatalogRefresh {
     models_dev: OnceLock<Box<ModelsDevRefresh>>,
     in_flight: Mutex<Option<watch::Receiver<Option<CatalogRefreshResult>>>>,
     pub(super) shutdown: CancellationToken,
+    /// A check ended since the janitor last looked. Reading and compiling a
+    /// catalog frees tens of megabytes at once, also when agents never pause.
+    pub(super) freed_memory: AtomicBool,
 }
 
 const INTERRUPTED: CatalogRefreshResult = CatalogRefreshResult {
@@ -96,6 +102,11 @@ impl Engine {
                         engine.refresh_models_dev(),
                         engine.refresh_chatgpt_models_outcome()
                     );
+                    engine
+                        .inner
+                        .catalog_refresh
+                        .freed_memory
+                        .store(true, Ordering::Relaxed);
                     send.send_replace(Some(CatalogRefreshResult {
                         models_dev,
                         chatgpt,
