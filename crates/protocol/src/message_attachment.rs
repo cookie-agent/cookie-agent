@@ -202,6 +202,30 @@ pub fn attach_tags(markdown: &str) -> Vec<AttachTag> {
         .collect()
 }
 
+/// `markdown` without its attach tags, for a reader that shows plain text.
+#[must_use]
+pub fn strip_attach_tags(markdown: &str) -> String {
+    use pulldown_cmark::{Event, Parser};
+    let mut kept = String::with_capacity(markdown.len());
+    let mut from = 0;
+    if markdown.contains("<attach") {
+        for (event, range) in Parser::new_ext(markdown, markdown_options()).into_offset_iter() {
+            if !matches!(event, Event::Html(_) | Event::InlineHtml(_)) {
+                continue;
+            }
+            kept.push_str(&markdown[from..range.start]);
+            for piece in split_attach_tags(&markdown[range.clone()]) {
+                if let HtmlPiece::Text(text) = piece {
+                    kept.push_str(text);
+                }
+            }
+            from = range.end;
+        }
+    }
+    kept.push_str(&markdown[from..]);
+    kept
+}
+
 /// The tag `text` starts with, and its length: `<attach`, attributes, and
 /// `/>`, naming exactly one source.
 fn parse_tag(text: &str) -> Option<(AttachTag, usize)> {

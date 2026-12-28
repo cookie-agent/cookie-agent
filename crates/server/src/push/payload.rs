@@ -5,7 +5,7 @@ use aws_lc_rs::digest::{SHA256, digest};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use cookie_agent_config::NotificationPreview;
 use cookie_agent_engine::{NeedsYouItem, NeedsYouSignal, SettledOutcome, SettledSignal};
-use cookie_agent_protocol::SessionId;
+use cookie_agent_protocol::{SessionId, strip_attach_tags};
 use jiff::Timestamp;
 use serde::Serialize;
 
@@ -265,10 +265,11 @@ fn cut(text: &str, max: usize) -> String {
     kept
 }
 
-/// `markdown` as one line of plain text, cut to `max` characters: code
-/// fences, heading and quote markers, emphasis, and inline code marks go,
-/// links keep their text, and line breaks become spaces.
+/// `markdown` as one line of plain text, cut to `max` characters: attach
+/// tags, code fences, heading and quote markers, emphasis, and inline code
+/// marks go, links keep their text, and line breaks become spaces.
 pub(super) fn flatten(markdown: &str, max: usize) -> String {
+    let markdown = strip_attach_tags(markdown);
     let mut lines = Vec::new();
     for line in markdown.lines() {
         let line = line.trim();
@@ -324,6 +325,15 @@ mod tests {
             "Done The test now waits on fire.history; see the spec. let a = 1; one two"
         );
         assert_eq!(flatten("snake_case stays", 200), "snake_case stays");
+        // Attach tags go, on a line of their own or in one; code keeps them.
+        assert_eq!(
+            flatten(
+                "The loss fell.\n\n<attach src=\"loss.png\"/><attach asset=\"asset_3f9a1c2e\"/>\n\nSee <attach src=\"b.html\" title=\"it\"/> too, or `<attach src=\"c\"/>`.",
+                200
+            ),
+            "The loss fell. See too, or <attach src=\"c\"/>."
+        );
+        assert_eq!(flatten("<attach src=\"loss.png\"/>", 200), "");
         assert_eq!(flatten("a [bracket] alone", 200), "a [bracket] alone");
         assert_eq!(flatten("abcdefghij", 5), "abcd…");
         assert_eq!(flatten("abcde", 5), "abcde");

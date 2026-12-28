@@ -310,8 +310,9 @@ The daemon sends a small JSON payload; the service worker renders it.
   `question`, prefixed `Approval · ` or `Question · `.
 - **`body`:**
   - `settled`, `completed`: the first 160 characters of the run's final
-    text, Markdown markers and line breaks flattened to plain text, with
-    `…` when cut; `Finished.` when the run ended with no text;
+    text, attach tags left out and Markdown markers and line breaks
+    flattened to plain text, with `…` when cut; `Finished.` when that
+    leaves no text;
   - `settled`, `failed`: `Failed: ` and the run's safe error message, cut
     the same way;
   - `approval` and `question`: section 4, with `in <handle>` when the item

@@ -16,6 +16,7 @@ next version so far.
 - An approval an ACP agent asks for shows the agent's own reason, such as the safety check in Claude Code that still asks in its bypass mode.
 - A session that a schedule or a webhook started with an automatic title is named after the job's message; the title was made without seeing it.
 - The daemon gives back the 80 MB or so that loading a new model catalog leaves behind within a minute, also while agents work.
+- Notifications no longer show the `<attach …/>` tags of a reply that hands you files.
 
 ## 0.4.0 — 2026-12-26
 
