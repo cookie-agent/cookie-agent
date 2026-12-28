@@ -2296,20 +2296,22 @@ fn seen_strip_html(
 
 /// A reply's header: the agent, then its model, `primary • GPT-5`, the
 /// agent's name the stronger, after the mark of the model's maker (or of
-/// the ACP agent).
+/// the ACP agent) in its own colours.
 fn agent_header_html(
     attribution: &cookie_agent_client_state::FrozenAssistantAttribution,
     names: &cookie_agent_client_state::ModelDisplayNames,
 ) -> String {
     let header = attribution.header(names);
     let (agent, model) = header.split_once(" • ").unwrap_or((&header, ""));
-    // A brand's mark has finer detail than the sparkles: a little larger.
     let mark = crate::brands::model(&attribution.resolved_model.selection).map_or_else(
-        || svg(icondata::LuSparkles, ""),
-        |mark| svg(mark, "text-[0.8125rem]"),
+        || svg(icondata::LuSparkles, "text-sm text-accent"),
+        |mark| {
+            let (mark, colour) = crate::brand_marks::coloured(mark).unwrap_or((mark, "text-fg"));
+            svg(mark, &format!("text-lg {colour}"))
+        },
     );
     format!(
-        "<div class=\"flex min-w-0 items-center gap-2 text-xs text-muted\" data-agent-header><span class=\"inline-flex h-[1.125rem] w-[1.125rem] shrink-0 items-center justify-center rounded-md bg-accent text-[0.625rem] text-on-accent\" aria-hidden=\"true\">{}</span><span class=\"truncate font-medium text-fg-2\">{}</span><span class=\"truncate\">{}</span></div>",
+        "<div class=\"flex min-w-0 items-center gap-2 text-xs text-muted\" data-agent-header><span class=\"inline-flex h-[1.125rem] w-[1.125rem] shrink-0 items-center justify-center text-fg\" aria-hidden=\"true\">{}</span><span class=\"truncate font-medium text-fg-2\">{}</span><span class=\"truncate\">{}</span></div>",
         mark,
         escape(agent),
         escape(model),
