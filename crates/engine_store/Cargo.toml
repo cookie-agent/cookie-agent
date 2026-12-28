@@ -1,6 +1,6 @@
 [package]
 name = "cookie_agent_engine_store"
-version = "0.4.0"
+version = "0.4.1"
 publish = false
 edition.workspace = true
 rust-version.workspace = true
@@ -16,10 +16,10 @@ workspace = true
 
 [dependencies]
 base64 = "0.22"
-cookie_agent_config = { version = "=0.4.0", path = "../config" }
-cookie_agent_identity = { version = "=0.4.0", path = "../identity" }
-cookie_agent_models = { version = "=0.4.0", path = "../models" }
-cookie_agent_protocol = { version = "=0.4.0", path = "../protocol" }
+cookie_agent_config = { version = "=0.4.1", path = "../config" }
+cookie_agent_identity = { version = "=0.4.1", path = "../identity" }
+cookie_agent_models = { version = "=0.4.1", path = "../models" }
+cookie_agent_protocol = { version = "=0.4.1", path = "../protocol" }
 jiff.workspace = true
 memchr = "2.8.3"
 serde.workspace = true
@@ -38,8 +38,8 @@ libc.workspace = true
 windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
-cookie_agent_protocol = { version = "=0.4.0", path = "../protocol", features = ["test-support"] }
-cookie_agent_models = { version = "=0.4.0", path = "../models", features = ["test-support"] }
+cookie_agent_protocol = { version = "=0.4.1", path = "../protocol", features = ["test-support"] }
+cookie_agent_models = { version = "=0.4.1", path = "../models", features = ["test-support"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 toml.workspace = true

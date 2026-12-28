@@ -1,6 +1,6 @@
 [package]
 name = "cookie_agent_models"
-version = "0.4.0"
+version = "0.4.1"
 publish = false
 edition.workspace = true
 rust-version.workspace = true
@@ -15,8 +15,8 @@ test-support = []
 [dependencies]
 arc-swap.workspace = true
 base64 = "0.22"
-cookie_agent_identity = { version = "=0.4.0", path = "../identity" }
-cookie_agent_protocol = { version = "=0.4.0", path = "../protocol" }
+cookie_agent_identity = { version = "=0.4.1", path = "../identity" }
+cookie_agent_protocol = { version = "=0.4.1", path = "../protocol" }
 flate2.workspace = true
 http.workspace = true
 indexmap.workspace = true

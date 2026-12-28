@@ -11,20 +11,34 @@ next version so far.
 <!-- One line per user-visible change, added in the commit that makes it.
      At release they are sorted into Upgrading, New, Changed, Removed, and Fixed. -->
 
-- After a daemon restart, opening a held session always lists what waits in it, such as the restart notice, above the composer; the list sometimes stayed empty.
-- Unread sessions are no longer archived automatically: a result you have not seen stays in the session list.
-- An approval an ACP agent asks for shows the agent's own reason, such as the safety check in Claude Code that still asks in its bypass mode.
-- A session that a schedule or a webhook started with an automatic title is named after the job's message; the title was made without seeing it.
-- The daemon gives back the 80 MB or so that loading a new model catalog leaves behind within a minute, also while agents work.
-- Notifications no longer show the `<attach …/>` tags of a reply that hands you files.
-- The web client shows the logo of well-known agents, model makers, and providers, such as Claude Code, Codex, ChatGPT, and Kimi, where it had a [generic icon](clients/web.md).
-- `[public] listen` takes effect as soon as it is saved, without a daemon restart ([Public address](engine/server.md#public)).
+## 0.4.1 — 2026-12-28
+
+Links that work on your other devices, logos of well-known agents in the web
+client, and fixes since 0.4.0. Update with [`cookie update`](install.md#updating);
+nothing else needs to change.
+
+### New
+
 - Setting up ends with an optional question: where will you open Cookie from? It gives links a URL that works on your other devices, or for other people, and checks that the URL reaches the daemon; in the web page, in `/onboard`, and in `cookie onboard` with `--page-url`, `--public-url`, and `--public-listen` ([Setting up a daemon](clients/web.md#setting-up-a-daemon)).
 - In the web client, the warning that a link opens only where the page can be reached has a **Set up URL** button, also in the Sharing and Webhooks views ([Where links point](sessions/sharing.md#where-links-point)).
-- In the web client, setting up keeps the current step in sight in its row of steps when the window gets narrower.
-- In the TUI, `/onboard` always shows the current step's tab, and scrolls a step longer than the panel.
+- The web client shows the logo of well-known agents, model makers, and providers, such as Claude Code, Codex, ChatGPT, and Kimi, where it had a [generic icon](clients/web.md).
+- An approval an ACP agent asks for shows the agent's own reason, such as the safety check in Claude Code that still asks in its bypass mode.
+
+### Changed
+
+- Unread sessions are no longer archived automatically: a result you have not seen stays in the session list.
+- `[public] listen` takes effect as soon as it is saved, without a daemon restart ([Public address](engine/server.md#public)).
+- The daemon gives back the 80 MB or so that loading a new model catalog leaves behind within a minute, also while agents work.
+
+### Fixed
+
+- After a daemon restart, opening a held session always lists what waits in it, such as the restart notice, above the composer; the list sometimes stayed empty.
+- A session that a schedule or a webhook started with an automatic title is named after the job's message; the title was made without seeing it.
+- Notifications no longer show the `<attach …/>` tags of a reply that hands you files.
 - In the web client, a command or subagent started in the background says **background** in its row; it showed a green check and "done" while it still ran.
 - In the web client, the folder button under the message box names a folder once when several machines use the same one.
+- In the web client, setting up keeps the current step in sight in its row of steps when the window gets narrower.
+- In the TUI, `/onboard` always shows the current step's tab, and scrolls a step longer than the panel.
 
 ## 0.4.0 — 2026-12-26
 

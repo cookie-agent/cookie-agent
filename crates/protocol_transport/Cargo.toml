@@ -1,6 +1,6 @@
 [package]
 name = "cookie_agent_protocol_transport"
-version = "0.4.0"
+version = "0.4.1"
 description = "Protocol client, server loop, and WebSocket transports for Cookie Agent"
 edition.workspace = true
 rust-version.workspace = true
@@ -24,8 +24,8 @@ workspace = true
 
 [dependencies]
 async-trait.workspace = true
-cookie_agent_identity = { version = "=0.4.0", path = "../identity" }
-cookie_agent_protocol = { version = "=0.4.0", path = "../protocol" }
+cookie_agent_identity = { version = "=0.4.1", path = "../identity" }
+cookie_agent_protocol = { version = "=0.4.1", path = "../protocol" }
 futures-util.workspace = true
 jiff.workspace = true
 schemars.workspace = true
@@ -58,7 +58,7 @@ web-sys = { version = "0.3.103", optional = true, features = [
 ] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-cookie_agent_protocol = { version = "=0.4.0", path = "../protocol", features = ["test-support"] }
+cookie_agent_protocol = { version = "=0.4.1", path = "../protocol", features = ["test-support"] }
 # Paused time, for the WebSocket transport's liveness tests.
 tokio = { workspace = true, features = ["test-util"] }
 

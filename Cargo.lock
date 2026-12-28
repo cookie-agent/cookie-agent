@@ -756,7 +756,7 @@ dependencies = [
 
 [[package]]
 name = "cookie_agent"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -794,7 +794,7 @@ dependencies = [
 
 [[package]]
 name = "cookie_agent_client_state"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "base64 0.22.1",
  "cookie_agent_identity",
@@ -815,7 +815,7 @@ dependencies = [
 
 [[package]]
 name = "cookie_agent_coding_runtime"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -846,7 +846,7 @@ dependencies = [
 
 [[package]]
 name = "cookie_agent_config"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "cookie_agent_identity",
  "cookie_agent_models",
@@ -866,7 +866,7 @@ dependencies = [
 
 [[package]]
 name = "cookie_agent_engine"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "arc-swap",
  "async-trait",
@@ -918,7 +918,7 @@ dependencies = [
 
 [[package]]
 name = "cookie_agent_engine_memory"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "cookie_agent_config",
  "cookie_agent_identity",
@@ -938,7 +938,7 @@ dependencies = [
 
 [[package]]
 name = "cookie_agent_engine_permissions"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "cookie_agent_config",
  "cookie_agent_engine_store",
@@ -952,7 +952,7 @@ dependencies = [
 
 [[package]]
 name = "cookie_agent_engine_store"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "base64 0.22.1",
  "cookie_agent_config",
@@ -977,7 +977,7 @@ dependencies = [
 
 [[package]]
 name = "cookie_agent_identity"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "schemars",
  "serde",
@@ -987,7 +987,7 @@ dependencies = [
 
 [[package]]
 name = "cookie_agent_mcp"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1015,7 +1015,7 @@ dependencies = [
 
 [[package]]
 name = "cookie_agent_models"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "arc-swap",
  "base64 0.22.1",
@@ -1053,7 +1053,7 @@ dependencies = [
 
 [[package]]
 name = "cookie_agent_plugin_sdk"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "base64 0.22.1",
  "cookie_agent_protocol",
@@ -1068,7 +1068,7 @@ dependencies = [
 
 [[package]]
 name = "cookie_agent_protocol"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1096,7 +1096,7 @@ dependencies = [
 
 [[package]]
 name = "cookie_agent_protocol_transport"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "cookie_agent_identity",
@@ -1122,7 +1122,7 @@ dependencies = [
 
 [[package]]
 name = "cookie_agent_runtime_api"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1146,7 +1146,7 @@ dependencies = [
 
 [[package]]
 name = "cookie_agent_server"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
@@ -1187,7 +1187,7 @@ dependencies = [
 
 [[package]]
 name = "cookie_agent_tui"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1226,7 +1226,7 @@ dependencies = [
 
 [[package]]
 name = "cookie_agent_web"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "base64 0.22.1",
  "cookie_agent_client_state",
@@ -1254,7 +1254,7 @@ dependencies = [
 
 [[package]]
 name = "cookie_agent_web_assets"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "base64 0.22.1",
  "flate2",

@@ -1,6 +1,6 @@
 [package]
 name = "cookie_agent_protocol"
-version = "0.4.0"
+version = "0.4.1"
 description = "Protocol wire types for Cookie Agent"
 edition.workspace = true
 rust-version.workspace = true
@@ -19,7 +19,7 @@ workspace = true
 [dependencies]
 async-trait.workspace = true
 bytes.workspace = true
-cookie_agent_identity = { version = "=0.4.0", path = "../identity" }
+cookie_agent_identity = { version = "=0.4.1", path = "../identity" }
 crc32fast.workspace = true
 jiff.workspace = true
 oven-sdk.workspace = true

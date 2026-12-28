@@ -1,6 +1,6 @@
 [package]
 name = "cookie_agent_client_state"
-version = "0.4.0"
+version = "0.4.1"
 description = "Client state reduced from Cookie Agent protocol events, shared by its clients"
 edition.workspace = true
 rust-version.workspace = true
@@ -17,9 +17,9 @@ workspace = true
 
 [dependencies]
 base64 = "0.22"
-cookie_agent_identity = { version = "=0.4.0", path = "../identity" }
-cookie_agent_protocol = { version = "=0.4.0", path = "../protocol" }
-cookie_agent_protocol_transport = { version = "=0.4.0", path = "../protocol_transport" }
+cookie_agent_identity = { version = "=0.4.1", path = "../identity" }
+cookie_agent_protocol = { version = "=0.4.1", path = "../protocol" }
+cookie_agent_protocol_transport = { version = "=0.4.1", path = "../protocol_transport" }
 foldhash.workspace = true
 jiff.workspace = true
 pulldown-cmark.workspace = true

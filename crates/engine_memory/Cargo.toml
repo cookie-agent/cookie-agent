@@ -1,6 +1,6 @@
 [package]
 name = "cookie_agent_engine_memory"
-version = "0.4.0"
+version = "0.4.1"
 publish = false
 edition.workspace = true
 rust-version.workspace = true
@@ -14,11 +14,11 @@ test-support = []
 workspace = true
 
 [dependencies]
-cookie_agent_config = { version = "=0.4.0", path = "../config" }
-cookie_agent_identity = { version = "=0.4.0", path = "../identity" }
-cookie_agent_models = { version = "=0.4.0", path = "../models" }
-cookie_agent_protocol = { version = "=0.4.0", path = "../protocol" }
-cookie_agent_runtime_api = { version = "=0.4.0", path = "../runtime_api" }
+cookie_agent_config = { version = "=0.4.1", path = "../config" }
+cookie_agent_identity = { version = "=0.4.1", path = "../identity" }
+cookie_agent_models = { version = "=0.4.1", path = "../models" }
+cookie_agent_protocol = { version = "=0.4.1", path = "../protocol" }
+cookie_agent_runtime_api = { version = "=0.4.1", path = "../runtime_api" }
 jiff.workspace = true
 serde.workspace = true
 serde_json.workspace = true
