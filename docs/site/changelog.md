@@ -23,6 +23,8 @@ next version so far.
 - In the web client, the warning that a link opens only where the page can be reached has a **Set up URL** button, also in the Sharing and Webhooks views ([Where links point](sessions/sharing.md#where-links-point)).
 - In the web client, setting up keeps the current step in sight in its row of steps when the window gets narrower.
 - In the TUI, `/onboard` always shows the current step's tab, and scrolls a step longer than the panel.
+- In the web client, a command or subagent started in the background says **background** in its row; it showed a green check and "done" while it still ran.
+- In the web client, the folder button under the message box names a folder once when several machines use the same one.
 
 ## 0.4.0 — 2026-12-26
 

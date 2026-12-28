@@ -156,29 +156,21 @@ pub fn paths_under_home(text: &str, home: Option<&str>) -> String {
 }
 
 /// The folder chip's words for a places label (`labpc:~/code/site, ~/greeter`):
-/// each folder's name alone (`site, greeter`), the full paths left for its
-/// tooltip (`docs/site/specs/web-polish.md`, P3). Words that are no path
-/// stay as they are.
+/// each folder's name alone and once (`site, greeter`), the full paths left
+/// for its tooltip (`docs/site/specs/web-polish.md`, P3). Words that are no
+/// path stay as they are.
 pub fn folder_names(label: &str) -> String {
-    label
-        .split(", ")
-        .map(|place| {
-            if !place.contains('/') {
-                return place;
-            }
-            let name = place
-                .trim_end_matches('/')
-                .rsplit('/')
-                .next()
-                .unwrap_or(place);
-            if name.is_empty() || name == "~" {
-                place
-            } else {
-                name
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
+    let mut names = Vec::new();
+    for place in label.split(", ") {
+        let name = match place.trim_end_matches('/').rsplit_once('/') {
+            Some((_, name)) if !name.is_empty() && name != "~" => name,
+            _ => place,
+        };
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names.join(", ")
 }
 
 #[cfg(test)]
@@ -357,6 +349,8 @@ mod tests {
             folder_names("labpc:~/code/site, ~/greeter/"),
             "site, greeter"
         );
+        // The same folder on two machines is named once.
+        assert_eq!(folder_names("pc:~/rival, cluster:~/rival"), "rival");
         assert_eq!(
             folder_names("global only: no workspace"),
             "global only: no workspace"

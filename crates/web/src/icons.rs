@@ -169,12 +169,11 @@ const FAILED: &str = "text-bad";
 const QUIET: &str = "text-muted";
 const HELD: &str = "text-warn";
 
-/// A tool call's status.
+/// A tool call's status. One moved to the background ended with a result
+/// that only says so, while its work may go on.
 pub fn tool_status(status: &ToolStatus, backgrounded: bool) -> StatusMark {
     let (icon, label, tone, spins) = match status {
-        ToolStatus::Running if backgrounded => {
-            (icondata::LuHourglass, "in the background", QUIET, false)
-        }
+        ToolStatus::Completed if backgrounded => (icondata::LuLayers, "background", QUIET, false),
         ToolStatus::Running => (icondata::LuLoaderCircle, "running", RUNNING, true),
         ToolStatus::Completed => (icondata::LuCircleCheck, "done", DONE, false),
         ToolStatus::Failed => (icondata::LuCircleX, "failed", FAILED, false),
@@ -338,8 +337,8 @@ mod tests {
             assert!(!tool_status(&status, false).label.is_empty(), "{status:?}");
         }
         assert_eq!(
-            tool_status(&ToolStatus::Running, true).label,
-            "in the background"
+            tool_status(&ToolStatus::Completed, true).label,
+            "background"
         );
         assert_eq!(tool_status(&ToolStatus::Failed, false).label, "failed");
 
