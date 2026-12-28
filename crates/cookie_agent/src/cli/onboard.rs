@@ -7,9 +7,14 @@
 //! daemon does. Instead of the models, or beside them, it links an ACP agent
 //! (Claude Code, Codex, or another), adds MCP servers that need no login, and
 //! sets the default agent (`docs/site/specs/acp-onboarding.md` section 9).
+//! Last, it asks where the daemon can be reached
+//! (`docs/site/specs/onboarding-address.md`).
 
 use anyhow::Context as _;
 use clap::Args;
+use cookie_agent_client_state::address::{
+    self as address, AddressAnswer, AddressField, AddressForm, SavedAddress, Tunnel,
+};
 use cookie_agent_client_state::onboarding::{
     self as rules, AcpPlace, ModelGroup, configured_label, default_model_variant, entry_label,
     field_entry, model_entry, model_groups, parse_model_flag, small_model_variant,
@@ -82,6 +87,18 @@ pub(crate) struct OnboardArgs {
     /// The agent new sessions start with (`[agents] default`).
     #[arg(long, value_name = "AGENT")]
     pub(crate) default_agent: Option<String>,
+    /// Where you open Cookie, such as `https://cookie.example.com`
+    /// (`[server] page_url`).
+    #[arg(long, value_name = "URL")]
+    pub(crate) page_url: Option<String>,
+    /// Where other people open your share links (`[public] url`), on a port
+    /// that serves only those and webhooks.
+    #[arg(long, value_name = "URL")]
+    pub(crate) public_url: Option<String>,
+    /// The address and port that serve it (`[public] listen`); with `--public-url` alone,
+    /// the one that is set, else `127.0.0.1:7420`.
+    #[arg(long, value_name = "ADDR:PORT")]
+    pub(crate) public_listen: Option<String>,
 }
 
 /// Which ways of running agents the user chose.
@@ -215,6 +232,14 @@ pub(crate) async fn run_onboard_with(
     };
     let mcp_servers = choose_mcp_servers(&args, &status, io)?;
     let default_agent = choose_default_agent(&args, &status, acp_agent.as_ref(), io)?;
+    // Saved first: refused, nothing else runs.
+    let address_lines = match choose_address(client, &args, io).await? {
+        Some(wanted) => address::save(client, &wanted)
+            .await
+            .map_err(anyhow::Error::msg)
+            .context("the URL was not saved")?,
+        None => Vec::new(),
+    };
 
     // The daemon fetches its official agents first when it has none.
     let result = client
@@ -228,7 +253,7 @@ pub(crate) async fn run_onboard_with(
         })
         .await
         .context("onboarding.run")?;
-    for line in rules::run_summary(&result, Vec::new()) {
+    for line in rules::run_summary(&result, address_lines) {
         io.write_line(&line)?;
     }
     if let Some(agent) = &acp_agent
@@ -621,6 +646,157 @@ fn choose_default_agent(
         false,
     )?
     .then(|| acp_agent.id.clone()))
+}
+
+/// The address to save: the options', else the user's answers, each checked;
+/// `None` with `--yes` and no option.
+async fn choose_address(
+    client: &Client,
+    args: &OnboardArgs,
+    io: &mut impl ConnectIo,
+) -> anyhow::Result<Option<SavedAddress>> {
+    let named =
+        args.page_url.is_some() || args.public_url.is_some() || args.public_listen.is_some();
+    if args.yes && !named {
+        return Ok(None);
+    }
+    let saved = SavedAddress::of(&client.get_config().await.context("config.get")?);
+    let wanted = if named {
+        let port = args
+            .public_url
+            .is_some()
+            .then(|| address::PUBLIC_LISTEN.to_owned());
+        SavedAddress {
+            page_url: args.page_url.clone().or(saved.page_url),
+            public_url: args.public_url.clone().or(saved.public_url),
+            public_listen: args.public_listen.clone().or(saved.public_listen).or(port),
+            port: saved.port,
+        }
+    } else {
+        ask_address(AddressForm::new(saved, None), io)?.wanted()
+    };
+    for field in [AddressField::Page, AddressField::Public] {
+        let Some(asked) = wanted.check(field) else {
+            continue;
+        };
+        io.write_line(&format!("Checking {}…", asked.url))?;
+        // Never in the way of saving: the daemon says what is no address.
+        let text = match client.check_address(asked.clone()).await {
+            Ok(result) => address::check_text(field, &asked, &result).1,
+            Err(error) => error.to_string(),
+        };
+        io.write_line(&format!("  {text}"))?;
+    }
+    Ok(Some(wanted))
+}
+
+/// The questions about the address; Enter keeps what is set.
+fn ask_address(mut form: AddressForm, io: &mut impl ConnectIo) -> anyhow::Result<AddressForm> {
+    io.write_line(address::QUESTION)?;
+    for (index, answer) in AddressAnswer::ALL.into_iter().enumerate() {
+        io.write_line(&format!(
+            "  {}. {}: {}",
+            index + 1,
+            answer.label(),
+            answer.about()
+        ))?;
+    }
+    let current = AddressAnswer::ALL
+        .iter()
+        .position(|answer| *answer == form.answer)
+        .unwrap_or_default();
+    form.answer = AddressAnswer::ALL[choose_number(3, current, io)?];
+    if form.answer == AddressAnswer::ThisComputer {
+        return Ok(form);
+    }
+    if form.page_url.is_empty() {
+        io.write_line(address::NO_ADDRESS_YET)?;
+        io.write_line(&format!("  {}", form.serve_command()))?;
+    }
+    ask_url(
+        address::PAGE_LABEL,
+        address::PAGE_PLACEHOLDER,
+        &mut form.page_url,
+        io,
+    )?;
+    if form.answer == AddressAnswer::MyDevices {
+        return Ok(form);
+    }
+    let listen = form.listen();
+    io.write_line(&format!("{}:", address::PUBLIC_LABEL))?;
+    io.write_line(&match &listen {
+        Some(listen) => format!(
+            "  1. {}. {}",
+            address::OWN_ADDRESS,
+            address::own_address_note(listen)
+        ),
+        None => format!("  1. {}.", address::OWN_ADDRESS),
+    })?;
+    io.write_line(&format!(
+        "  2. {}. {}",
+        address::SAME_ADDRESS,
+        address::SAME_WARNING
+    ))?;
+    form.own_address = choose_number(2, 0, io)? == 0;
+    if !form.own_address {
+        return Ok(form);
+    }
+    if let Some(listen) = &listen {
+        for tunnel in Tunnel::ALL {
+            io.write_line(&format!(
+                "{} with {}:",
+                address::TUNNEL_LABEL,
+                tunnel.label()
+            ))?;
+            for line in tunnel.lines(listen).lines() {
+                io.write_line(&format!("  {line}"))?;
+            }
+            if let Some(note) = tunnel.note() {
+                io.write_line(note)?;
+            }
+        }
+    }
+    ask_url(
+        address::PUBLIC_URL_LABEL,
+        Tunnel::default().placeholder(),
+        &mut form.public_url,
+        io,
+    )?;
+    Ok(form)
+}
+
+/// Asks for one address into `url`; Enter keeps the one there is.
+fn ask_url(
+    label: &str,
+    placeholder: &str,
+    url: &mut String,
+    io: &mut impl ConnectIo,
+) -> anyhow::Result<()> {
+    let prompt = if url.is_empty() {
+        format!("{label}, such as {placeholder} (Enter skips): ")
+    } else {
+        format!("{label} [{url}]: ")
+    };
+    let answer = io.read_public(&prompt)?;
+    if !answer.trim().is_empty() {
+        *url = answer.trim().to_owned();
+    }
+    Ok(())
+}
+
+/// Asks for one of `count` listed answers, by number; the index of it.
+fn choose_number(count: usize, default: usize, io: &mut impl ConnectIo) -> anyhow::Result<usize> {
+    loop {
+        let answer = io.read_public(&format!("Answer [{}]: ", default + 1))?;
+        let answer = answer.trim();
+        if answer.is_empty() {
+            return Ok(default);
+        }
+        match answer.parse::<usize>() {
+            Ok(number) if (1..=count).contains(&number) => return Ok(number - 1),
+            _ => io.write_line("Not a listed number.")?,
+        }
+    }
 }
 
 /// Checks `agent` on each runtime that offers it now and prints what each

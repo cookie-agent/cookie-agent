@@ -18,7 +18,7 @@ attaching clients to it.
 | [`cookie daemon status`](#cookie-daemon-status) | Show whether the daemon is starting, ready, or stopping, and what it is busy with |
 | [`cookie attach`](#cookie-attach) | The terminal UI on a running daemon, here or elsewhere |
 | [`cookie web`](#cookie-web) | Print the daemon's web page address with its token |
-| [`cookie onboard`](#cookie-onboard) | Set up a daemon: a provider and the default, small, and utility models |
+| [`cookie onboard`](#cookie-onboard) | Set up a daemon: a provider, the default, small, and utility models, and its URL |
 | [`cookie connect`](#cookie-connect), [`cookie disconnect`](#cookie-disconnect) | Store or remove a managed provider connection |
 | [`cookie runtime serve`](#cookie-runtime-serve) | Serve this machine's `coding` runtime over stdio or by dialing in |
 | [`cookie runtime mcp-bridge`](#cookie-runtime-mcp-bridge) | Connect an ACP agent's MCP client to cookie's tools (run by a runtime) |
@@ -253,6 +253,8 @@ cookie onboard [--yes] [--default-model <KEY[:VARIANT]>]...
                [--acp-check]
                [--mcp <ID,...>] [--mcp-runtime <RUNTIME>]
                [--default-agent <AGENT>]
+               [--page-url <URL>] [--public-url <URL>]
+               [--public-listen <ADDR:PORT>]
                [--url <URL>] [--token <TOKEN>]
 ```
 
@@ -307,7 +309,7 @@ for any choice.
 Then it offers to start the agent once, to check it works (`--acp-check`
 without asking). With an ACP agent, the models are optional.
 
-Last, an optional **Tools** step adds MCP servers that need no login, such
+Then an optional **Tools** step adds MCP servers that need no login, such
 as web search, documentation, and a browser, from the daemon's presets; one
 that runs a program, such as Playwright, runs on `--mcp-runtime` (the
 daemon's machine by default). It also offers to start new sessions with the
@@ -316,6 +318,22 @@ linked ACP agent (`[agents] default`).
 `--acp`, `--acp-where`, `--acp-id`, `--acp-command`, `--acp-env`,
 `--acp-searches-tools`, `--mcp`, `--mcp-runtime`, and `--default-agent`
 answer those questions; `--acp-where` defaults to `local`.
+
+Last, it asks where you will open Cookie from, so that its links work there:
+**only this computer** (removes the URLs there are), **my other devices
+too** (`[server] page_url`), or **other people too** (that, and a
+[public address](../daemon/remote-access.md#public-share-links) for share
+links and webhooks). It prints the lines that point a cloudflared or
+Tailscale Funnel tunnel at the public port; it runs neither. Enter keeps
+what is set.
+
+`--page-url`, `--public-url` (`[public] url`), and `--public-listen`
+(`[public] listen`) set those without the questions, and change nothing
+else; `--public-url` alone keeps the port there is, else uses
+`127.0.0.1:7420`. `--yes` alone changes none of them. The daemon opens each
+URL itself and the command prints whether it was reached; a URL that was
+not is saved all the same. A URL the daemon refuses stops the command before
+anything else is set.
 
 ### `cookie connect`
 
