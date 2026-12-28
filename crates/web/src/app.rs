@@ -22,8 +22,9 @@ use crate::{
     push::{self, PUSH_DAEMON_URL_KEY},
     theme::ThemePreference,
     views::{
-        AssetDialogs, FilesOpsView, Install, InstallAction, InstallBanner, MediaViewer,
-        RestartBanner, RestartDialog, SessionShareDialogView, ShareDialogView, WorkspaceView,
+        AddressDialog, AssetDialogs, FilesOpsView, Install, InstallAction, InstallBanner,
+        MediaViewer, RestartBanner, RestartDialog, SessionShareDialogView, ShareDialogView,
+        WorkspaceView,
     },
     workspace::Workspace,
 };
@@ -906,6 +907,7 @@ pub fn App() -> impl IntoView {
                         {crate::views::update::dialog(connection.workspace, connection)}
                         <ShareDialogView workspace=connection.workspace />
                         <SessionShareDialogView workspace=connection.workspace />
+                        <AddressDialog workspace=connection.workspace />
                         <MediaViewer workspace=connection.workspace />
                         <AssetDialogs workspace=connection.workspace />
                         <FilesOpsView workspace=connection.workspace />

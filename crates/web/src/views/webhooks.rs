@@ -25,14 +25,16 @@ use jiff::Timestamp;
 use leptos::prelude::*;
 
 use super::{
-    BUTTON, ERROR, ICON_BUTTON, NOTE, PRIMARY, WARNING, empty_state, loading,
+    BUTTON, ERROR, ICON_BUTTON, NOTE, PRIMARY,
+    address::private_warning,
+    empty_state, loading,
     manage::CONFIRM,
     row_menu::{MenuItem, context_menu, row_menu, wants_context_menu},
 };
 use crate::{
     cron::{session_name, zone_at},
     icons::Glyph,
-    layout::{SettingsSection, View},
+    layout::View,
     webhook::mark_title,
     workspace::{WebhookTab, Workspace},
 };
@@ -123,24 +125,11 @@ fn notices(workspace: Workspace, receiving: bool) -> impl IntoView {
                 "Receiving is off ([webhooks] enabled = false): every URL answers 404, and the webhooks stay."
             </p>
         })}
-        {private.then(|| view! {
-            <div class=WARNING role="note" id="webhooks-private">
-                <Glyph icon=icondata::LuTriangleAlert class="mt-0.5 shrink-0 text-warn" />
-                <p class="min-w-0">
-                    <b>"These URLs work only where this page can be reached. "</b>
-                    "Services on the internet cannot send to them until "
-                    <button
-                        type="button"
-                        class="hit-area font-semibold text-accent underline-offset-2 hover:underline"
-                        id="webhooks-public-url"
-                        on:click=move |_| workspace.open_view(View::Settings, Some(SettingsSection::Configuration))
-                    >
-                        "[public] url"
-                    </button>
-                    " is set to the address a tunnel or Funnel gives the public port."
-                </p>
-            </div>
-        })}
+        {private.then(|| private_warning(
+            workspace,
+            "webhooks-private",
+            "These URLs work only where this page can be reached. Services on the internet cannot send to them.",
+        ))}
         {move || workspace.webhook_error.get().map(|error| view! { <p class=ERROR id="webhook-error">{error}</p> })}
     }
 }
@@ -533,7 +522,7 @@ fn webhook_page(
 }
 
 /// Copies `text`, saying so in the status line.
-fn copy(workspace: Workspace, what: &'static str, text: String) {
+pub(super) fn copy(workspace: Workspace, what: &'static str, text: String) {
     leptos::task::spawn_local(async move {
         let done = crate::browser::copy_text(&text).await;
         workspace.status.set(if done {

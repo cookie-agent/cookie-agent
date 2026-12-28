@@ -9029,7 +9029,7 @@ def onboarding(browser):
     steps = browser.script(
         "return [...document.querySelectorAll('#onboarding [data-step]')].map(s => s.dataset.step)"
     )
-    assert steps == ["start", "provider", "default-model", "tools"], steps
+    assert steps == ["start", "provider", "default-model", "tools", "address"], steps
     assert browser.script(
         "return document.querySelector('#onboarding [data-step=start]').getAttribute('aria-current')"
     ) == "step", "the sheet opens on how agents run"
@@ -9122,7 +9122,7 @@ def onboarding(browser):
     steps = browser.script(
         "return [...document.querySelectorAll('#onboarding [data-step]')].map(s => s.dataset.step)"
     )
-    assert steps == ["start", "acp-agent", "tools"], steps
+    assert steps == ["start", "acp-agent", "tools", "address"], steps
     browser.click("#onboarding-next")
     browser.wait("the ACP agent step", lambda: count(browser, "#onboarding-acp-add") == 1)
     # Another agent's fields, whatever presets the daemon found.
@@ -9154,6 +9154,186 @@ def onboarding(browser):
     browser.wait("the agents panel", lambda: count(browser, "#agent-panel [data-agent-document=gemini]") == 1)
     browser.shot("agents-panel-desktop")
     print("the agents panel lists the linked ACP agent")
+
+
+# How far the current step's tab is inside either side of the row of steps,
+# and how far that row and the page are scrolled.
+STEP_ROW = """
+const tab = document.querySelector('#onboarding [data-step][aria-current=step]');
+const row = tab.parentElement, a = tab.getBoundingClientRect(), b = row.getBoundingClientRect();
+return {step: tab.dataset.step, left: Math.round(a.left - b.left), right: Math.round(b.right - a.right),
+        scrolled: Math.round(row.scrollLeft), page: document.scrollingElement.scrollLeft};
+"""
+
+
+def step_shown(browser, step=None):
+    """Waits until the tab of the current step (`step`, when given) is whole
+    in the row of steps, and that the page did not scroll for it."""
+    settle(browser)
+    row = browser.script(STEP_ROW)
+    print("a phone's row of steps:", row, flush=True)
+    assert step is None or row["step"] == step, row
+    assert row["left"] >= 0 and row["right"] >= 0, "the current step's tab is out of sight: %s" % row
+    assert row["page"] == 0, "the page scrolled sideways: %s" % row
+
+
+def address_shots(browser, name, selector):
+    """Screenshots of the address form as it is, at each size and theme."""
+    scroll = (
+        "const body = document.querySelector(arguments[0] + ' [data-address-form]').parentElement;"
+        "let box = body; while (box && getComputedStyle(box).overflowY !== 'auto') box = box.parentElement;"
+        "if (box) box.scrollTop = arguments[1] ? box.scrollHeight : 0"
+    )
+    for size in ["desktop", "phone"]:
+        if size == "phone":
+            browser.phone(390, 844)
+        else:
+            browser.resize(1280, 900)
+        for theme in ["light", "dark"]:
+            browser.script("document.documentElement.classList.toggle('dark', arguments[0])", theme == "dark")
+            settle(browser)
+            browser.script(scroll, selector, False)
+            browser.shot("%s-%s-%s" % (name, size, theme))
+        if size == "phone":
+            # The form's own targets: what the dialog is over is not its concern.
+            small = [target for target in browser.script(SMALL_TARGETS) if "#session-share" not in target]
+            assert browser.script(OVERFLOW) <= 0 and not small, "%s: %s" % (name, small)
+            browser.script("document.documentElement.classList.remove('dark')")
+            settle(browser)
+            browser.script(scroll, selector, True)
+            browser.shot("%s-phone-end" % name)
+    browser.script("document.documentElement.classList.remove('dark')")
+    browser.resize(1280, 900)
+    settle(browser)
+
+
+def address(browser):
+    """Where the daemon can be reached (docs/site/specs/onboarding-address.md):
+    onboarding's last step starts at what the configuration says, checks an
+    address, stays on a refused one, and saves; the warning beside a link
+    that opens only here leads to the same form, and goes once links have a
+    public address."""
+    config = os.path.join(HOME, ".cookie-agent", "config.toml")
+
+    def configured():
+        with open(config, encoding="utf-8") as file:
+            return file.read()
+
+    def answer():
+        return browser.script(
+            "return document.querySelector('[data-address-answer][aria-checked=true]').dataset.addressAnswer"
+        )
+
+    def check(field, what, text, good):
+        browser.click("[data-address-check=%s]" % field)
+        result = "[data-address-result=%s] [data-good=%s]" % (field, good)
+        browser.wait(what, lambda: count(browser, result) == 1 and text in browser.text(result))
+
+    def open_step():
+        view(browser, "settings")
+        browser.wait("Settings' Set up Cookie", lambda: count(browser, "#settings-onboard") == 1)
+        browser.click("#settings-onboard")
+        browser.wait("the sheet", lambda: count(browser, "#onboarding") == 1)
+        browser.click("#onboarding [data-step=address]")
+        browser.wait("the address step", lambda: count(browser, "#onboarding [data-address-form]") == 1)
+
+    listen = re.search(r'^listen = "(.*)"$', configured(), re.MULTILINE).group(1)
+    page = LINK.split("#")[0].rstrip("/")
+    open_step()
+    assert answer() == "other-people", "the answer is not the configuration's: %s" % answer()
+    assert "http://%s" % listen in browser.text("[data-address-tunnel]"), browser.text("[data-address-tunnel]")
+    # The page is on this computer's own address, which fills in nothing.
+    assert browser.script("return document.querySelector('#address-page').value") == ""
+    assert browser.script("return document.querySelector('[data-address-check=address-page]').disabled")
+    browser.type("#address-page", "http://127.0.0.1:9")
+    check("address-page", "an address nothing answers at", "Nothing answered there", "false")
+    set_text(browser, "#address-page", page)
+    assert count(browser, "[data-address-result=address-page] [data-good]") == 0, "the old answer stayed"
+    check("address-page", "the page's address", "This URL reaches this Cookie.", "true")
+    browser.type("#address-public", "http://" + listen)
+    check("address-public", "the links' address", "Share links work at this URL.", "true")
+    address_shots(browser, "step-other-people", "#onboarding")
+    browser.click("#address-funnel")
+    browser.wait("the funnel's line", lambda: "tailscale funnel" in browser.text("[data-address-tunnel]"))
+    browser.click("#address-same")
+    browser.wait("no address of their own", lambda: count(browser, "#address-public") == 0)
+    address_shots(browser, "step-same-address", "#onboarding")
+    browser.click("[data-address-answer=my-devices]")
+    browser.wait("one address", lambda: count(browser, "#address-page") == 1 and count(browser, "#address-same") == 0)
+    set_text(browser, "#address-page", "")
+    browser.wait("how to get one", lambda: "tailscale serve" in browser.text("[data-address-form]"))
+    address_shots(browser, "step-my-devices", "#onboarding")
+    print("the address step starts at the configuration's answer and checks addresses")
+
+    # A phone's row of steps shows the current one: where the sheet opens,
+    # at each step on the way, and once a wide window is narrow.
+    browser.click("#onboarding-not-now")
+    browser.wait("the closed sheet", lambda: count(browser, "#onboarding") == 0)
+    browser.phone(390, 844)
+    browser.wait("Settings' Set up Cookie on a phone", lambda: count(browser, "#settings-onboard") == 1)
+    browser.script("document.querySelector('#settings-onboard').click()")
+    browser.wait("the sheet on a phone", lambda: count(browser, "#onboarding") == 1)
+    step_shown(browser)
+    browser.script("document.querySelector('#onboarding [data-step=start]').click()")
+    for step in ["start", "provider", "default-model", "tools", "address"]:
+        step_shown(browser, step)
+        if step != "address":
+            browser.click("#onboarding-next")
+    browser.resize(1280, 900)
+    settle(browser)
+    browser.phone(390, 844)
+    step_shown(browser, "address")
+    browser.resize(1280, 900)
+    settle(browser)
+    browser.click("[data-address-answer=my-devices]")
+    browser.wait("the page's field", lambda: count(browser, "#address-page") == 1)
+
+    # A refused address runs nothing and stays on the step.
+    before = configured()
+    set_text(browser, "#address-page", "nowhere")
+    browser.click("#onboarding-finish")
+    browser.wait("the refusal", lambda: "page_url" in browser.text("#onboarding-error"))
+    assert count(browser, "#onboarding [data-address-form]") == 1, "the refusal left the step"
+    assert configured() == before, "a refused address was saved"
+    browser.click("[data-address-answer=this-computer]")
+    browser.wait("no address", lambda: count(browser, "#address-page") == 0)
+    address_shots(browser, "step-this-computer", "#onboarding")
+    browser.click("#onboarding-finish")
+    browser.wait("the removed port", lambda: "listen" not in configured(), timeout=60)
+    browser.wait("the summary", lambda: count(browser, "#onboarding-summary") == 1, timeout=60)
+    assert "Removed [public] listen" in browser.text("#onboarding-summary"), browser.text("#onboarding-summary")
+    browser.shot("step-summary")
+    browser.click("#onboarding-done")
+    browser.wait("the closed sheet", lambda: count(browser, "#onboarding") == 0)
+    print("Finish saves the address, and a refused one stays on the step")
+
+    # A link that opens only here: its warning leads to the same form.
+    view(browser, "chat")
+    new_session(browser)
+    send(browser, "something to share")
+    browser.wait("the reply", lambda: answers(browser) == 1)
+    idle(browser)
+    menu(browser, "share")
+    browser.wait("the share panel", lambda: count(browser, "#session-share-form") == 1)
+    if count(browser, "[data-set-up-address]") == 0:
+        browser.type("#session-share-label", "Alice")
+        browser.click("#session-share-create")
+    browser.wait("the warning", lambda: count(browser, "#session-share-private [data-set-up-address]") == 1)
+    settle(browser)
+    browser.shot("share-warning")
+    browser.click("[data-set-up-address]")
+    browser.wait("the address dialog", lambda: count(browser, "#address-dialog [data-address-form]") == 1)
+    assert answer() == "other-people", "the dialog starts at %s" % answer()
+    address_shots(browser, "dialog", "#address-dialog")
+    browser.type("#address-public", "https://share.example.com")
+    browser.click("#address-save")
+    browser.wait("the closed dialog", lambda: count(browser, "#address-dialog") == 0)
+    browser.wait("the warning gone", lambda: count(browser, "#session-share-private") == 0)
+    assert count(browser, "#session-share-dialog") == 1, "saving closed the share panel"
+    assert 'url = "https://share.example.com"' in configured(), configured()
+    browser.shot("share-after")
+    browser.click('#session-share-dialog [aria-label="Close"]')
+    print("the share panel's warning sets a public address up, and goes")
 
 
 def panic_hook():
@@ -10725,6 +10905,9 @@ SCENARIOS = [
     ("install_on_phones", install_on_phones, "install", []),
     ("panic_hook", panic_hook, "install", []),
     ("onboarding", onboarding, "install", []),
+    # It changes its daemon's address, whose public port is set
+    # (test-web-page.sh).
+    ("address", address, "address", []),
     # It stops the other daemon.
     ("daemon_change", daemon_change, "install", []),
 ]

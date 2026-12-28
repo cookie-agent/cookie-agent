@@ -1923,6 +1923,10 @@ impl App {
                 self.scroll_files(column, row, up);
                 return;
             }
+            if self.modal == Modal::Onboarding {
+                self.scroll_onboarding(if up { -3 } else { 3 });
+                return;
+            }
             if self.modal == Modal::GoalDetail {
                 self.scroll_goal_detail(up);
                 return;

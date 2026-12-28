@@ -922,7 +922,10 @@ impl App {
             RpcUpdate::OnboardingStatus { read, status } => {
                 self.install_onboarding_read(read, status)
             }
-            RpcUpdate::OnboardingRun { result } => self.install_onboarding_run(result),
+            RpcUpdate::OnboardingRun {
+                address_lines,
+                result,
+            } => self.install_onboarding_run(address_lines, result),
             RpcUpdate::OnboardingAcpAdded { result } => self.install_onboarding_acp_added(result),
             RpcUpdate::OnboardingAcpChecked { line } => self.install_onboarding_acp_check(line),
             RpcUpdate::ConfigApplied {
@@ -942,7 +945,14 @@ impl App {
             }
             RpcUpdate::MemoryDeleted { result } => self.install_memory_delete(result),
             RpcUpdate::CronsListed { result } => self.install_cron_listing(result),
-            RpcUpdate::ConfigStatusFetched(status) => self.install_config_status(status),
+            RpcUpdate::ConfigStatusFetched { status, address } => {
+                self.install_config_status(status, address);
+            }
+            RpcUpdate::AddressChecked {
+                field,
+                asked,
+                result,
+            } => self.install_address_check(field, &asked, result),
             RpcUpdate::RestartAnswered(outcome) => self.finish_restart_request(outcome),
             RpcUpdate::CronSaved { request, result } => {
                 self.install_cron_save(*request, *result);

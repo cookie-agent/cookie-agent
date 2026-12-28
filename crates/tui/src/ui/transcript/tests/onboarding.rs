@@ -294,3 +294,225 @@ async fn an_acp_agent_alone_sets_the_daemon_up_from_the_panel() {
     app.handle_key(key(KeyCode::Right)).await;
     assert_eq!(app.onboarding.step, Some(OnboardingStep::Tools));
 }
+
+/// An app whose daemon has a model for the default one, on the Address
+/// step.
+async fn address_app() -> (tempfile::TempDir, App) {
+    let (directory, server) = crate::tests::in_process_server_with_configuration();
+    let config = directory.path().join(".cookie-agent/config.toml");
+    std::fs::write(&config, GATEWAY_CONFIG).expect("config.toml");
+    let agents = directory.path().join(".cookie-agent/agents");
+    std::fs::create_dir_all(&agents).expect("agents");
+    std::fs::write(
+        agents.join("primary.md"),
+        "---\ndescription: Primary\nmode: primary\nmodels: [\"${default_model}\"]\npermissions: {}\n---\nWork.\n",
+    )
+    .expect("primary.md");
+    let client = server.connect_in_process();
+    client.handshake().await.expect("handshake");
+    let mut app = App::new(client).await.expect("app");
+    app.show_connection(ConnectionView {
+        page_url: Some("http://127.0.0.1:7419/".into()),
+        reached_page: Some("http://127.0.0.1:7419/".into()),
+        ..ConnectionView::default()
+    });
+    app.poll_onboarding();
+    pump_until(&mut app, |app| app.onboarding.status.is_some()).await;
+    app.run_command(SlashCommand::Onboard).await;
+    let model = app.models[0].key.clone();
+    app.onboarding.default_choice = vec![ModelChoice::Model {
+        model,
+        variant: None,
+    }];
+    app.show_onboarding_step(OnboardingStep::Address);
+    (directory, app)
+}
+
+async fn type_text(app: &mut App, text: &str) {
+    for character in text.chars() {
+        app.handle_key(key(KeyCode::Char(character))).await;
+    }
+}
+
+#[tokio::test]
+async fn the_address_step_saves_the_addresses_before_it_finishes() {
+    let (directory, mut app) = address_app().await;
+    let config = directory.path().join(".cookie-agent/config.toml");
+    // Letters and digits go to an address only while it is edited.
+    app.handle_key(key(KeyCode::Char('3'))).await;
+    app.handle_key(key(KeyCode::Char('e'))).await;
+    type_text(&mut app, "not an address 3").await;
+    app.handle_key(key(KeyCode::Tab)).await;
+    app.handle_paste("https://share.example.com\n");
+    app.handle_key(key(KeyCode::Esc)).await;
+    assert_eq!(app.modal, Modal::Onboarding, "Esc leaves the field only");
+    let frame = rendered_frame(&mut app, 120, 60);
+    assert!(frame.contains("not an address 3"), "{frame}");
+    assert!(frame.contains("https://share.example.com"), "{frame}");
+
+    // A refused address runs nothing, and leaves the step as it was.
+    let before = std::fs::read_to_string(&config).expect("config.toml");
+    app.handle_key(key(KeyCode::Char('f'))).await;
+    pump_until(&mut app, |app| !app.onboarding.running).await;
+    assert!(app.onboarding.error.is_some());
+    assert!(app.onboarding.summary.is_none());
+    assert_eq!(app.onboarding.step, Some(OnboardingStep::Address));
+    assert_eq!(
+        std::fs::read_to_string(&config).expect("config.toml"),
+        before
+    );
+    assert!(rendered_frame(&mut app, 120, 60).contains("not an address 3"));
+
+    // The page's address for links too: no address of their own to save.
+    app.handle_key(key(KeyCode::Char('s'))).await;
+    app.handle_key(key(KeyCode::Char('e'))).await;
+    app.handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL))
+        .await;
+    type_text(&mut app, "https://cookie.example.com").await;
+    app.handle_key(key(KeyCode::Enter)).await;
+    app.handle_key(key(KeyCode::Char('f'))).await;
+    pump_until(&mut app, |app| app.onboarding.summary.is_some()).await;
+    let summary = app.onboarding.summary.clone().expect("summary");
+    assert_eq!(
+        summary[0], "Set [server] page_url to https://cookie.example.com",
+        "{summary:?}"
+    );
+    let text = std::fs::read_to_string(&config).expect("config.toml");
+    assert!(
+        text.contains("page_url = \"https://cookie.example.com\""),
+        "{text}"
+    );
+    assert!(!text.contains("[public]"), "{text}");
+
+    // Links follow the saved address, and what the TUI reached without one.
+    app.poll_config_status();
+    pump_until(&mut app, |app| {
+        app.page_url.as_deref() == Some("https://cookie.example.com")
+    })
+    .await;
+    assert!(app.has_address());
+    app.run_command(SlashCommand::Onboard).await;
+    app.show_onboarding_step(OnboardingStep::Address);
+    let frame = rendered_frame(&mut app, 120, 60);
+    assert!(frame.contains("(•) 2 My other devices too"), "{frame}");
+    app.handle_key(key(KeyCode::Char('1'))).await;
+    app.handle_key(key(KeyCode::Char('f'))).await;
+    pump_until(&mut app, |app| app.onboarding.summary.is_some()).await;
+    app.poll_config_status();
+    pump_until(&mut app, |app| {
+        app.page_url.as_deref() == Some("http://127.0.0.1:7419/")
+    })
+    .await;
+    assert!(!app.has_address());
+}
+
+#[tokio::test]
+async fn the_address_step_shows_what_a_check_found_until_the_address_changes() {
+    let (_directory, mut app) = address_app().await;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let url = format!("http://{}", listener.local_addr().expect("its address"));
+    drop(listener);
+    app.handle_key(key(KeyCode::Char('2'))).await;
+    assert!(
+        !app.onboarding_actions()
+            .contains(&OnboardingAction::CheckAddress),
+        "no URL to check yet"
+    );
+    app.handle_key(key(KeyCode::Char('e'))).await;
+    type_text(&mut app, &url).await;
+    app.handle_key(key(KeyCode::Enter)).await;
+    app.handle_key(key(KeyCode::Char('c'))).await;
+    assert!(rendered_frame(&mut app, 120, 60).contains("Opening the URL"));
+    for _ in 0..200 {
+        if rendered_frame(&mut app, 120, 60).contains("Nothing answered there") {
+            break;
+        }
+        let update = tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            app.rpc_updates_rx.recv(),
+        )
+        .await
+        .expect("an update in time")
+        .expect("rpc update");
+        app.handle_rpc_update(update);
+    }
+    let frame = rendered_frame(&mut app, 120, 60);
+    assert!(frame.contains("Nothing answered there"), "{frame}");
+    app.handle_key(key(KeyCode::Char('e'))).await;
+    app.handle_key(key(KeyCode::Backspace)).await;
+    assert!(!rendered_frame(&mut app, 120, 60).contains("Nothing answered there"));
+}
+
+#[tokio::test]
+async fn a_step_longer_than_the_panel_scrolls_to_its_end() {
+    let (_directory, mut app) = address_app().await;
+    app.handle_key(key(KeyCode::Char('3'))).await;
+    let frame = rendered_frame(&mut app, 80, 24);
+    assert!(
+        app.hit_map
+            .onboarding
+            .tabs
+            .iter()
+            .any(|(_, step)| *step == OnboardingStep::Address),
+        "the current step's tab is cut off: {frame}"
+    );
+    assert!(!frame.contains("Public URL:"), "{frame}");
+    for _ in 0..60 {
+        app.handle_key(key(KeyCode::Down)).await;
+    }
+    let frame = rendered_frame(&mut app, 80, 24);
+    assert!(frame.contains("Public URL:"), "{frame}");
+    // It stopped at the end: one line up shows at once.
+    app.handle_key(key(KeyCode::Up)).await;
+    assert_ne!(rendered_frame(&mut app, 80, 24), frame);
+}
+
+/// Visual preview of the Address step, dumped as `render_preview` dumps a
+/// transcript, for `scripts/tui_preview_png.py`:
+///
+/// ```sh
+/// PREVIEW_OUT=/tmp/address.jsonl PREVIEW_KEYS=3 PREVIEW_WIDTH=80 \
+///     cargo test -p cookie_agent_tui address_step_preview -- --ignored
+/// ```
+#[tokio::test]
+#[ignore = "manual visual preview"]
+async fn address_step_preview() {
+    use crate::theme::{ColorLevel, Theme, ThemeKind};
+    use ratatui::{Terminal, backend::TestBackend};
+
+    let out = std::env::var("PREVIEW_OUT").expect("PREVIEW_OUT");
+    let size = |name: &str, or: u16| {
+        std::env::var(name).map_or(or, |value| value.parse().expect("a number"))
+    };
+    let (_directory, mut app) = address_app().await;
+    app.address = Some(Default::default());
+    app.theme = Theme::new(
+        if std::env::var("PREVIEW_DARK").is_ok() {
+            ThemeKind::Dark
+        } else {
+            ThemeKind::Default
+        },
+        ColorLevel::TrueColor,
+    );
+    type_text(&mut app, &std::env::var("PREVIEW_KEYS").unwrap_or_default()).await;
+    if let Ok(address) = std::env::var("PREVIEW_PASTE") {
+        app.handle_key(key(KeyCode::Char('e'))).await;
+        app.handle_paste(&address);
+        app.handle_key(key(KeyCode::Enter)).await;
+        app.handle_key(key(KeyCode::Char('c'))).await;
+        for _ in 0..200 {
+            if !rendered_frame(&mut app, 120, 60).contains("Opening the URL") {
+                break;
+            }
+            let update = app.rpc_updates_rx.recv().await.expect("rpc update");
+            app.handle_rpc_update(update);
+        }
+    }
+    let mut terminal = Terminal::new(TestBackend::new(
+        size("PREVIEW_WIDTH", 120),
+        size("PREVIEW_HEIGHT", 44),
+    ))
+    .unwrap();
+    terminal.draw(|frame| app.draw_for_test(frame)).unwrap();
+    std::fs::write(out, buffer_dump(terminal.backend().buffer())).unwrap();
+}

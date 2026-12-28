@@ -1068,7 +1068,7 @@ impl Workspace {
             if let Ok(config) = &result
                 && self.read_is_current(|reads| &mut reads.config_status, status_read)
             {
-                self.note_config_status(&config.status);
+                self.note_config(config);
             }
             if !self.read_is_current(|reads| &mut reads.config, read) {
                 return;

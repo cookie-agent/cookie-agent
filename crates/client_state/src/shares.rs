@@ -92,6 +92,21 @@ pub fn page_base(client_url: &str) -> Option<String> {
     Some(format!("{scheme}://{rest}"))
 }
 
+/// The host `url` names, in lowercase, without its port or brackets.
+pub(crate) fn host_of(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    if let Some(bracketed) = host.strip_prefix('[') {
+        bracketed.split(']').next().unwrap_or_default()
+    } else {
+        host.rsplit_once(':').map_or(host, |(host, _)| host)
+    }
+    .to_ascii_lowercase()
+}
+
 /// Whether a link on `base` probably works only where the daemon's page
 /// can be reached: plain `http`, a loopback, private, link-local, or
 /// Tailscale (CGNAT) address, a `.local` name, or, when the daemon has no
@@ -100,22 +115,13 @@ pub fn page_base(client_url: &str) -> Option<String> {
 /// cannot be told for certain.
 #[must_use]
 pub fn looks_private(base: &str, configured: bool) -> bool {
-    let Some((scheme, rest)) = base.split_once("://") else {
-        return true;
-    };
-    if !scheme.eq_ignore_ascii_case("https") {
+    if !base
+        .split_once("://")
+        .is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("https"))
+    {
         return true;
     }
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let host = authority
-        .rsplit_once('@')
-        .map_or(authority, |(_, host)| host);
-    let host = if let Some(bracketed) = host.strip_prefix('[') {
-        bracketed.split(']').next().unwrap_or_default()
-    } else {
-        host.rsplit_once(':').map_or(host, |(host, _)| host)
-    }
-    .to_ascii_lowercase();
+    let host = host_of(base);
     if let Ok(ip) = host.parse::<std::net::IpAddr>() {
         return match ip {
             std::net::IpAddr::V4(ip) => {

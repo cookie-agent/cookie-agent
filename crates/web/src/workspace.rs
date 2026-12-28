@@ -482,6 +482,10 @@ pub struct Workspace {
     /// The conversation share dialog.
     pub session_share_dialog: RwSignal<Option<shares::SessionShareDialog>>,
     pub share_url: RwSignal<Option<String>>,
+    /// The daemon's address as its configuration has it, once read.
+    pub address: RwSignal<Option<cookie_agent_client_state::address::SavedAddress>>,
+    /// The address form is open over whatever asked for it.
+    pub address_dialog: RwSignal<bool>,
     /// The mode a new session starts in unless one is picked: the
     /// daemon's `[approval] default_mode`, from the handshake.
     pub default_permission_mode: RwSignal<PermissionMode>,
@@ -958,6 +962,8 @@ impl Workspace {
             guest: RwSignal::new(None),
             session_share_dialog: RwSignal::new(None),
             share_url: RwSignal::new(None),
+            address: RwSignal::new(None),
+            address_dialog: RwSignal::new(false),
             default_permission_mode: RwSignal::new(PermissionMode::default()),
             share_page_base: RwSignal::new(String::new()),
             share_list: RwSignal::new(None),

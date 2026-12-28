@@ -2,6 +2,7 @@
 //! section 11): the banner while configuration waits for a restart, `/restart`
 //! and its confirmation, and the waiting state until the connection closes.
 
+use cookie_agent_client_state::address::SavedAddress;
 use cookie_agent_client_state::restart::{self as shared, RESTART_WHEN_IDLE, RestartOutcome};
 use cookie_agent_protocol::{ConfigStatus, RestartWhen};
 
@@ -61,13 +62,26 @@ impl App {
         let client = self.client.clone();
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
-            let status = client.get_config().await.ok().map(|config| config.status);
-            let _ = updates.send(RpcUpdate::ConfigStatusFetched(status));
+            let (status, address) = match client.get_config().await {
+                Ok(config) => {
+                    let address = SavedAddress::applied(&config);
+                    (Some(config.status), address)
+                }
+                Err(_) => (None, None),
+            };
+            let _ = updates.send(RpcUpdate::ConfigStatusFetched { status, address });
         });
     }
 
-    pub(super) fn install_config_status(&mut self, status: Option<ConfigStatus>) {
+    pub(super) fn install_config_status(
+        &mut self,
+        status: Option<ConfigStatus>,
+        address: Option<SavedAddress>,
+    ) {
         let again = self.restart.status_refresh.landed();
+        if let Some(address) = address {
+            self.install_address(address);
+        }
         if status.is_some() {
             self.restart.config_status = status;
         }

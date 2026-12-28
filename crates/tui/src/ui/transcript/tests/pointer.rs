@@ -778,6 +778,11 @@ async fn every_clickable_element_hovers_visibly() {
     seen.extend(sweep(&mut app, "onboarding panel"));
     app.onboarding.step = Some(cookie_agent_client_state::onboarding::OnboardingStep::UtilityModel);
     seen.extend(sweep(&mut app, "onboarding utility model step"));
+    app.onboarding.step = Some(cookie_agent_client_state::onboarding::OnboardingStep::Address);
+    app.activate_onboarding_action(crate::ui::app::onboarding::OnboardingAction::Answer(
+        cookie_agent_client_state::address::AddressAnswer::OtherPeople,
+    ));
+    seen.extend(sweep(&mut app, "onboarding address step"));
     app.onboarding = Default::default();
     app.modal = Modal::None;
 
@@ -794,40 +799,9 @@ async fn every_clickable_element_hovers_visibly() {
         .push(approval(session));
     seen.extend(sweep(&mut app, "approval"));
 
-    // An idle session in a project: the bottom bar's project, and its
-    // picker.
-    let (mut app, _, _, _) = super::projects::project_app().await;
-    seen.extend(sweep(&mut app, "project label"));
-    app.open_project_picker();
-    seen.extend(sweep(&mut app, "project picker"));
-
-    let (mut app, _, _) = app_with_user_messages().await;
-    rendered_frame(&mut app, WIDTH, HEIGHT);
-    let hit = user_hit(&app, 2);
-    app.handle_click(hit.rect.x + 2, hit.rect.y).await;
-    assert_eq!(app.modal, Modal::UserMessage);
-    seen.extend(sweep(&mut app, "user message menu"));
-    app.handle_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE))
-        .await;
-    assert_eq!(app.modal, Modal::RevertConfirm);
-    seen.extend(sweep(&mut app, "revert confirm"));
-
-    // Finished replies end in their menu's footer, and a compaction's
-    // header row in its revert button.
-    let (mut replies, _) = app_with_finished_replies().await;
-    seen.extend(sweep(&mut replies, "finished replies"));
-    assert!(
-        replies
-            .hit_map
-            .blocks
-            .iter()
-            .any(|hit| matches!(hit.id, BlockId::ReplyEnd(_))),
-        "a reply's footer on screen"
-    );
-    let footer = reply_end_hit(&replies, 0);
-    replies.handle_click(footer.rect.x + 4, footer.rect.y).await;
-    assert_eq!(replies.modal, Modal::UserMessage);
-    seen.extend(sweep(&mut replies, "reply menu"));
+    // Boxed, as the next: with these apps too, the test's own future takes a
+    // test thread's stack.
+    seen.extend(Box::pin(idle_surfaces()).await);
 
     // A compaction in progress ends its divider in a cancel button, and a
     // failed one, the session idle, in a retry button.
@@ -919,6 +893,47 @@ async fn every_clickable_element_hovers_visibly() {
     .filter(|kind| !seen.contains(kind))
     .collect::<Vec<_>>();
     assert!(missing.is_empty(), "never swept: {missing:?}");
+}
+
+/// The sweep's surfaces of idle sessions: a project's, and the menus of
+/// user messages and replies.
+async fn idle_surfaces() -> BTreeSet<&'static str> {
+    let mut seen = BTreeSet::new();
+    // An idle session in a project: the bottom bar's project, and its
+    // picker.
+    let (mut app, _, _, _) = super::projects::project_app().await;
+    seen.extend(sweep(&mut app, "project label"));
+    app.open_project_picker();
+    seen.extend(sweep(&mut app, "project picker"));
+
+    let (mut app, _, _) = app_with_user_messages().await;
+    rendered_frame(&mut app, WIDTH, HEIGHT);
+    let hit = user_hit(&app, 2);
+    app.handle_click(hit.rect.x + 2, hit.rect.y).await;
+    assert_eq!(app.modal, Modal::UserMessage);
+    seen.extend(sweep(&mut app, "user message menu"));
+    app.handle_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE))
+        .await;
+    assert_eq!(app.modal, Modal::RevertConfirm);
+    seen.extend(sweep(&mut app, "revert confirm"));
+
+    // Finished replies end in their menu's footer, and a compaction's
+    // header row in its revert button.
+    let (mut replies, _) = app_with_finished_replies().await;
+    seen.extend(sweep(&mut replies, "finished replies"));
+    assert!(
+        replies
+            .hit_map
+            .blocks
+            .iter()
+            .any(|hit| matches!(hit.id, BlockId::ReplyEnd(_))),
+        "a reply's footer on screen"
+    );
+    let footer = reply_end_hit(&replies, 0);
+    replies.handle_click(footer.rect.x + 4, footer.rect.y).await;
+    assert_eq!(replies.modal, Modal::UserMessage);
+    seen.extend(sweep(&mut replies, "reply menu"));
+    seen
 }
 
 /// The sweep's surfaces of a compaction's divider buttons: one in

@@ -99,6 +99,7 @@ pub(super) async fn run_local_frontend(
                 label: Some("standalone".into()),
                 notices,
                 page_url: None,
+                reached_page: None,
             },
         )
         .await
@@ -203,10 +204,8 @@ pub(super) async fn run_daemon_tui(
     let address = local_daemon::daemon_address(url);
     // Figures link into the daemon's web page: where its configuration
     // says it is, else where this TUI reached it.
-    let page_url = hello
-        .page_url
-        .clone()
-        .or_else(|| cookie_agent_server::page_url(url));
+    let reached_page = cookie_agent_server::page_url(url);
+    let page_url = hello.page_url.clone().or_else(|| reached_page.clone());
     let (url, token) = (url.to_owned(), token.to_owned());
     let reconnector: cookie_agent_tui::Reconnector = std::sync::Arc::new(move |progress| {
         let (url, token, identity) = (url.clone(), token.clone(), identity.clone());
@@ -240,6 +239,7 @@ pub(super) async fn run_daemon_tui(
             label: Some(address),
             notices,
             page_url,
+            reached_page,
         },
     )
     .await

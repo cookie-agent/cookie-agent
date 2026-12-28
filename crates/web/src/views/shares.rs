@@ -8,7 +8,7 @@ use cookie_agent_client_state::shares::ShareLifetime;
 use cookie_agent_protocol::{SessionShare, Share, ShareUpdateParams};
 use leptos::prelude::*;
 
-use super::{BUTTON, ERROR, NOTE, PRIMARY, empty_state, loading};
+use super::{BUTTON, ERROR, NOTE, PRIMARY, address::private_warning, empty_state, loading};
 use crate::{icons::Glyph, workspace::Workspace};
 
 const ROW_BUTTON: &str =
@@ -138,20 +138,7 @@ pub(crate) fn ShareDialogView(workspace: Workspace) -> impl IntoView {
                         })
                 }}
                 <Show when=move || workspace.shares_look_private()>
-                    <p class="flex items-start gap-2 rounded-lg bg-warn-soft px-3 py-2 text-[0.8125rem] text-warn" id="share-private">
-                        <Glyph icon=icondata::LuTriangleAlert class="mt-0.5 shrink-0" />
-                        <span>
-                            "This link works only where cookie's page can be reached. "
-                            <a
-                                class="underline"
-                                href="https://cookie-agent.github.io/doc/latest/daemon/remote-access/#public-share-links"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                            >
-                                "Set up a public address"
-                            </a>
-                        </span>
-                    </p>
+                    {private_warning(workspace, "share-private", "This link works only where cookie's page can be reached.")}
                 </Show>
                 {move || {
                     let dialog = dialog()?;
@@ -624,20 +611,7 @@ fn SessionSharePanel(
             </div>
             <div class="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 pb-4">
                 <Show when=move || workspace.shares_look_private()>
-                    <p class="flex items-start gap-2 rounded-lg bg-warn-soft px-3 py-2 text-[0.8125rem] text-warn">
-                        <Glyph icon=icondata::LuTriangleAlert class="mt-0.5 shrink-0" />
-                        <span>
-                            "These links work only where cookie's page can be reached. "
-                            <a
-                                class="underline"
-                                href="https://cookie-agent.github.io/doc/latest/daemon/remote-access/#public-share-links"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                            >
-                                "Set up a public address"
-                            </a>
-                        </span>
-                    </p>
+                    {private_warning(workspace, "session-share-private", "These links work only where cookie's page can be reached.")}
                 </Show>
                 <p class="flex items-start gap-2 rounded-lg bg-warn-soft px-3 py-2 text-[0.8125rem]" id="session-share-warning">
                     <Glyph icon=icondata::LuTriangleAlert class="mt-0.5 shrink-0 text-warn" />
@@ -831,6 +805,9 @@ pub fn sharing_page(workspace: Workspace) -> impl IntoView {
             let count = listed.shares.len() + listed.sessions.len() + listed.forwards.len();
             view! {
                 {off}
+                <Show when=move || workspace.shares_look_private()>
+                    {private_warning(workspace, "shares-private", "These links work only where cookie's page can be reached.")}
+                </Show>
                 <div class="flex flex-wrap items-center gap-2">
                     <p class=NOTE id="shares-count">
                         {format!("{count} live link{}", if count == 1 { "" } else { "s" })}

@@ -25,6 +25,8 @@ jiff.workspace = true
 pulldown-cmark.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# The release the web client reads `config.toml` with.
+toml = "1.1.8"
 unicode-properties.workspace = true
 unicode-segmentation.workspace = true
 # `std::time::Instant` on native targets; the browser's clock on wasm32,

@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 
+use cookie_agent_client_state::address::SavedAddress;
 use cookie_agent_protocol::{
     AcpCheckParams, AcpCheckResult, AgentId, OnboardingAcpAgentInput, OnboardingRunParams,
     OnboardingRunResult, OnboardingStatus, RuntimeId,
@@ -33,6 +34,8 @@ pub struct Onboarding {
     pub running: RwSignal<bool>,
     /// What the last run did, for the summary that ends the sheet.
     pub result: RwSignal<Option<OnboardingRunResult>>,
+    /// What saving the address before that run did, for the same summary.
+    pub address_lines: RwSignal<Vec<String>>,
     /// Why the last run was refused.
     pub error: RwSignal<Option<String>>,
     /// The user changed the daemon from the sheet (an ACP agent added or
@@ -51,6 +54,7 @@ impl Default for Onboarding {
             open: RwSignal::new(false),
             running: RwSignal::new(false),
             result: RwSignal::new(None),
+            address_lines: RwSignal::new(Vec::new()),
             error: RwSignal::new(None),
             touched: RwSignal::new(false),
             acp_note: RwSignal::new(None),
@@ -133,6 +137,7 @@ impl Workspace {
         self.onboarding.error.set(None);
         self.onboarding.touched.set(false);
         self.onboarding.acp_note.set(None);
+        self.onboarding.address_lines.set(Vec::new());
         self.onboarding.open.set(true);
         self.refresh_onboarding(false);
     }
@@ -149,15 +154,30 @@ impl Workspace {
         self.onboarding.result.set(None);
     }
 
+    /// Finish: saves `address` when there is one to save, then
     /// `onboarding.run`; the summary on success, the reason in the sheet
     /// otherwise.
-    pub fn run_onboarding(self, params: OnboardingRunParams) {
+    pub fn run_onboarding(self, address: Option<SavedAddress>, params: OnboardingRunParams) {
         let Some(client) = self.client() else {
             return;
         };
         self.onboarding.running.set(true);
         self.onboarding.error.set(None);
         spawn_local(async move {
+            if let Some(address) = address {
+                match self.save_address(address).await {
+                    // Kept for the summary when the run after it is refused.
+                    Ok(lines) => self
+                        .onboarding
+                        .address_lines
+                        .update(|saved| saved.extend(lines)),
+                    Err(error) => {
+                        self.onboarding.error.set(Some(error));
+                        self.onboarding.running.set(false);
+                        return;
+                    }
+                }
+            }
             match client.run_onboarding(params).await {
                 Ok(result) => {
                     self.onboarding.status.set(Some(result.status.clone()));

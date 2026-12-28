@@ -3,8 +3,11 @@
 //! and the wait until the connection closes. The views are
 //! `crate::views::restart`.
 
-use cookie_agent_client_state::restart::{RestartOutcome, restart_banner};
-use cookie_agent_protocol::{ConfigStatus, RestartWhen, RuntimeChangeReason};
+use cookie_agent_client_state::{
+    address::SavedAddress,
+    restart::{RestartOutcome, restart_banner},
+};
+use cookie_agent_protocol::{ConfigGetResult, ConfigStatus, RestartWhen, RuntimeChangeReason};
 use leptos::{prelude::*, task::spawn_local};
 
 use super::Workspace;
@@ -28,9 +31,48 @@ impl Workspace {
                 && self.is_current(connection)
                 && self.read_is_current(|reads| &mut reads.config_status, read)
             {
-                self.config_status.set(Some(config.status));
+                self.note_config(&config);
             }
         });
+    }
+
+    /// Notes what `config.get` answered: the status, and the daemon's
+    /// address, which the warnings beside links follow.
+    pub(super) fn note_config(self, config: &ConfigGetResult) {
+        self.note_config_status(&config.status);
+        let Some(address) = SavedAddress::applied(config) else {
+            return;
+        };
+        let base = address.share_base().map(str::to_owned);
+        if self
+            .address
+            .with_untracked(|known| known.as_ref() != Some(&address))
+        {
+            self.address.set(Some(address));
+        }
+        // Only a change: the links listed then have other addresses.
+        if self.share_url.with_untracked(|known| *known != base) {
+            self.share_url.set(base);
+            self.refresh_shares();
+            if self.webhooks.with_untracked(Option::is_some) {
+                self.poll_webhooks();
+            }
+        }
+    }
+
+    /// Whether the daemon has an address; yes until that is known, so
+    /// nothing asks for one it may have.
+    pub fn has_address(self) -> bool {
+        self.address
+            .with(|address| address.as_ref().is_none_or(SavedAddress::is_set))
+    }
+
+    /// Saves the daemon's address and says what changed, or why not.
+    pub async fn save_address(self, wanted: SavedAddress) -> Result<Vec<String>, String> {
+        let client = self.client().ok_or("Not connected.")?;
+        let saved = cookie_agent_client_state::address::save(&client, &wanted).await;
+        self.refresh_config_status();
+        saved
     }
 
     /// Notes a status `config.read`, `config.apply`, or `config.reload`

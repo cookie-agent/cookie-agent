@@ -557,24 +557,7 @@ async fn webhook_panel_preview() {
     }
     let mut terminal = Terminal::new(TestBackend::new(140, 44)).unwrap();
     terminal.draw(|frame| app.draw_for_test(frame)).unwrap();
-    let buffer = terminal.backend().buffer();
-    let mut dump = String::new();
-    for y in 0..buffer.area.height {
-        let row = (0..buffer.area.width)
-            .map(|x| {
-                let cell = &buffer[(x, y)];
-                json!([
-                    cell.symbol(),
-                    format!("{:?}", cell.fg),
-                    format!("{:?}", cell.bg),
-                    format!("{:?}", cell.modifier),
-                ])
-            })
-            .collect::<Vec<_>>();
-        dump.push_str(&serde_json::to_string(&row).unwrap());
-        dump.push('\n');
-    }
-    std::fs::write(out, dump).unwrap();
+    std::fs::write(out, buffer_dump(terminal.backend().buffer())).unwrap();
 }
 
 #[tokio::test]

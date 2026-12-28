@@ -111,6 +111,13 @@ done, and a dashed number on each step skipped:
    has a **Check**, which starts the agent there and says whether it works.
 5. **Tools** (optional): MCP servers that need no login, from the daemon's
    presets, and **New sessions start with**, the default agent.
+6. **URL** (optional): where you open Cookie from, so its links to files
+   and apps work there: **Only this computer**, **My other devices too**, or
+   **Other people too**, which also gives share links and webhooks a
+   [public address](../daemon/remote-access.md#public-share-links). On a page
+   opened from another computer, its URL is filled in.
+   **Check** asks the daemon whether a URL reaches it; one that does not
+   can still be saved.
 
 **Finish** stays disabled, with what is still needed beside it, until the
 daemon would be set up. It ends on a summary of the settings written and

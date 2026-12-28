@@ -33,6 +33,7 @@ pub(in crate::ui) mod sidebar;
 mod start_screen;
 mod waiting_badge;
 pub(in crate::ui) use keys_panel::UxState;
+mod address;
 mod machines;
 pub(in crate::ui) mod memory_panel;
 pub(in crate::ui) mod onboarding;
@@ -966,6 +967,12 @@ pub struct App {
     pub(in crate::ui) connection_label: Option<String>,
     /// Where the daemon's web page is, which figures link to.
     pub(in crate::ui) page_url: Option<String>,
+    /// The page at the address the TUI reached the daemon at, which
+    /// `page_url` falls back to.
+    pub(in crate::ui) reached_page: Option<String>,
+    /// The daemon's address as its configuration says it; `None` until it
+    /// is known.
+    pub(in crate::ui) address: Option<cookie_agent_client_state::address::SavedAddress>,
     /// The home directory each runtime reported, which its paths show
     /// under as `~/…`; empty before `runtime.list` answers.
     pub(in crate::ui) runtime_homes: cookie_agent_client_state::paths::RuntimeHomes,
@@ -1367,7 +1374,17 @@ pub(in crate::ui) enum RpcUpdate {
     /// The redialed daemon is starting: what it is doing.
     DaemonStarting(cookie_agent_protocol::DaemonStatus),
     /// `config.read` answered, for the restart banner; `None` when it failed.
-    ConfigStatusFetched(Option<cookie_agent_protocol::ConfigStatus>),
+    ConfigStatusFetched {
+        status: Option<cookie_agent_protocol::ConfigStatus>,
+        /// The daemon's address; none when unknown.
+        address: Option<cookie_agent_client_state::address::SavedAddress>,
+    },
+    /// `address.check` answered about one of the onboarding step's.
+    AddressChecked {
+        field: cookie_agent_client_state::address::AddressField,
+        asked: cookie_agent_protocol::AddressCheckParams,
+        result: Result<cookie_agent_protocol::AddressCheckResult, String>,
+    },
     /// `daemon.restart` answered.
     RestartAnswered(cookie_agent_client_state::restart::RestartOutcome),
     /// A page of history the display view had not loaded was read, or
@@ -1635,6 +1652,8 @@ pub(in crate::ui) enum RpcUpdate {
         status: Option<cookie_agent_protocol::OnboardingStatus>,
     },
     OnboardingRun {
+        /// What saving the address before the run did.
+        address_lines: Vec<String>,
         result: Result<cookie_agent_protocol::OnboardingRunResult, String>,
     },
     /// The onboarding ACP step declared an agent (its ID), or why not.
@@ -2077,6 +2096,8 @@ impl App {
             client_capability: placement.capability,
             connection_label: None,
             page_url: None,
+            reached_page: None,
+            address: None,
             runtime_homes: Default::default(),
             runtime_machines: None,
             deliveries: Some(deliveries),
@@ -2630,6 +2651,7 @@ impl App {
     pub(in crate::ui) fn show_connection(&mut self, connection: ConnectionView) {
         self.connection_label = connection.label;
         self.page_url = connection.page_url;
+        self.reached_page = connection.reached_page;
         self.transient_notices.extend(connection.notices);
     }
 }
@@ -2699,6 +2721,9 @@ pub struct ConnectionView {
     /// for a daemon inside this process, which serves no page. Figures link
     /// to it (`docs/site/specs/assets.md` section 9).
     pub page_url: Option<String>,
+    /// The page derived from the address the TUI reached the daemon at,
+    /// which links use once `[server] page_url` is removed.
+    pub reached_page: Option<String>,
 }
 
 /// Run the terminal UI against a daemon it reconnects to with

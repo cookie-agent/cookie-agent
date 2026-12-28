@@ -19,6 +19,10 @@ next version so far.
 - Notifications no longer show the `<attach …/>` tags of a reply that hands you files.
 - The web client shows the logo of well-known agents, model makers, and providers, such as Claude Code, Codex, ChatGPT, and Kimi, where it had a [generic icon](clients/web.md).
 - `[public] listen` takes effect as soon as it is saved, without a daemon restart ([Public address](engine/server.md#public)).
+- Setting up ends with an optional question: where will you open Cookie from? It gives links a URL that works on your other devices, or for other people, and checks that the URL reaches the daemon; in the web page, in `/onboard`, and in `cookie onboard` with `--page-url`, `--public-url`, and `--public-listen` ([Setting up a daemon](clients/web.md#setting-up-a-daemon)).
+- In the web client, the warning that a link opens only where the page can be reached has a **Set up URL** button, also in the Sharing and Webhooks views ([Where links point](sessions/sharing.md#where-links-point)).
+- In the web client, setting up keeps the current step in sight in its row of steps when the window gets narrower.
+- In the TUI, `/onboard` always shows the current step's tab, and scrolls a step longer than the panel.
 
 ## 0.4.0 — 2026-12-26
 

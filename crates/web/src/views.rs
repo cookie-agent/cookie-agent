@@ -46,6 +46,7 @@ use crate::{
     workspace::{Panel, Workspace},
 };
 
+mod address;
 mod agents;
 mod archived;
 mod asset_details;
@@ -96,6 +97,7 @@ mod usage;
 mod webhook_form;
 mod webhooks;
 
+pub(crate) use address::AddressDialog;
 pub(crate) use assets::AssetDialogs;
 pub(crate) use files_manage::FilesOpsView;
 pub(crate) use install::{Install, InstallAction, InstallBanner};

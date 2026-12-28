@@ -12,10 +12,12 @@
 //! both); the ACP agent step declares a preset or another agent at once, so
 //! it can be checked; the last, optional step adds MCP servers that need no
 //! login and chooses the agent new sessions start with
-//! (`docs/site/specs/acp-onboarding.md` section 9).
+//! (`docs/site/specs/acp-onboarding.md` section 9). The step after it, also
+//! optional, gives the daemon an address (`super::address`).
 
 use std::{collections::BTreeSet, path::PathBuf};
 
+use cookie_agent_client_state::address::AddressAnswer;
 use cookie_agent_client_state::onboarding::{
     self as rules, AcpPlace, ModelChoice, OnboardingStep, PathChoice, choice_entries, choice_label,
     configured_label, default_model_variant, finish_refusal_for, first_step, run_summary,
@@ -30,13 +32,14 @@ use cookie_agent_protocol::{
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     Frame,
+    buffer::Buffer,
     layout::{Constraint, Direction, Layout, Rect},
     text::{Line, Span},
-    widgets::{Paragraph, Wrap},
+    widgets::{Paragraph, Widget as _, Wrap},
 };
 use serde::{Deserialize, Serialize};
 
-use super::{App, Modal, RpcUpdate, centered, paint_panel};
+use super::{App, Modal, RpcUpdate, address::AddressStep, centered, paint_panel};
 
 /// The file under the user data root where the TUI remembers its own
 /// state between runs: for now, which notice "Not now" dismissed.
@@ -67,7 +70,8 @@ impl ModelSlot {
             OnboardingStep::Start
             | OnboardingStep::Provider
             | OnboardingStep::AcpAgent
-            | OnboardingStep::Tools => None,
+            | OnboardingStep::Tools
+            | OnboardingStep::Address => None,
         }
     }
 }
@@ -119,6 +123,16 @@ pub(in crate::ui) enum OnboardingAction {
     NextToolRuntime,
     /// The Tools step: the next agent new sessions start with.
     NextDefaultAgent,
+    /// The Address step: where the user opens Cookie from.
+    Answer(AddressAnswer),
+    /// The Address step: edits the answer's addresses.
+    EditAddress,
+    /// The Address step: asks the daemon whether the addresses reach it.
+    CheckAddress,
+    /// The Address step: links have an address of their own, or the page's.
+    ToggleOwnAddress,
+    /// The Address step: the other tunnel's lines.
+    NextTunnel,
 }
 
 impl OnboardingAction {
@@ -134,6 +148,13 @@ impl OnboardingAction {
             Self::ToggleTool(_) => "tool",
             Self::NextToolRuntime => "runs on",
             Self::NextDefaultAgent => "new sessions",
+            Self::Answer(AddressAnswer::ThisComputer) => "this computer",
+            Self::Answer(AddressAnswer::MyDevices) => "my devices",
+            Self::Answer(AddressAnswer::OtherPeople) => "other people",
+            Self::EditAddress => "edit",
+            Self::CheckAddress => "check",
+            Self::ToggleOwnAddress => "same URL",
+            Self::NextTunnel => "tunnel",
             Self::SetUp => "Set up",
             Self::NotNow => "Not now",
             Self::Connect => "connect a provider",
@@ -155,12 +176,14 @@ impl OnboardingAction {
             return (index + 1).to_string();
         }
         match self {
-            Self::UseModels => "1",
-            Self::UseAcp => "2",
+            Self::UseModels | Self::Answer(AddressAnswer::ThisComputer) => "1",
+            Self::UseAcp | Self::Answer(AddressAnswer::MyDevices) => "2",
+            Self::Answer(AddressAnswer::OtherPeople) => "3",
+            Self::NextTunnel => "t",
             Self::NextPreset => "p",
             Self::TogglePlace => "w",
-            Self::EditOther => "e",
-            Self::CheckAcp => "c",
+            Self::EditOther | Self::EditAddress => "e",
+            Self::CheckAcp | Self::CheckAddress => "c",
             Self::NextToolRuntime => "r",
             Self::NextDefaultAgent => "g",
             Self::SetUp
@@ -173,7 +196,7 @@ impl OnboardingAction {
             Self::AddFallback => "a",
             Self::RemoveLast => "x",
             Self::SameAsDefault => "d",
-            Self::SameAsSmall => "s",
+            Self::SameAsSmall | Self::ToggleOwnAddress => "s",
             Self::Back => "←",
             Self::Next => "→",
             Self::Finish => "f",
@@ -268,6 +291,13 @@ pub(in crate::ui) struct OnboardingState {
     pub(in crate::ui) tools_runtime: Option<RuntimeId>,
     /// The agent new sessions start with; `None` keeps it.
     pub(in crate::ui) default_agent: Option<AgentId>,
+    /// The Address step's form.
+    pub(in crate::ui) address: AddressStep,
+    /// What saving the address did before a run that was then refused, for
+    /// the summary of the next one.
+    address_lines: Vec<String>,
+    /// The first line of a step longer than the panel.
+    scroll: u16,
 }
 
 impl OnboardingState {
@@ -411,13 +441,17 @@ impl App {
             status_reads,
             state_file,
             not_now,
+            address: self.address_step(),
             ..OnboardingState::default()
         };
+        let addressed = self.has_address();
         self.onboarding.step = Some(
             self.onboarding
                 .status
                 .as_ref()
-                .map_or(OnboardingStep::Start, first_step),
+                .map_or(OnboardingStep::Start, |status| {
+                    first_step(status, addressed)
+                }),
         );
         self.modal = Modal::Onboarding;
         self.poll_onboarding();
@@ -441,8 +475,16 @@ impl App {
         }
     }
 
+    /// Scrolls a step longer than the panel; the renderer keeps it on the
+    /// step's lines.
+    pub(super) fn scroll_onboarding(&mut self, lines: i16) {
+        self.onboarding.scroll = self.onboarding.scroll.saturating_add_signed(lines);
+    }
+
     fn go_to_step(&mut self, step: OnboardingStep) {
         self.onboarding.step = Some(step);
+        self.onboarding.scroll = 0;
+        self.onboarding.address.focus = None;
     }
 
     /// Why Finish is disabled, if it is.
@@ -495,6 +537,7 @@ impl App {
             default_agent: self.onboarding.default_agent.clone(),
             ..Default::default()
         };
+        let address = self.onboarding.address.to_save();
         self.onboarding.running = true;
         self.onboarding.error = None;
         // The daemon fetches the official agents first when it has none.
@@ -502,19 +545,39 @@ impl App {
         let client = self.client.clone();
         let updates = self.rpc_updates_tx.clone();
         self.spawn_rpc(async move {
+            // The address first: refused, nothing else runs.
+            let mut address_lines = Vec::new();
+            if let Some(address) = address {
+                match cookie_agent_client_state::address::save(&client, &address).await {
+                    Ok(lines) => address_lines = lines,
+                    Err(error) => {
+                        let _ = updates.send(RpcUpdate::OnboardingRun {
+                            address_lines,
+                            result: Err(error),
+                        });
+                        return;
+                    }
+                }
+            }
             let result = client
                 .run_onboarding(params)
                 .await
                 .map_err(|error| error.to_string());
-            let _ = updates.send(RpcUpdate::OnboardingRun { result });
+            let _ = updates.send(RpcUpdate::OnboardingRun {
+                address_lines,
+                result,
+            });
         });
     }
 
     pub(in crate::ui) fn install_onboarding_run(
         &mut self,
+        address_lines: Vec<String>,
         result: Result<OnboardingRunResult, String>,
     ) {
         self.onboarding.running = false;
+        self.onboarding.scroll = 0;
+        self.onboarding.address_lines.extend(address_lines);
         match result {
             Ok(result) => {
                 self.status = if result.status.ready {
@@ -522,7 +585,10 @@ impl App {
                 } else {
                     "Onboarding ran; the daemon still needs more.".into()
                 };
-                self.onboarding.summary = Some(run_summary(&result));
+                self.onboarding.summary = Some(run_summary(
+                    &result,
+                    std::mem::take(&mut self.onboarding.address_lines),
+                ));
                 self.onboarding.status = Some(result.status);
             }
             Err(error) => {
@@ -707,6 +773,9 @@ impl App {
                         })
                 })
                 .unwrap_or_default(),
+            OnboardingAction::ToggleOwnAddress if !self.onboarding.address.own_address() => {
+                "separate URL".to_owned()
+            }
             other => other.label().to_owned(),
         }
     }
@@ -936,6 +1005,11 @@ impl App {
                         .cloned(),
                 };
             }
+            OnboardingAction::Answer(answer) => self.onboarding.address.answer(answer),
+            OnboardingAction::EditAddress => self.onboarding.address.edit_first(),
+            OnboardingAction::CheckAddress => self.check_addresses(),
+            OnboardingAction::ToggleOwnAddress => self.onboarding.address.toggle_own_address(),
+            OnboardingAction::NextTunnel => self.onboarding.address.next_tunnel(),
             OnboardingAction::Finish => self.finish_onboarding(),
             OnboardingAction::StartSession => self.start_primary_session(),
             OnboardingAction::Close => self.modal = Modal::None,
@@ -989,6 +1063,7 @@ impl App {
                 actions.push(OnboardingAction::NextDefaultAgent);
                 actions
             }
+            (OnboardingStep::Address, _) => self.onboarding.address.actions(),
             (_, None) => vec![OnboardingAction::Connect],
             (_, Some(slot)) => {
                 let chosen = self.onboarding.choice(slot);
@@ -1050,6 +1125,16 @@ impl App {
             }
             return;
         }
+        // So does an address.
+        if self.onboarding.address.focus.is_some() {
+            self.onboarding.address.handle_field_key(key);
+            return;
+        }
+        match key.code {
+            KeyCode::Down => self.scroll_onboarding(1),
+            KeyCode::Up => self.scroll_onboarding(-1),
+            _ => {}
+        }
         let offered = self.onboarding_actions();
         let offers = |action| offered.contains(&action);
         let action = match key.code {
@@ -1065,6 +1150,13 @@ impl App {
                         | OnboardingAction::AddAcp
                 )
             }),
+            KeyCode::Char(character)
+                if self.onboarding.step() == OnboardingStep::Address
+                    && key.modifiers.is_empty()
+                    && AddressStep::key_action(character).is_some() =>
+            {
+                AddressStep::key_action(character)
+            }
             KeyCode::Char(digit @ '1'..='9') if key.modifiers.is_empty() => {
                 let index = digit as u8 - b'1';
                 match self.onboarding.step() {
@@ -1155,29 +1247,43 @@ impl App {
             .title(crate::ui::panel_title("Set up Cookie"));
         let inner = block.inner(area);
         frame.render_widget(block, area);
+        let actions = self.onboarding_action_rows(inner.width);
         let [tabs_area, body_area, reason_area, actions_area] = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
                 Constraint::Length(2),
                 Constraint::Min(3),
                 Constraint::Length(1),
-                // The model steps' actions may take a second line.
-                Constraint::Length(2),
+                // A step's actions may take more than one line.
+                Constraint::Length(u16::try_from(actions.len()).unwrap_or(u16::MAX).max(2)),
             ])
             .areas(inner);
         // The tabs, a check on each done step.
         let current = self.onboarding.step();
-        let mut spans = Vec::new();
-        let mut x = tabs_area.x;
+        let mut tabs = Vec::new();
         for step in self.onboarding.paths().steps() {
             let done = self
                 .onboarding
                 .status
                 .as_ref()
-                .is_some_and(|status| step.done(status))
+                .is_some_and(|status| step.done(status, self.has_address()))
                 || self.chosen_for(step);
             let label = format!(" {} {} ", if done { "✓" } else { "·" }, step.label());
             let width = u16::try_from(label.chars().count()).unwrap_or(u16::MAX);
+            tabs.push((step, label, width));
+            // Where they do not all fit, the first ones make way for the
+            // current step's.
+            if step == current {
+                while tabs.len() > 1
+                    && tabs.iter().map(|(_, _, width)| width + 1).sum::<u16>() > tabs_area.width + 1
+                {
+                    tabs.remove(0);
+                }
+            }
+        }
+        let mut spans = Vec::new();
+        let mut x = tabs_area.x;
+        for (step, label, width) in tabs {
             if x.saturating_add(width) <= tabs_area.right() {
                 hits.tabs.push((Rect::new(x, tabs_area.y, width, 1), step));
             }
@@ -1193,7 +1299,17 @@ impl App {
         frame.render_widget(Paragraph::new(Line::from(spans)), tabs_area);
         // The body.
         let lines = self.onboarding_body(current);
-        frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), body_area);
+        let body = Paragraph::new(lines).wrap(Wrap { trim: false });
+        let overflow = rendered_height(&body, body_area.width).saturating_sub(body_area.height);
+        self.onboarding.scroll = self.onboarding.scroll.min(overflow);
+        frame.render_widget(body.scroll((self.onboarding.scroll, 0)), body_area);
+        if overflow > 0 {
+            frame.render_widget(
+                Paragraph::new(Line::from(Span::styled("↑↓ scroll", self.theme.muted())))
+                    .right_aligned(),
+                reason_area,
+            );
+        }
         if let Some(reason) = self
             .onboarding_finish_refusal()
             .filter(|_| self.onboarding.summary.is_none())
@@ -1206,34 +1322,49 @@ impl App {
                 reason_area,
             );
         }
-        // The actions, wrapped onto the next line where one does not fit.
-        let mut lines = vec![Vec::new()];
-        let (mut x, mut y) = (actions_area.x, actions_area.y);
+        let mut lines = Vec::new();
+        for (row, actions) in actions.into_iter().enumerate() {
+            let y = actions_area
+                .y
+                .saturating_add(u16::try_from(row).unwrap_or(u16::MAX));
+            let mut x = actions_area.x;
+            let mut line = Vec::new();
+            for (action, label) in actions {
+                let width = u16::try_from(label.chars().count()).unwrap_or(u16::MAX);
+                if x.saturating_add(width) <= actions_area.right() && y < actions_area.bottom() {
+                    hits.actions.push((Rect::new(x, y, width, 1), action));
+                }
+                line.push(Span::styled(label, self.theme.link()));
+                line.push(Span::raw(" "));
+                x = x.saturating_add(width + 1);
+            }
+            lines.push(Line::from(line));
+        }
+        frame.render_widget(Paragraph::new(lines), actions_area);
+        let notice = std::mem::take(&mut self.hit_map.onboarding.notice);
+        self.hit_map.onboarding = OnboardingHits { notice, ..hits };
+    }
+
+    /// The panel's actions and their labels, wrapped onto the next line
+    /// where one does not fit in `width`.
+    fn onboarding_action_rows(&self, width: u16) -> Vec<Vec<(OnboardingAction, String)>> {
+        let mut rows = vec![Vec::new()];
+        let mut used = 0;
         for action in self.onboarding_actions() {
             let label = format!(
                 " {} ({}) ",
                 self.onboarding_action_label(action),
                 action.key_label()
             );
-            let width = u16::try_from(label.chars().count()).unwrap_or(u16::MAX);
-            if x > actions_area.x && x.saturating_add(width) > actions_area.right() {
-                lines.push(Vec::new());
-                (x, y) = (actions_area.x, y.saturating_add(1));
+            let columns = label.chars().count();
+            if used > 0 && used + columns > usize::from(width) {
+                rows.push(Vec::new());
+                used = 0;
             }
-            if x.saturating_add(width) <= actions_area.right() && y < actions_area.bottom() {
-                hits.actions.push((Rect::new(x, y, width, 1), action));
-            }
-            let line = lines.last_mut().expect("a line");
-            line.push(Span::styled(label, self.theme.link()));
-            line.push(Span::raw(" "));
-            x = x.saturating_add(width + 1);
+            used += columns + 1;
+            rows.last_mut().expect("a row").push((action, label));
         }
-        frame.render_widget(
-            Paragraph::new(lines.into_iter().map(Line::from).collect::<Vec<_>>()),
-            actions_area,
-        );
-        let notice = std::mem::take(&mut self.hit_map.onboarding.notice);
-        self.hit_map.onboarding = OnboardingHits { notice, ..hits };
+        rows
     }
 
     /// Whether the panel has a choice of its own for `step`.
@@ -1430,6 +1561,9 @@ impl App {
                     body,
                 ));
             }
+            OnboardingStep::Address => {
+                lines.extend(self.onboarding.address.body(&self.theme));
+            }
             OnboardingStep::Provider => {
                 if status.providers_connected.is_empty() {
                     lines.push(Line::styled("No provider is connected yet.", body));
@@ -1498,6 +1632,17 @@ impl App {
         }
         lines
     }
+}
+
+/// The rows `body` takes at `width`, as it wraps; at most the buffer's.
+fn rendered_height(body: &Paragraph<'_>, width: u16) -> u16 {
+    let mut buffer = Buffer::empty(Rect::new(0, 0, width, 100));
+    let area = buffer.area;
+    body.render(area, &mut buffer);
+    (0..area.height)
+        .rev()
+        .find(|row| (0..width).any(|column| buffer[(column, *row)].symbol() != " "))
+        .map_or(0, |row| row + 1)
 }
 
 #[cfg(test)]

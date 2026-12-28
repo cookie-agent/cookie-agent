@@ -14,7 +14,7 @@ use cookie_agent_protocol::{
 };
 
 /// The steps of onboarding, in order: how agents run, then the models
-/// path's steps, the ACP path's, and the optional Tools
+/// path's steps, the ACP path's, and the optional Tools and Address
 /// (`docs/site/specs/acp-onboarding.md` section 9). The small and utility
 /// models are optional: agents that name them fall back to the next model
 /// of their list.
@@ -27,6 +27,8 @@ pub enum OnboardingStep {
     UtilityModel,
     AcpAgent,
     Tools,
+    /// Where the daemon can be reached ([`crate::address`]).
+    Address,
 }
 
 /// The ways of running agents the user chose in the first step.
@@ -81,14 +83,14 @@ impl PathChoice {
                 | OnboardingStep::SmallModel
                 | OnboardingStep::UtilityModel => self.models,
                 OnboardingStep::AcpAgent => self.acp,
-                OnboardingStep::Start | OnboardingStep::Tools => true,
+                OnboardingStep::Start | OnboardingStep::Tools | OnboardingStep::Address => true,
             })
             .collect()
     }
 }
 
 impl OnboardingStep {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Start,
         Self::Provider,
         Self::DefaultModel,
@@ -96,6 +98,7 @@ impl OnboardingStep {
         Self::UtilityModel,
         Self::AcpAgent,
         Self::Tools,
+        Self::Address,
     ];
 
     #[must_use]
@@ -108,13 +111,16 @@ impl OnboardingStep {
             Self::UtilityModel => "Utility model",
             Self::AcpAgent => "ACP agent",
             Self::Tools => "Tools",
+            Self::Address => "URL",
         }
     }
 
     /// Whether the step is done for `status`: a required step when the
     /// daemon no longer misses it, an optional one once its model is set.
+    /// `addressed` says whether the daemon has an address
+    /// ([`crate::address::SavedAddress::is_set`]).
     #[must_use]
-    pub fn done(self, status: &OnboardingStatus) -> bool {
+    pub fn done(self, status: &OnboardingStatus, addressed: bool) -> bool {
         let missing = |requirement| status.missing.contains(&requirement);
         let models_missing = |requirement| {
             status.paths.as_ref().map_or_else(
@@ -134,6 +140,7 @@ impl OnboardingStep {
                 .as_ref()
                 .is_some_and(|paths| paths.acp.complete),
             Self::Tools => !status.mcp_servers.is_empty(),
+            Self::Address => addressed,
             Self::SmallModel => status.small_model.is_some(),
             Self::UtilityModel => status.utility_model.is_some(),
         }
@@ -170,11 +177,11 @@ impl OnboardingStep {
 /// The step to open on: the first step of `status`'s choice not done, else
 /// the first.
 #[must_use]
-pub fn first_step(status: &OnboardingStatus) -> OnboardingStep {
+pub fn first_step(status: &OnboardingStatus, addressed: bool) -> OnboardingStep {
     PathChoice::of(status)
         .steps()
         .into_iter()
-        .find(|step| !step.done(status))
+        .find(|step| !step.done(status, addressed))
         .unwrap_or(OnboardingStep::Start)
 }
 
@@ -507,10 +514,11 @@ pub fn skill_origin(skill: &cookie_agent_protocol::SkillDescriptor) -> String {
     }
 }
 
-/// The lines of a run's summary.
+/// The lines of a run's summary, after `address`, what saving the address
+/// before it did.
 #[must_use]
-pub fn run_summary(result: &OnboardingRunResult) -> Vec<String> {
-    let mut lines = Vec::new();
+pub fn run_summary(result: &OnboardingRunResult, address: Vec<String>) -> Vec<String> {
+    let mut lines = address;
     for setting in &result.settings {
         if let Some(line) = agents_and_tools_line(setting, &result.status) {
             lines.push(line);
@@ -855,7 +863,7 @@ mod tests {
         };
         // Nothing done: how agents run.
         assert_eq!(
-            first_step(&status(&[Provider, DefaultModel])),
+            first_step(&status(&[Provider, DefaultModel]), true),
             OnboardingStep::Start
         );
         // The models path done: the optional models are left while unset.
@@ -863,7 +871,7 @@ mod tests {
             paths: paths(true, false),
             ..status(&[])
         };
-        assert_eq!(first_step(&models_done), OnboardingStep::SmallModel);
+        assert_eq!(first_step(&models_done, true), OnboardingStep::SmallModel);
         let chosen = |model: &str| {
             Some(vec![cookie_agent_protocol::OnboardingModelEntry {
                 model: Some(model.parse().unwrap()),
@@ -876,7 +884,7 @@ mod tests {
             utility_model: chosen("a/utility"),
             ..models_done.clone()
         };
-        assert_eq!(first_step(&all_set), OnboardingStep::Tools);
+        assert_eq!(first_step(&all_set, true), OnboardingStep::Tools);
         // The ACP path alone shows its own steps.
         let acp_done = OnboardingStatus {
             paths: paths(false, true),
@@ -895,10 +903,11 @@ mod tests {
             [
                 OnboardingStep::Start,
                 OnboardingStep::AcpAgent,
-                OnboardingStep::Tools
+                OnboardingStep::Tools,
+                OnboardingStep::Address
             ]
         );
-        assert_eq!(first_step(&acp_done), OnboardingStep::Tools);
+        assert_eq!(first_step(&acp_done, true), OnboardingStep::Tools);
         let models = PathChoice::of(&models_done);
         assert_eq!(
             OnboardingStep::Provider.next(models),
@@ -908,7 +917,17 @@ mod tests {
             OnboardingStep::UtilityModel.next(models),
             Some(OnboardingStep::Tools)
         );
-        assert_eq!(OnboardingStep::Tools.next(models), None);
+        assert_eq!(OnboardingStep::Address.next(models), None);
+        // The address is the last step left, and none once it is set.
+        let tools_set = OnboardingStatus {
+            mcp_servers: vec![cookie_agent_protocol::OnboardingMcpServer {
+                name: "exa".into(),
+                runtime: None,
+            }],
+            ..all_set
+        };
+        assert_eq!(first_step(&tools_set, false), OnboardingStep::Address);
+        assert_eq!(first_step(&tools_set, true), OnboardingStep::Start);
         assert_eq!(OnboardingStep::Start.previous(models), None);
         // One way stays chosen.
         assert_eq!(models.toggled(true), models);
@@ -998,7 +1017,7 @@ mod tests {
                 ..status(&[])
             },
         };
-        let lines = super::run_summary(&result);
+        let lines = super::run_summary(&result, Vec::new());
         assert_eq!(lines.len(), 3, "{lines:?}");
         assert!(lines[0].contains("`claude`"));
         assert!(lines[1].contains("`playwright`") && lines[1].contains("`lab`"));

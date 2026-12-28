@@ -228,7 +228,7 @@ pub(crate) async fn run_onboard_with(
         })
         .await
         .context("onboarding.run")?;
-    for line in rules::run_summary(&result) {
+    for line in rules::run_summary(&result, Vec::new()) {
         io.write_line(&line)?;
     }
     if let Some(agent) = &acp_agent

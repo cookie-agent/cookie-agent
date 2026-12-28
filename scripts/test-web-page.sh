@@ -400,6 +400,11 @@ reasoning = { type = "effort", value = "medium" }
 reasoning = { type = "effort", value = "high" }
 TOML
     fi
+    # The port the address scenario's tunnel would point at, set beforehand as
+    # the usual one may be taken here.
+    if [[ " $* " == *" address "* ]]; then
+        printf '\n[public]\nlisten = "127.0.0.1:%s"\n' "$(free_port)" >>"$allowing/.cookie-agent/config.toml"
+    fi
     # Give the Usage scenario a priced model so its cost chart has a real bucket.
     if [[ " $* " == *" workspace_usage "* ]]; then
         cat >>"$allowing/.cookie-agent/config.toml" <<'TOML'

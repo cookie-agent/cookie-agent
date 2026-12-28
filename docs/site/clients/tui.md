@@ -378,6 +378,14 @@ The panel shows its steps as tabs, each done one with a check; ← and →
    declares the agent, and `c` checks it on each runtime that offers it.
 7. **Tools**: a number adds or drops an MCP preset; `r` picks the runtime
    that runs them, and `g` the agent new sessions start with.
+8. **URL**: where you open Cookie from, so its links work there. `1` is
+   only this computer, `2` your other devices too, and `3` other people too.
+   `e` edits the URLs (Tab moves between them, Esc or Enter stops), and
+   `c` has the daemon check that they reach it. With `3`, `s` switches
+   between a separate URL for links, on a
+   [public port](../daemon/remote-access.md#public-share-links), and the
+   page's, and `t` between the lines for cloudflared and Tailscale Funnel.
+   ↑, ↓, and the wheel scroll a step longer than the panel.
 
 `f` (or **finish**) sets everything up, or says what is missing. The summary
 lists the settings written and offers a first session. `n` is Not now, and

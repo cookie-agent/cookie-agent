@@ -258,6 +258,10 @@ impl App {
             self.status = "Finishing the sign-in…".into();
             return;
         }
+        if self.modal == Modal::Onboarding {
+            self.onboarding.address.paste(&single_line_paste(text));
+            return;
+        }
         if self.modal == Modal::ConnectProviders {
             let sanitized = single_line_paste(text);
             self.provider_search.focus_input();

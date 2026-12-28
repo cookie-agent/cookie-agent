@@ -44,10 +44,10 @@ const GRID: &str = "grid items-start gap-x-4 gap-y-2 sm:grid-cols-[9.5rem_1fr]";
 const LABEL: &str = "pt-2.5 text-[0.8125rem] font-medium text-fg-2 sm:pt-2";
 
 /// One option of a segmented choice.
-const SEGMENT: &str = "inline-flex min-h-11 items-center rounded-md px-3 text-[0.8125rem] text-muted transition-colors hover:text-fg aria-checked:bg-raised aria-checked:font-semibold aria-checked:text-fg aria-checked:shadow-[0_0_0_1px_var(--color-line-2),0_1px_2px_rgb(0_0_0/0.06)] lg:min-h-8";
+pub(super) const SEGMENT: &str = "inline-flex min-h-11 items-center rounded-md px-3 text-[0.8125rem] text-muted transition-colors hover:text-fg aria-checked:bg-raised aria-checked:font-semibold aria-checked:text-fg aria-checked:shadow-[0_0_0_1px_var(--color-line-2),0_1px_2px_rgb(0_0_0/0.06)] lg:min-h-8";
 
 /// The segmented choice around [`SEGMENT`]s.
-const SEGMENTS: &str = "inline-flex w-fit shrink-0 gap-0.5 rounded-lg bg-sunken p-0.5";
+pub(super) const SEGMENTS: &str = "inline-flex w-fit shrink-0 gap-0.5 rounded-lg bg-sunken p-0.5";
 
 /// A condition of the filter, as its builder edits it.
 #[derive(Clone, Copy)]

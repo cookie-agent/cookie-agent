@@ -7,8 +7,9 @@
 //! utility models under **Customize helper models** (the UX review of
 //! 2026-12-12, #31). There is no starter kit: the daemon keeps the official agents
 //! itself. Full screen on a phone. Its first step chooses how agents run, on
-//! model providers, an ACP agent, or both, and its last optional one adds
-//! MCP servers (`docs/site/specs/acp-onboarding.md` section 9).
+//! model providers, an ACP agent, or both; its optional last ones add MCP
+//! servers (`docs/site/specs/acp-onboarding.md` section 9) and ask where
+//! the daemon can be reached (`docs/site/specs/onboarding-address.md`).
 
 use std::collections::BTreeSet;
 
@@ -25,7 +26,11 @@ use cookie_agent_protocol::{
 };
 use leptos::prelude::*;
 
-use super::{BUTTON, ERROR, NOTE, PRIMARY, ROW, manage::FIELD};
+use super::{
+    BUTTON, ERROR, NOTE, PRIMARY, ROW,
+    address::{AddressEditor, address_form},
+    manage::FIELD,
+};
 use crate::{brands, icons::Glyph, workspace::Workspace};
 
 /// A model step's fallback list, in order; empty keeps what is configured.
@@ -76,10 +81,15 @@ pub fn OnboardingSheet(workspace: Workspace) -> impl IntoView {
 #[component]
 fn Stepper(workspace: Workspace) -> impl IntoView {
     let onboarding = workspace.onboarding;
+    let addressed = move || workspace.has_address();
     let step = RwSignal::new(
         onboarding
             .status
-            .with_untracked(|status| status.as_ref().map(first_web_step))
+            .with_untracked(|status| {
+                status
+                    .as_ref()
+                    .map(|status| first_web_step(status, untrack(addressed)))
+            })
             .unwrap_or(OnboardingStep::Provider),
     );
     let default_choice = RwSignal::new(Choice::new());
@@ -101,16 +111,20 @@ fn Stepper(workspace: Workspace) -> impl IntoView {
         if let Some(body) = body.get_untracked() {
             body.set_scroll_top(0);
         }
-        // A phone's row of steps scrolls to the step.
-        crate::browser::reveal("#onboarding [data-step][aria-current=step]");
+        reveal_step();
     });
+    // A window that got narrower, such as a phone turned upright, may have
+    // left the step out of its row.
+    let resized = window_event_listener(leptos::ev::resize, |_| reveal_step());
+    on_cleanup(move || resized.remove());
     let tools = RwSignal::new(BTreeSet::<String>::new());
     let tools_runtime = RwSignal::new("local".to_owned());
     let default_agent = RwSignal::new(String::new());
+    let address = AddressEditor::new(workspace, None);
     let status = move || onboarding.status.get();
     let default_chosen = move || {
         default_choice.with(|choice| !choice.is_empty())
-            || status().is_some_and(|status| OnboardingStep::DefaultModel.done(&status))
+            || status().is_some_and(|status| OnboardingStep::DefaultModel.done(&status, false))
     };
     let refusal = move || {
         status().and_then(|status| {
@@ -142,20 +156,23 @@ fn Stepper(workspace: Workspace) -> impl IntoView {
             })
             .unwrap_or_default();
         // The daemon fetches the official agents first when it has none.
-        workspace.run_onboarding(OnboardingRunParams {
-            default_model: with_models
-                .then(|| list(default_choice.get_untracked()))
-                .flatten(),
-            small_model: with_models
-                .then(|| list(small_choice.get_untracked()))
-                .flatten(),
-            utility_model: with_models
-                .then(|| list(utility_choice.get_untracked()))
-                .flatten(),
-            mcp_servers: (!mcp_servers.is_empty()).then_some(mcp_servers),
-            default_agent: default_agent.get_untracked().parse().ok(),
-            ..Default::default()
-        });
+        workspace.run_onboarding(
+            address.to_save(),
+            OnboardingRunParams {
+                default_model: with_models
+                    .then(|| list(default_choice.get_untracked()))
+                    .flatten(),
+                small_model: with_models
+                    .then(|| list(small_choice.get_untracked()))
+                    .flatten(),
+                utility_model: with_models
+                    .then(|| list(utility_choice.get_untracked()))
+                    .flatten(),
+                mcp_servers: (!mcp_servers.is_empty()).then_some(mcp_servers),
+                default_agent: default_agent.get_untracked().parse().ok(),
+                ..Default::default()
+            },
+        );
     };
     view! {
         <div
@@ -187,7 +204,7 @@ fn Stepper(workspace: Workspace) -> impl IntoView {
                                     let current = move || step.get() == each;
                                     let done = move || {
                                         (each == OnboardingStep::Start && step.get() != OnboardingStep::Start)
-                                            || status().is_some_and(|status| each.done(&status))
+                                            || status().is_some_and(|status| each.done(&status, addressed()))
                                             || (each == OnboardingStep::DefaultModel && default_choice.with(|choice| !choice.is_empty()))
                                     };
                                     // Passed without being done.
@@ -197,7 +214,7 @@ fn Stepper(workspace: Workspace) -> impl IntoView {
                                     view! {
                                         <button
                                             type="button"
-                                            class="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-md px-2 text-left text-sm whitespace-nowrap hover:bg-hover active:bg-press"
+                                            class="inline-flex min-h-11 shrink-0 scroll-mx-8 items-center gap-1.5 rounded-md px-2 text-left text-sm whitespace-nowrap hover:bg-hover active:bg-press"
                                             class:font-bold=current
                                             class:text-ok=move || done() && !current()
                                             class:text-muted=move || skipped() && !current()
@@ -231,6 +248,10 @@ fn Stepper(workspace: Workspace) -> impl IntoView {
                                 OnboardingStep::Start => start_step(paths).into_any(),
                                 OnboardingStep::AcpAgent => acp_step(workspace).into_any(),
                                 OnboardingStep::Tools => tools_step(workspace, tools, tools_runtime, default_agent).into_any(),
+                                OnboardingStep::Address => view! {
+                                    <p class="text-sm">{cookie_agent_client_state::address::QUESTION}</p>
+                                    {address_form(workspace, address, "You can still finish.")}
+                                }.into_any(),
                                 OnboardingStep::Provider => provider_step(workspace).into_any(),
                                 OnboardingStep::DefaultModel | OnboardingStep::SmallModel | OnboardingStep::UtilityModel => {
                                     models_step(workspace, default_choice, small_choice, utility_choice).into_any()
@@ -302,6 +323,7 @@ const fn step_id(step: OnboardingStep) -> &'static str {
         OnboardingStep::Start => "start",
         OnboardingStep::AcpAgent => "acp-agent",
         OnboardingStep::Tools => "tools",
+        OnboardingStep::Address => "address",
         OnboardingStep::Provider => "provider",
         OnboardingStep::DefaultModel => "default-model",
         OnboardingStep::SmallModel => "small-model",
@@ -337,13 +359,22 @@ fn previous_step(step: OnboardingStep, paths: PathChoice) -> Option<OnboardingSt
     at.checked_sub(1).map(|at| steps[at])
 }
 
+/// Scrolls a phone's row of steps to the current one, clear of the row's
+/// faded edges.
+fn reveal_step() {
+    crate::browser::reveal("#onboarding [data-step][aria-current=step]");
+}
+
 /// The step to open on: the first of the sheet's not done, else the first.
-fn first_web_step(status: &cookie_agent_protocol::OnboardingStatus) -> OnboardingStep {
-    match first_step(status) {
+fn first_web_step(
+    status: &cookie_agent_protocol::OnboardingStatus,
+    addressed: bool,
+) -> OnboardingStep {
+    match first_step(status, addressed) {
         OnboardingStep::SmallModel | OnboardingStep::UtilityModel => {
             web_steps(PathChoice::of(status))
                 .into_iter()
-                .find(|step| !step.done(status))
+                .find(|step| !step.done(status, addressed))
                 .unwrap_or(OnboardingStep::Start)
         }
         step => step,
@@ -1411,7 +1442,7 @@ fn summary(
     workspace: Workspace,
     result: &cookie_agent_protocol::OnboardingRunResult,
 ) -> impl IntoView {
-    let lines = run_summary(result);
+    let lines = run_summary(result, workspace.onboarding.address_lines.get_untracked());
     let ready = result.status.ready;
     view! {
         <div class="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-4 py-3" id="onboarding-summary">

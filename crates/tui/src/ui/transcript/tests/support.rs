@@ -3219,3 +3219,25 @@ pub(crate) fn session_rows(app: &App) -> Vec<crate::ui::pickers::TreeEntry> {
 pub(crate) fn unfold(app: &mut App, parents: impl IntoIterator<Item = SessionId>) {
     app.archive.open_groups.extend(parents);
 }
+
+/// `buffer`'s cells, one JSON row a line, as `scripts/tui_preview_png.py`
+/// reads them.
+pub(super) fn buffer_dump(buffer: &ratatui::buffer::Buffer) -> String {
+    let mut dump = String::new();
+    for y in 0..buffer.area.height {
+        let row = (0..buffer.area.width)
+            .map(|x| {
+                let cell = &buffer[(x, y)];
+                serde_json::json!([
+                    cell.symbol(),
+                    format!("{:?}", cell.fg),
+                    format!("{:?}", cell.bg),
+                    format!("{:?}", cell.modifier),
+                ])
+            })
+            .collect::<Vec<_>>();
+        dump.push_str(&serde_json::to_string(&row).unwrap());
+        dump.push('\n');
+    }
+    dump
+}
