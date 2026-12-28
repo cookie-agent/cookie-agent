@@ -59,7 +59,9 @@ too.
 A link is built on `[public] url`, else `[server] page_url`, else the address
 your browser reached the daemon at. That address must be one the people you
 send it to can reach. The dialog warns when it looks private (plain `http`,
-loopback, a LAN or Tailscale address). The safe way to go public is the
+loopback, a LAN or Tailscale address), and **Set up URL** beside the
+warning asks for a better one, checks it, and saves it without a restart. The
+safe way to go public is the
 public port: see
 [Remote access](../daemon/remote-access.md#public-share-links) and
 [`[public]`](../engine/server.md#public).

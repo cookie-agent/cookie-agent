@@ -100,4 +100,7 @@ It takes effect at once, without a restart. Then point a public tunnel at
 
 Links still open on the daemon's own address too, for whoever reaches it.
 Without a public address, a link works only where the page can be reached;
-the share dialog says so.
+the share dialog says so, and its **Set up URL** makes these settings
+for you, as does the last step of
+[setting up](../clients/web.md#setting-up-a-daemon) in every client. Both
+show the tunnel lines above and check that the URL reaches the daemon.

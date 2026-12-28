@@ -33,7 +33,10 @@ with its own login and models. Until then the TUI shows a notice offering
    subagents and a utility model for approval reviews and session titles are
    optional.
 3. Optionally add an ACP agent, and MCP servers that need no login.
-4. **Finish** writes the settings.
+4. Optionally say where you will open Cookie from, such as your phone over
+   Tailscale, so its links work there
+   ([Remote access](daemon/remote-access.md)).
+5. **Finish** writes the settings.
 
 With only an ACP agent, sessions are not titled automatically and approval
 reviews pass to you: those internal agents need a model provider. The daemon

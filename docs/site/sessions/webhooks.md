@@ -62,7 +62,8 @@ or, with Tailscale, `tailscale funnel --bg 7420`. See
 [Remote access](../daemon/remote-access.md#public-share-links). Clients
 warn when a URL's address is loopback, private, plain `http`, or a
 `.ts.net` name the daemon was not given, since such a URL works only where
-the daemon's page can be reached.
+the daemon's page can be reached; in the web client, **Set up URL**
+beside the warning sets a public one.
 
 ### Targets
 
