@@ -38,13 +38,14 @@ display_name = "Z Model"
 capabilities = { input = ["text"], output = ["text"], context_tokens = 4096, output_tokens = 1024, tool_calling = true, parallel_tool_calls = true, structured_output = false, reasoning = false, temperature = true, top_p = true, seed = true, native_replay = "unsupported", media = {} }
 "#;
 
-struct Fixture {
-    directory: tempfile::TempDir,
-    engine: Engine,
-    server: Arc<Server>,
+pub(crate) struct Fixture {
+    pub(crate) directory: tempfile::TempDir,
+    pub(crate) engine: Engine,
+    pub(crate) server: Arc<Server>,
 }
 
-fn fixture() -> Fixture {
+/// A server whose configuration is on disk, so it can be changed.
+pub(crate) fn fixture() -> Fixture {
     let directory = private_tempdir();
     let root = directory.path().join(".cookie-agent");
     create_private_test_dir(&root);

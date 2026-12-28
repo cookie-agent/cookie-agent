@@ -1,0 +1,57 @@
+{
+  "$defs": {
+    "AddressCheckOutcome": {
+      "description": "What an `address.check` found. A value this build does not know reads as\n`unknown`.",
+      "oneOf": [
+        {
+          "enum": [
+            "unknown"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "reached",
+          "description": "This daemon answered.",
+          "type": "string"
+        },
+        {
+          "const": "no_answer",
+          "description": "No HTTP answer within the check's time.",
+          "type": "string"
+        },
+        {
+          "const": "other",
+          "description": "Something else answered.",
+          "type": "string"
+        },
+        {
+          "const": "cannot_listen",
+          "description": "`listen` could not be opened.",
+          "type": "string"
+        }
+      ],
+      "x-open": true
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "outcome": {
+      "$ref": "#/$defs/AddressCheckOutcome"
+    },
+    "status": {
+      "description": "The HTTP status of what answered.",
+      "format": "uint16",
+      "maximum": 65535,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "outcome"
+  ],
+  "title": "AddressCheckResult",
+  "type": "object"
+}

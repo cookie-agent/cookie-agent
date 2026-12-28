@@ -12,6 +12,14 @@
     {
       "direction": "to_daemon",
       "kind": "request",
+      "method": "address.check",
+      "params": "AddressCheckParams",
+      "params_role": "command",
+      "result": "AddressCheckResult"
+    },
+    {
+      "direction": "to_daemon",
+      "kind": "request",
       "method": "agent.customize",
       "params": "AgentDocumentParams",
       "params_role": "command",

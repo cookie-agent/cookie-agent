@@ -181,6 +181,7 @@ pub(crate) use snake_label;
 pub const TITLE_MAX_CHARS: usize = 96;
 
 mod acp;
+mod address;
 mod agent;
 mod approval;
 mod asset;
@@ -252,6 +253,7 @@ mod webhook;
 mod workspace_usage;
 
 pub use acp::*;
+pub use address::*;
 pub use agent::*;
 pub use approval::*;
 pub use asset::*;

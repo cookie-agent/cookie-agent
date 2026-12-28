@@ -241,25 +241,18 @@ pub(super) async fn run_daemon(
         print_line(line);
     }
     // The public listener (`[public] listen`): links answer as gone until
-    // the daemon is ready.
-    let shares = match public_listen {
-        Some(address) => match listener.serve_public_on(address).await {
-            Ok(shares) => {
-                print_line(format_args!(
-                    "public paths served alone at http://{}/",
-                    shares.address()
-                ));
-                Some(shares)
-            }
-            Err(error) => {
-                listener.shutdown();
-                running.wait().await;
-                return Err(anyhow::Error::new(error)
-                    .context(format!("listen for the public paths on {address}")));
-            }
-        },
-        None => None,
-    };
+    // the daemon is ready, which then follows the configuration.
+    if let Some(address) = public_listen {
+        if let Err(error) = listener.open_public(address).await {
+            listener.shutdown();
+            running.wait().await;
+            return Err(anyhow::Error::new(error)
+                .context(format!("listen for the public paths on {address}")));
+        }
+        print_line(format_args!(
+            "public paths served alone at http://{address}/"
+        ));
+    }
     let compose_started = Instant::now();
     let compose = async {
         #[cfg(debug_assertions)]
@@ -272,9 +265,7 @@ pub(super) async fn run_daemon(
             print_line("cookie daemon stopped while starting");
             listener.shutdown();
             running.wait().await;
-            if let Some(shares) = shares {
-                shares.wait().await;
-            }
+            listener.wait_public().await;
             return Ok(DaemonExit::Stopped);
         }
     };
@@ -285,9 +276,7 @@ pub(super) async fn run_daemon(
                 .fail(&format!("{error:#}"), FAILED_START_NOTICE)
                 .await;
             running.wait().await;
-            if let Some(shares) = shares {
-                shares.wait().await;
-            }
+            listener.wait_public().await;
             return Err(error);
         }
     };
@@ -332,9 +321,7 @@ pub(super) async fn run_daemon(
             let catalog_ms = started.elapsed().as_millis();
             let started = Instant::now();
             running.wait().await;
-            if let Some(shares) = shares {
-                shares.wait().await;
-            }
+            listener.wait_public().await;
             let listeners_ms = started.elapsed().as_millis();
             let started = Instant::now();
             runtime.engine.shutdown().await;
@@ -361,9 +348,7 @@ pub(super) async fn run_daemon(
             // Returns once every client connection sent that close frame
             // (bounded), so the relaunch does not cut it off.
             running.wait().await;
-            if let Some(shares) = shares {
-                shares.wait().await;
-            }
+            listener.wait_public().await;
             (
                 push_ms,
                 catalog_ms,

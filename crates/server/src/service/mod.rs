@@ -4,6 +4,7 @@ mod forward_pages;
 mod guest;
 mod page;
 mod plugin_pages;
+mod public;
 pub(crate) mod push_events;
 mod routes;
 mod runtime_notifications;
@@ -101,6 +102,8 @@ pub(crate) struct Shared {
     /// The id the daemon keeps in its data root, which handshakes report
     /// while the daemon starts (`ServerHello::store_id`).
     pub(crate) store_id: std::sync::OnceLock<String>,
+    /// The public listeners, and the address checks in progress.
+    public: public::Public,
 }
 
 impl Shared {
@@ -169,6 +172,7 @@ impl DaemonListener {
                 runtime_token: std::sync::OnceLock::new(),
                 share_url: std::sync::RwLock::new(None),
                 store_id: std::sync::OnceLock::new(),
+                public: public::Public::default(),
             }),
         }
     }
@@ -236,7 +240,9 @@ impl DaemonListener {
                 .transfer_listeners
                 .lock()
                 .expect("listener lock");
-            let _ = self.server.set(Arc::clone(&server));
+            if self.server.set(Arc::clone(&server)).is_ok() {
+                public::follow_configuration(&server);
+            }
             if !self.shared.shutdown.is_cancelled() {
                 listeners.enable(&self.server);
             }

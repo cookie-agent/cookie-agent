@@ -431,6 +431,7 @@ fn client_methods() -> Vec<MethodSpec> {
         request!(DAEMON_STATUS_METHOD, ToDaemon, DaemonStatusParams => DaemonStatus),
         request!(ONBOARDING_GET_METHOD, ToDaemon, OnboardingGetParams => OnboardingStatus),
         request!(ONBOARDING_RUN_METHOD, ToDaemon, OnboardingRunParams => OnboardingRunResult),
+        request!(ADDRESS_CHECK_METHOD, ToDaemon, AddressCheckParams => AddressCheckResult),
         request!(ACP_CHECK_METHOD, ToDaemon, AcpCheckParams => AcpCheckResult),
         request!(RUN_TOOL_BACKGROUND_METHOD, ToDaemon, RunToolBackgroundParams => RunToolBackgroundResult),
         request!(SESSION_BACKGROUND_LIST_METHOD, ToDaemon, SessionBackgroundListParams => SessionBackgroundListResult),

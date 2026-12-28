@@ -92,7 +92,7 @@ listen = "127.0.0.1:7420"
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `url` | string | *(none)* | The public address share links and webhook URLs are built on: an `http://` or `https://` URL with no credentials, query, or fragment. Unset, they use `[server] page_url`, and without that the address the client reached the daemon's page at. |
-| `listen` | socket address | *(none)* | A second listener, such as `"127.0.0.1:7420"`, that serves the public paths and nothing else, over plain HTTP. Port `0` is refused. Changing it takes a daemon restart. |
+| `listen` | socket address | *(none)* | A second listener, such as `"127.0.0.1:7420"`, that serves the public paths and nothing else, over plain HTTP. Port `0` is refused. A change takes effect as it is applied. A port that cannot be opened then is named in the configuration's diagnostics, and the daemon keeps trying; at start, it stops the daemon. |
 
 See [Remote access](../daemon/remote-access.md#public-share-links) for
 putting the public port behind a tunnel.

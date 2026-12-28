@@ -821,6 +821,12 @@ impl ServerProtocol for StubServer {
     ) -> Result<cookie_agent_protocol::OnboardingRunResult, ServerFault> {
         Err(ServerFault::method_not_found("stub"))
     }
+    async fn check_address(
+        &self,
+        _: cookie_agent_protocol::AddressCheckParams,
+    ) -> Result<cookie_agent_protocol::AddressCheckResult, ServerFault> {
+        Err(ServerFault::method_not_found("stub"))
+    }
     async fn check_acp_agent(
         &self,
         _: cookie_agent_protocol::AcpCheckParams,

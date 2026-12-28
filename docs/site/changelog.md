@@ -18,6 +18,7 @@ next version so far.
 - The daemon gives back the 80 MB or so that loading a new model catalog leaves behind within a minute, also while agents work.
 - Notifications no longer show the `<attach …/>` tags of a reply that hands you files.
 - The web client shows the logo of well-known agents, model makers, and providers, such as Claude Code, Codex, ChatGPT, and Kimi, where it had a [generic icon](clients/web.md).
+- `[public] listen` takes effect as soon as it is saved, without a daemon restart ([Public address](engine/server.md#public)).
 
 ## 0.4.0 — 2026-12-26
 

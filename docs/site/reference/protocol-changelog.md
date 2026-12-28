@@ -5,6 +5,16 @@ The client protocol's version is `MAJOR.MINOR.PATCH`
 adds and a major breaks; before it, every minor could break the wire (see the
 [compatibility spec](../specs/compatibility-v1.md)).
 
+## 6.3.0
+
+- `address.check { url, listen? }`: the daemon opens `url` itself and says
+  whether it reached this daemon: `outcome` (`reached`, `no_answer`,
+  `other`, or `cannot_listen`; open to later values) and the HTTP `status`
+  of what answered. With `listen`, it serves the public paths there while
+  the check runs, so a tunnel can be tested before `[public] listen` is
+  saved ([onboarding's address](../specs/onboarding-address.md)). Guests
+  cannot call it.
+
 ## 6.2.0
 
 Plugin protocol 5.2.0 carries the same event change.

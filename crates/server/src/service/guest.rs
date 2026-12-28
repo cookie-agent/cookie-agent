@@ -624,6 +624,7 @@ mod tests {
         "onboarding.get",
         "onboarding.run",
         "acp.check",
+        "address.check",
         "mcp.server.list",
         "mcp.server.create",
         "mcp.server.update",

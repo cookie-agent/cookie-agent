@@ -2553,6 +2553,16 @@ impl Client {
             .await
     }
 
+    /// Asks the daemon whether an address reaches it; see
+    /// [`cookie_agent_protocol::AddressCheckParams`].
+    pub async fn check_address(
+        &self,
+        params: cookie_agent_protocol::AddressCheckParams,
+    ) -> Result<cookie_agent_protocol::AddressCheckResult, ClientError> {
+        self.call(cookie_agent_protocol::ADDRESS_CHECK_METHOD, &params)
+            .await
+    }
+
     /// Starts a declared ACP agent on a runtime and opens a session to see
     /// that it works; see [`cookie_agent_protocol::AcpCheckParams`].
     pub async fn check_acp_agent(

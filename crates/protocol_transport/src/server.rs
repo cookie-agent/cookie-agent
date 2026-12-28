@@ -1164,6 +1164,11 @@ pub trait ServerProtocol: Send + Sync + 'static {
         &self,
         params: cookie_agent_protocol::OnboardingRunParams,
     ) -> Result<cookie_agent_protocol::OnboardingRunResult, ServerFault>;
+    /// Opens an address to see whether this daemon answers there.
+    async fn check_address(
+        &self,
+        params: cookie_agent_protocol::AddressCheckParams,
+    ) -> Result<cookie_agent_protocol::AddressCheckResult, ServerFault>;
     /// Starts a declared ACP agent and opens a session to see it works.
     async fn check_acp_agent(
         &self,
@@ -2611,6 +2616,9 @@ async fn dispatch<S: ServerProtocol>(
         }
         cookie_agent_protocol::ONBOARDING_RUN_METHOD => {
             value(server.run_onboarding(decode(params)?).await?)
+        }
+        cookie_agent_protocol::ADDRESS_CHECK_METHOD => {
+            value(server.check_address(decode(params)?).await?)
         }
         cookie_agent_protocol::ACP_CHECK_METHOD => {
             value(server.check_acp_agent(decode(params)?).await?)

@@ -1,7 +1,7 @@
 # Protocol Reference
 
 The daemon exposes JSON-RPC 2.0 over a WebSocket at `/ws`. This build speaks
-client protocol `6.2.0`; the [changelog](protocol-changelog.md) lists what
+client protocol `6.3.0`; the [changelog](protocol-changelog.md) lists what
 each version changed. A client and a daemon connect when their majors are
 equal ([Compatibility](compatibility.md#handshakes) states the rules).
 
@@ -11,7 +11,7 @@ A client must call `handshake` before any other method:
 
 ```json
 { "jsonrpc": "2.0", "id": 1, "method": "handshake", "params": {
-    "protocol_version": "6.2.0",
+    "protocol_version": "6.3.0",
     "client": { "kind": "web", "instance_id": "<uuid>" },
     "token": "<the daemon's token>" } }
 ```
@@ -19,7 +19,7 @@ A client must call `handshake` before any other method:
 The reply:
 
 ```json
-{ "protocol_version": "6.2.0", "engine_version": "0.3.0",
+{ "protocol_version": "6.3.0", "engine_version": "0.3.0",
   "origin": "client:web-<id>", "machine": "<opaque>",
   "status": { "phase": "ready" },
   "server_time": "2026-12-14T10:00:00.123Z" }
@@ -251,11 +251,12 @@ Idempotent redelivery resolves against the state preceding the original run.
 | `provider.auth.cancel` | `provider_id` | `provider_id`; the sign-in in progress and the daemon's listener for it end |
 | `config.read` | Empty object | The documents on disk (`config.toml`, `agents/<id>.md`, `agents/<preset>/<id>.md`), each with its `text` and `fingerprint`; their `revision`; `empty_presets`; and `status` |
 | `config.apply` | `expected_revision`, `changes`: `{"put": {path, text, expected_fingerprint?}}`, `{"delete": {path, expected_fingerprint}}`, `{"set": {key, value}}` (one key of `config.toml` by its path of names; `null` removes it) | The new `revision` and `status`. A refusal changes nothing and is the error `config_apply_refused`, whose `reason` is `conflict`, `invalid_configuration`, or `invalid_change` and whose `detail` says why |
-| `config.reload` | Empty object | `status`: `applied_revision`, `restart_required` (`server`, `plugins`, `runtimes`), and `error` when the configuration on disk failed validation and was not applied, and `diagnostics`: what the applied configuration names that does not exist yet, such as a delegation target no agent has |
+| `config.reload` | Empty object | `status`: `applied_revision`, `restart_required` (`server`, `plugins`, `runtimes`), and `error` when the configuration on disk failed validation and was not applied, and `diagnostics`: what the applied configuration names that does not exist yet, such as a delegation target no agent has, and why `[public] listen` is not open |
 | `daemon.status` | Empty object; answered in every phase, before the daemon is ready too | The daemon's phase, tasks, and capabilities; see [Daemon status](#daemon-status) |
 | `daemon.restart` | Optional `when`: `idle` (default) or `now` | `scheduled` (whether this call scheduled the restart rather than changed one already scheduled), `active_runs`, and `background_calls` (omitted when zero); a daemon that cannot relaunch itself answers `restart_unsupported` (see [Restarting the daemon](#restarting-the-daemon)) |
 | `onboarding.get` | Empty object | Whether the daemon is set up: `ready`, `missing` (`provider`, `default_model`, and `default_agent`), `providers_connected`, and the configured `default_model`, `small_model`, and `utility_model`, each field as configured: 1 to 32 entries of `{ model?, field?, variant? }` with exactly one of `model` and `field` (another field, `default_model`, `small_model`, or `utility_model`), absent when unset ([fallback lists](../specs/model-fallback-lists.md)). Also `paths` (`models`: `complete` and its `missing`; `acp`: `complete` and every ACP agent declaration as `{ id, runtime?, command, env_keys, description, enabled, preset?, runtimes }`), the `acp_presets` and `mcp_presets` onboarding offers, the configured `mcp_servers` (`{ name, runtime? }`), and the configured `default_agent`; while the ACP path is complete, `missing` no longer names `provider` or `default_model` ([onboarding with ACP agents](../specs/acp-onboarding.md)). Derived from the live configuration and runtime; nothing is stored, so setting up by hand counts the same |
 | `acp.check` | `runtime`, `agent` (a declaration's key on that runtime) | Starts the agent there, opens a session in the runtime's home, remembers the options it offered, and closes the session: `ok`, the `stage` reached (`declared`, `start`, `session`, `ready`), the `error`, the agent's `agent_name` and `agent_version`, and its `options` |
+| `address.check` | `url` (as `[server] page_url` takes it), optional `listen` (an `address:port`, as `[public] listen` takes it) | Whether `url` reaches this daemon (since 6.3.0): the daemon requests a random, short-lived path below it, following no redirect, for at most 10 seconds. `outcome` is `reached`, `no_answer`, `other` (something else answered), or `cannot_listen` (`listen` could not be opened), and `status` is the HTTP status of what answered. With `listen`, the daemon serves the public paths there until the check ends |
 | `agent.documents` | Empty object | `documents`: every agent document with where it comes from, for the agents panel: `{ id, preset?, kind, origin, inherits?, path?, official_version?, disabled? }`, `kind` an open label (`agent`, `acp`, `template`), `origin` one (`official`, `customized`, `replaced`, `own`, `follows_template`, `bare`); a template's `id` is `_<name>` ([onboarding with ACP agents](../specs/acp-onboarding.md) section 7) |
 | `agent.customize` | `agent`, `preset?` | The `path` of the user's document: written inheriting the official document (or the `_acp` template for an ACP agent) with the inherited keys as comments, or left as it is when it exists |
 | `agent.set_enabled` | `agent`, `preset?`, `enabled` | The `path`: `enabled: false` written into the user's document (started inheriting the official one when there is none), or removed, the document with it when nothing but `inherit` is left |

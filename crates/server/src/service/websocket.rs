@@ -362,6 +362,7 @@ fn router(
             "/hooks/{token}",
             axum::routing::any(super::webhook_route::receive),
         )
+        .merge(super::public::check_route())
         .fallback(super::page::page)
         .with_state(WebSocketState {
             shared,
@@ -372,22 +373,22 @@ fn router(
 }
 
 /// Binds `address` and serves `router` there, over TLS with `tls`, until
-/// `shutdown`.
+/// `stop`.
 async fn listen(
     router: Router,
     address: SocketAddr,
     tls: Option<Arc<rustls::ServerConfig>>,
     shared: &Arc<Shared>,
     native_server: Option<&ServerSlot>,
+    stop: tokio_util::sync::CancellationToken,
 ) -> Result<RunningServer, ServerError> {
     let listener = TcpListener::bind(address)
         .await
         .map_err(ServerError::Listen)?;
     let address = listener.local_addr().map_err(ServerError::Listen)?;
     let native = native_server.map(|server| NativeTransferListener::register(shared, server));
-    let shutdown = shared.shutdown.clone();
-    let stopped = shutdown.clone();
-    let stop = async move {
+    let stopped = stop.clone();
+    let stopping = async move {
         stopped.cancelled().await;
         // Disable new relays and cancel any live ones before axum waits for
         // connections to close; the relay bodies may be awaiting each other.
@@ -399,17 +400,17 @@ async fn listen(
                 listener,
                 router.into_make_service_with_connect_info::<PeerAddress>(),
             )
-            .with_graceful_shutdown(stop)
+            .with_graceful_shutdown(stopping)
             .await;
         }),
         Some(tls) => {
-            let listener = TlsListener::start(listener, tls, shutdown.clone());
+            let listener = TlsListener::start(listener, tls, stop);
             tokio::spawn(async move {
                 let _ = axum::serve(
                     listener,
                     router.into_make_service_with_connect_info::<PeerAddress>(),
                 )
-                .with_graceful_shutdown(stop)
+                .with_graceful_shutdown(stopping)
                 .await;
             })
         }
@@ -435,6 +436,7 @@ fn public_router(shared: Arc<Shared>, server: ServerSlot, token: Arc<Zeroizing<S
             "/hooks/{token}",
             axum::routing::any(super::webhook_route::receive),
         )
+        .merge(super::public::check_route())
         .fallback(super::share_pages::not_shared)
         .with_state(WebSocketState {
             shared,
@@ -444,18 +446,34 @@ fn public_router(shared: Arc<Shared>, server: ServerSlot, token: Arc<Zeroizing<S
         })
 }
 
+/// Serves the public paths and nothing else on `address`, over plain HTTP,
+/// for a tunnel to point at (`[public] listen`), until `stop`. Links answer
+/// as gone until `server` holds the server.
+pub(super) async fn serve_public(
+    shared: &Arc<Shared>,
+    server: &ServerSlot,
+    address: SocketAddr,
+    stop: tokio_util::sync::CancellationToken,
+) -> Result<RunningServer, ServerError> {
+    // The public routes never read the token; the state only carries one.
+    let router = public_router(
+        Arc::clone(shared),
+        Arc::clone(server),
+        Arc::new(Zeroizing::new(String::new())),
+    );
+    listen(router, address, None, shared, None, stop).await
+}
+
 impl DaemonListener {
-    /// Serves the public paths and nothing else on `address`, over plain
-    /// HTTP, for a tunnel to point at (`[public] listen`). Links answer as
-    /// gone until the daemon is ready.
-    pub async fn serve_public_on(&self, address: SocketAddr) -> Result<RunningServer, ServerError> {
-        // The public routes never read the token; the state only carries one.
-        let router = public_router(
-            Arc::clone(&self.shared),
-            Arc::clone(&self.server),
-            Arc::new(Zeroizing::new(String::new())),
-        );
-        listen(router, address, None, &self.shared, None).await
+    /// [`serve_public`] until the daemon stops, whatever the configuration
+    /// says.
+    #[cfg(test)]
+    pub(crate) async fn serve_public_on(
+        &self,
+        address: SocketAddr,
+    ) -> Result<RunningServer, ServerError> {
+        let stop = self.shared.shutdown.clone();
+        serve_public(&self.shared, &self.server, address, stop).await
     }
 
     /// Serves clients (`/ws`), dial-in runtimes (`/runtime`), and the web
@@ -474,7 +492,15 @@ impl DaemonListener {
             Arc::new(token),
             tls.is_some(),
         );
-        listen(router, address, tls, &self.shared, Some(&self.server)).await
+        listen(
+            router,
+            address,
+            tls,
+            &self.shared,
+            Some(&self.server),
+            self.shared.shutdown.clone(),
+        )
+        .await
     }
 }
 
@@ -519,6 +545,7 @@ impl Server {
             tls,
             &shared,
             Some(&slot),
+            shared.shutdown.clone(),
         )
         .await
     }

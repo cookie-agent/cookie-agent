@@ -177,6 +177,14 @@ async fn a_guest_reaches_its_session_and_nothing_else_of_the_daemon() {
     ));
     assert!(is_refused(guest.get_config().await));
     assert!(is_refused(
+        guest
+            .check_address(cookie_agent_protocol::AddressCheckParams {
+                url: "http://127.0.0.1:9".into(),
+                listen: None,
+            })
+            .await
+    ));
+    assert!(is_refused(
         guest.list_shares(SharesListParams::default()).await
     ));
     assert!(is_refused(

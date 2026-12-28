@@ -1653,7 +1653,7 @@ impl ServerProtocol for Server {
                 })
                 .collect(),
             empty_presets: documents.empty_presets,
-            status: crate::config::status_to_wire(self.engine.configuration_status()),
+            status: self.config_status().await,
         })
     }
 
@@ -1672,9 +1672,10 @@ impl ServerProtocol for Server {
             .apply_config_changes(params.expected_revision, changes)
             .await
             .map_err(|error| ServerFault::from(RpcFault::config_apply(error)))?;
+        self.follow_public_listen().await;
         Ok(cookie_agent_protocol::ConfigApplyResult {
             revision,
-            status: crate::config::status_to_wire(self.engine.configuration_status()),
+            status: self.config_status().await,
         })
     }
 
@@ -1688,8 +1689,9 @@ impl ServerProtocol for Server {
             Ok(_) | Err(cookie_agent_engine::EngineError::Config(_)) => {}
             Err(error) => return Err(protocol_fault(error)),
         }
+        self.follow_public_listen().await;
         Ok(cookie_agent_protocol::ConfigReloadResult {
-            status: crate::config::status_to_wire(self.engine.configuration_status()),
+            status: self.config_status().await,
         })
     }
 
@@ -1717,6 +1719,15 @@ impl ServerProtocol for Server {
         Ok(crate::onboarding::status_to_wire(
             self.engine.onboarding_state(),
         ))
+    }
+
+    async fn check_address(
+        &self,
+        params: cookie_agent_protocol::AddressCheckParams,
+    ) -> Result<cookie_agent_protocol::AddressCheckResult> {
+        self.run_address_check(params)
+            .await
+            .map_err(ServerFault::invalid_params)
     }
 
     async fn check_acp_agent(

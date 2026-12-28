@@ -185,11 +185,13 @@ error. Applying a configuration does this:
 | `providers`, `headers` | At once: models are recompiled |
 | `mcp` | At once: changed servers restart, removed ones stop; servers added or changed at runtime (`/mcp`) stay on top |
 | `tool_output` for runtime instances | When an instance next starts or reconnects |
+| `public.listen` | At once: the old port closes and the new one opens; a port that cannot be opened is named in the diagnostics until it opens (see [Public address](server.md#public)) |
+| `server.page_url` | At once for links and clients; plugins learn it when the daemon restarts |
 | `server.session_idle_eviction_after` | At once, from the next check of idle sessions |
 | `runtimes.<id>.mcp`, `runtimes.<id>.acp` | At once, for a connected runtime: added servers and agents start, removed ones stop, changed ones restart (see [Runtime templates](../runtimes/templates.md)) |
 | `processes`, `runtimes.<id>.processes` | At once, for the processes each connected runtime starts afterwards; the slice's memory limit is set again (see [Processes](machines.md#processes)) |
 | `shell_environment`, `runtimes.<id>.shell_environment` | At once: each connected runtime captures again, and processes it starts afterwards get the new environment; a reload captures again even when nothing changed (see [Shell Environment](machines.md#shell_environment)) |
-| `server` (its other keys), `update.check`, `public.listen`, `plugins`, a template's `command`, `env`, and timeouts | Only after the daemon restarts; the reload reports them as needing a restart, and a client can restart the daemon (see [Restarting the daemon](../daemon/persistent.md#restarting-the-daemon)) |
+| `server` (its other keys), `update.check`, `plugins`, a template's `command`, `env`, and timeouts | Only after the daemon restarts; the reload reports them as needing a restart, and a client can restart the daemon (see [Restarting the daemon](../daemon/persistent.md#restarting-the-daemon)) |
 | `usage.snapshot_interval` | Only after the persistent daemon restarts; changing it is reported as needing a daemon restart |
 
 Skills are not reloaded.

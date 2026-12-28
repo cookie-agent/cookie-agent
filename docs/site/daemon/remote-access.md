@@ -74,7 +74,7 @@ url = "https://share.example.com"
 listen = "127.0.0.1:7420"
 ```
 
-Restart the daemon after changing `listen`. Then point a public tunnel at
+It takes effect at once, without a restart. Then point a public tunnel at
 `127.0.0.1:7420`:
 
 - **cloudflared**, with a hostname of its own in the tunnel's
