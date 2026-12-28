@@ -18,6 +18,7 @@ foldhash.workspace = true
 futures-util.workspace = true
 gloo-timers = { version = "0.3.0", features = ["futures"] }
 icondata.workspace = true
+icondata_core.workspace = true
 jiff.workspace = true
 js-sys = "0.3.80"
 leptos = { version = "0.8.22", features = ["csr"] }

@@ -1,5 +1,6 @@
 //! The page's icons: Lucide (ISC), and Font Awesome Free 6's brand logos
-//! (CC BY 4.0), which Lucide does not draw, from the `icondata` crate.
+//! (CC BY 4.0), which Lucide does not draw, from the `icondata` crate;
+//! the marks of agents, model makers, and providers are in `brand_marks.rs`.
 //! Components show them through `leptos_icons`; the transcript, which
 //! renders to HTML text, inlines the same SVG. Each icon
 //! is a static the linker keeps only when the page names it.

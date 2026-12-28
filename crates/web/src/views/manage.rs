@@ -1108,25 +1108,17 @@ pub(super) fn refresh_models(workspace: Workspace, alongside: Option<AnyView>) -
 /// The providers a first run offers before the rest, by id, with what each
 /// is: ChatGPT's sign-in and OpenAI's API key are separate providers. Only
 /// those the catalog has show.
-const FEATURED_PROVIDERS: [(&str, &str, &str); 6] = [
-    ("anthropic", "Claude models · API key", "#c96442"),
-    (
-        "chatgpt",
-        "Sign in with your ChatGPT plan · no API key",
-        "#0d0d0d",
-    ),
-    ("openai", "GPT models · API key", "#10a37f"),
-    ("google", "Gemini models · API key", "#4285f4"),
-    ("openrouter", "One key, many providers", "#6467f2"),
-    (
-        "lmstudio",
-        "Models on this machine, through LM Studio",
-        "#3f3f46",
-    ),
+const FEATURED_PROVIDERS: [(&str, &str); 6] = [
+    ("anthropic", "Claude models · API key"),
+    ("chatgpt", "Sign in with your ChatGPT plan · no API key"),
+    ("openai", "GPT models · API key"),
+    ("google", "Gemini models · API key"),
+    ("openrouter", "One key, many providers"),
+    ("lmstudio", "Models on this machine, through LM Studio"),
 ];
 
-/// The featured providers as rows: a tile with the provider's initial (a
-/// chip for a local one), its name and what it is, and what a press does
+/// The featured providers as rows: a tile with the provider's mark, its
+/// name and what it is, and what a press does
 /// (Connect, Sign in, Set up, or Manage once connected).
 fn featured_rows(
     workspace: Workspace,
@@ -1137,7 +1129,7 @@ fn featured_rows(
         let providers = workspace.providers();
         FEATURED_PROVIDERS
             .iter()
-            .filter_map(|(id, what, colour)| {
+            .filter_map(|(id, what)| {
                 let provider = providers.iter().find(|provider| provider.id.as_str() == *id)?.clone();
                 let state = row_state(&provider, &[], None);
                 let connected = matches!(state, ProviderRowState::ConnectedReconnect | ProviderRowState::Configured);
@@ -1151,8 +1143,6 @@ fn featured_rows(
                     "Connect"
                 };
                 let name = provider.display_name.to_string();
-                let initial = name.chars().next().unwrap_or('?').to_uppercase().to_string();
-                let local = *id == "lmstudio";
                 let picked = provider.clone();
                 Some(view! {
                     <button
@@ -1166,15 +1156,10 @@ fn featured_rows(
                         }
                     >
                         <span
-                            class="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-sm font-bold text-white"
-                            style=format!("background: {colour}")
+                            class="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-sunken text-lg text-fg"
                             aria-hidden="true"
                         >
-                            {if local {
-                                view! { <Glyph icon=icondata::LuCpu /> }.into_any()
-                            } else {
-                                initial.into_any()
-                            }}
+                            <Glyph icon=crate::brands::provider(id).unwrap_or(icondata::LuCpu) />
                         </span>
                         <span class="flex min-w-0 flex-1 flex-col">
                             <span class="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
@@ -1279,6 +1264,7 @@ pub fn connect_sheet(workspace: Workspace, refresh: bool, featured: bool) -> imp
                                     }
                                 >
                                     <span class="flex w-full items-center gap-2">
+                                        {crate::brands::provider(provider.id.as_str()).map(|mark| view! { <Glyph icon=mark class="text-sm text-muted" /> })}
                                         <span class="min-w-0 flex-1 truncate text-sm font-bold">
                                             {provider.display_name.to_string()}
                                             " "

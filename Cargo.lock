@@ -1236,6 +1236,7 @@ dependencies = [
  "futures-util",
  "gloo-timers",
  "icondata",
+ "icondata_core",
  "jiff",
  "js-sys",
  "leptos",

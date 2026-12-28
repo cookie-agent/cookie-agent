@@ -1317,7 +1317,9 @@ answer in `~/.cookie-agent/star.json` and never keeps the token.
 Settings › About lists the licences of what the page is built from: the
 [Lucide](https://lucide.dev) icons (ISC) and
 [Font Awesome Free](https://fontawesome.com) brand logos (CC BY 4.0), the
-Inter and JetBrains Mono fonts (SIL Open Font License 1.1), and highlight.js
+brand marks of agents, model makers, and providers from
+[Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT; the marks belong to
+their owners), the Inter and JetBrains Mono fonts (SIL Open Font License 1.1), and highlight.js
 (BSD 3-Clause), with cookie's license and `THIRD-PARTY-NOTICES.txt`.
 
 ## Hosting the page elsewhere

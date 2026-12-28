@@ -210,6 +210,23 @@ pub fn AgentList(workspace: Workspace) -> impl IntoView {
     }
 }
 
+/// The mark a row of the ACP agents shows, a robot for one without; `None`
+/// for the other rows.
+fn acp_mark(
+    info: &cookie_agent_protocol::AgentDocumentInfo,
+    agents: &[cookie_agent_protocol::AgentDescriptor],
+) -> Option<crate::icons::Icon> {
+    use cookie_agent_client_state::agent_documents::{AgentDocumentGroup, group};
+    (group(info) == AgentDocumentGroup::Acp).then(|| {
+        agents
+            .iter()
+            .find(|agent| agent.preset.is_none() && agent.id.as_str() == info.id.as_str())
+            .and_then(crate::brands::agent)
+            .or_else(|| crate::brands::acp_agent(&info.id))
+            .unwrap_or(icondata::LuBot)
+    })
+}
+
 /// The official agents, the ACP agents, and the templates, by group, each
 /// with its actions.
 fn agent_panel(workspace: Workspace) -> impl IntoView {
@@ -265,6 +282,7 @@ fn agent_panel(workspace: Workspace) -> impl IntoView {
                     .into_iter()
                     .map(|info| {
                         let reason = unavailable_line(&info, &agents);
+                        let mark = acp_mark(&info, &agents);
                         let description = agents
                             .iter()
                             .find(|agent| agent.id.as_str() == info.id.as_str())
@@ -384,6 +402,7 @@ fn agent_panel(workspace: Workspace) -> impl IntoView {
                                     on:click=open
                                 ></button>
                                 <span class="pointer-events-none relative flex w-full items-center gap-2">
+                                    {mark.map(|mark| view! { <Glyph icon=mark class="text-sm text-muted" /> })}
                                     <span
                                         class="min-w-0 truncate text-sm font-semibold decoration-line-2 underline-offset-[3px] group-hover:underline"
                                         title=format!("{} · {}", info.id, origin_label(&info))
@@ -704,7 +723,7 @@ fn read_only_agent(workspace: Workspace, open: AgentOpen) -> impl IntoView {
     let icon = if template {
         icondata::LuFileText
     } else if acp {
-        icondata::LuUsers
+        crate::brands::acp_agent(&name).unwrap_or(icondata::LuUsers)
     } else {
         icondata::LuBot
     };

@@ -3585,12 +3585,20 @@ impl Workspace {
     /// The label of the subagent `session_id` names when it is not the
     /// viewed session but one below it: whose approval or question the
     /// viewed session shows.
-    pub fn shown_subagent(self, session_id: SessionId) -> Option<String> {
+    pub fn shown_subagent(
+        self,
+        session_id: SessionId,
+    ) -> Option<(String, Option<crate::icons::Icon>)> {
         if self.selected.get() == Some(session_id) {
             return None;
         }
         self.tree.with(|tree| {
-            crate::tree::find(tree.as_ref()?, session_id).map(crate::tree::subagent_label)
+            crate::tree::find(tree.as_ref()?, session_id).map(|session| {
+                (
+                    crate::tree::subagent_label(session),
+                    crate::brands::session_agent(&session.creation_selection.model),
+                )
+            })
         })
     }
 

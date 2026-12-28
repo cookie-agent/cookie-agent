@@ -41,6 +41,8 @@ pub struct TreeRow {
     pub depth: usize,
     /// The agent's name.
     pub agent: String,
+    /// An ACP agent's brand mark.
+    pub mark: Option<crate::icons::Icon>,
     /// What it was asked: the session's title.
     pub task: String,
     /// The short handle the model refers to it by.
@@ -179,6 +181,7 @@ impl TreeOrder<'_> {
             session_id: session.session_id,
             depth,
             agent: session.creation_selection.agent.to_string(),
+            mark: crate::brands::session_agent(&session.creation_selection.model),
             task: task(session),
             handle: session.short_id.clone(),
             status: session.status,

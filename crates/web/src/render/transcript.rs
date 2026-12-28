@@ -535,6 +535,8 @@ impl TranscriptView<'_> {
 pub struct Delegate {
     pub session_id: cookie_agent_protocol::SessionId,
     pub agent: String,
+    /// An ACP agent's brand mark.
+    pub mark: Option<Icon>,
     pub handle: Option<String>,
     /// What it does while it runs or waits on background work.
     pub activity: Option<crate::tree::Activity>,
@@ -812,7 +814,7 @@ fn item_html_in(
             children,
             ..
         } => {
-            let mut html = agent_header_html(&attribution.header(view.names));
+            let mut html = agent_header_html(attribution, view.names);
             for child in children {
                 html.push_str(&child_html(view, *id, child));
             }
@@ -1802,7 +1804,7 @@ pub fn window_rows(
                                 header: Arc::from(if headless {
                                     String::new()
                                 } else {
-                                    agent_header_html(&attribution.header(view.names))
+                                    agent_header_html(attribution, view.names)
                                 }),
                                 parts: reply,
                                 work: Arc::new(work),
@@ -2293,12 +2295,22 @@ fn seen_strip_html(
 }
 
 /// A reply's header: the agent, then its model, `primary • GPT-5`, the
-/// agent's name the stronger.
-fn agent_header_html(header: &str) -> String {
-    let (agent, model) = header.split_once(" • ").unwrap_or((header, ""));
+/// agent's name the stronger, after the mark of the model's maker (or of
+/// the ACP agent).
+fn agent_header_html(
+    attribution: &cookie_agent_client_state::FrozenAssistantAttribution,
+    names: &cookie_agent_client_state::ModelDisplayNames,
+) -> String {
+    let header = attribution.header(names);
+    let (agent, model) = header.split_once(" • ").unwrap_or((&header, ""));
+    // A brand's mark has finer detail than the sparkles: a little larger.
+    let mark = crate::brands::model(&attribution.resolved_model.selection).map_or_else(
+        || svg(icondata::LuSparkles, ""),
+        |mark| svg(mark, "text-[0.8125rem]"),
+    );
     format!(
         "<div class=\"flex min-w-0 items-center gap-2 text-xs text-muted\" data-agent-header><span class=\"inline-flex h-[1.125rem] w-[1.125rem] shrink-0 items-center justify-center rounded-md bg-accent text-[0.625rem] text-on-accent\" aria-hidden=\"true\">{}</span><span class=\"truncate font-medium text-fg-2\">{}</span><span class=\"truncate\">{}</span></div>",
-        svg(icondata::LuSparkles, ""),
+        mark,
         escape(agent),
         escape(model),
     )
@@ -3754,10 +3766,15 @@ fn tool_html(view: &TranscriptView<'_>, tool: &ToolCallState) -> String {
         },
         "text-[0.625rem] opacity-60",
     ));
-    let icon = line_box(svg(
-        icons::hint_icon(tool.presentation.hint.as_ref().map(|hint| hint.rendered())),
-        "text-muted",
-    ));
+    // An ACP agent's mark on the call that delegates to it.
+    let icon = view
+        .delegates
+        .get(&tool.id)
+        .and_then(|delegate| delegate.mark)
+        .unwrap_or_else(|| {
+            icons::hint_icon(tool.presentation.hint.as_ref().map(|hint| hint.rendered()))
+        });
+    let icon = line_box(svg(icon, "text-muted"));
     let header = tool_header_text(view, tool);
     // A memory the call names is a link to the Memory view inside the
     // header, a click target of its own between the parts that toggle.
@@ -4104,6 +4121,7 @@ mod tests {
         let mut delegate = super::Delegate {
             session_id: cookie_agent_protocol::SessionId::new_v7(),
             agent: "worker".to_owned(),
+            mark: None,
             handle: None,
             activity: Some(Activity::WaitingOnBackgroundWork),
             machines: Vec::new(),
@@ -4124,6 +4142,7 @@ mod tests {
         let delegate = super::Delegate {
             session_id: cookie_agent_protocol::SessionId::new_v7(),
             agent: "helper".to_owned(),
+            mark: None,
             handle: Some("helper_1".to_owned()),
             activity: None,
             machines: Vec::new(),

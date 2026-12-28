@@ -235,7 +235,10 @@ pub(super) fn model_menu(
                 <For each=items key=Clone::clone let:entry>
                     {if entry.0 {
                         view! {
-                            <span class="px-3 pt-2.5 pb-0.5 text-[0.6875rem] font-semibold tracking-wide text-muted uppercase" data-model-group>{entry.1}</span>
+                            <span class="flex items-center gap-1.5 px-3 pt-2.5 pb-0.5 text-[0.6875rem] font-semibold tracking-wide text-muted uppercase" data-model-group>
+                                {crate::brands::provider(&entry.1).map(|mark| view! { <Glyph icon=mark class="text-xs" /> })}
+                                {entry.1}
+                            </span>
                         }.into_any()
                     } else {
                         model_row(index, query, active, pick, acp, entry.1).into_any()

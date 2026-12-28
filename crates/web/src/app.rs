@@ -1333,7 +1333,7 @@ const LINKS: [(&str, &str); 3] = [
 
 /// What the page is built from and under which licences, as Settings ›
 /// About lists it: each with a link to its licence.
-const ATTRIBUTIONS: [(&str, &str, &str); 6] = [
+const ATTRIBUTIONS: [(&str, &str, &str); 7] = [
     (
         "Icons: Lucide by Lucide Icons and Contributors",
         "ISC",
@@ -1343,6 +1343,11 @@ const ATTRIBUTIONS: [(&str, &str, &str); 6] = [
         "Brand logos: Font Awesome Free by Fonticons, Inc.",
         "CC BY 4.0",
         "https://fontawesome.com/license/free",
+    ),
+    (
+        "Brand marks, which belong to their owners: Lobe Icons by LobeHub",
+        "MIT",
+        "lobe-icons-LICENSE.txt",
     ),
     (
         "Interface font: Inter by The Inter Project Authors",

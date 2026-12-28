@@ -862,6 +862,12 @@ fn machine_form(
     }
 }
 
+/// A known ACP agent's brand mark, before its name.
+fn acp_mark(agent: &AgentId) -> Option<impl IntoView + use<>> {
+    crate::brands::acp_agent(agent.as_str())
+        .map(|mark| view! { <Glyph icon=mark class="text-sm text-muted" /> })
+}
+
 /// The ACP agents a runtime offers. Its `[runtimes.<id>.acp.agents]`
 /// declarations each show their key, whether a session that attaches the
 /// runtime can run them now, their description and command, and their
@@ -988,6 +994,7 @@ fn runtime_acp_agent_list(
                 >
                     <div class="flex min-w-0 items-center gap-2">
                         <Glyph icon=icon class=format!("shrink-0 text-[0.6rem] {icon_class}") />
+                        {acp_mark(&agent)}
                         <span class="min-w-16 flex-1 truncate text-sm font-medium">{agent.to_string()}</span>
                         <span class=STATE>
                             {if !declaration.definition.enabled {
@@ -1087,6 +1094,7 @@ fn runtime_acp_agent_list(
                 >
                     <div class="flex min-w-0 items-center gap-2">
                         <Glyph icon=icon class=format!("shrink-0 text-[0.6rem] {icon_class}") />
+                        {acp_mark(&agent)}
                         <span class="min-w-16 flex-1 truncate text-sm font-medium">{agent.to_string()}</span>
                         <span class=STATE>"every runtime"</span>
                         <span class=STATE>
@@ -1132,6 +1140,7 @@ fn runtime_acp_agent_list(
                 <li class="flex min-w-0 flex-col gap-0.5" data-acp-agent=offered.agent.to_string() data-acp-machine>
                     <div class="flex min-w-0 items-center gap-2">
                         <Glyph icon=icon class=format!("shrink-0 text-[0.6rem] {icon_class}") />
+                        {acp_mark(&offered.agent)}
                         <span class="min-w-16 flex-1 truncate font-mono text-sm">{offered.agent.to_string()}</span>
                         <span class=STATE>{if offered.available { "available" } else { "unavailable" }}</span>
                     </div>

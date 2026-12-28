@@ -12,6 +12,8 @@ pub mod assets;
 pub mod attach;
 pub mod badges;
 pub mod blob_cache;
+mod brand_marks;
+pub mod brands;
 pub mod browser;
 pub mod cards;
 pub mod clock;

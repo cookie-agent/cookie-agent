@@ -28,6 +28,7 @@ use leptos::{ev, html, prelude::*};
 use wasm_bindgen::{JsCast as _, closure::Closure};
 
 use crate::{
+    brands,
     commands::{Command, MENU},
     follow::{Follow, Metrics},
     goal::goal_progress,
@@ -2316,6 +2317,7 @@ fn Subagents(
                                             </span>
                                             }
                                         })}
+                                        {row.mark.map(|mark| view! { <Glyph icon=mark class="text-xs text-muted" /> })}
                                         <span class="max-w-[45%] shrink-0 truncate font-semibold">{row.agent.clone()}</span>
                                         <span class="min-w-0 flex-1 truncate text-muted" title=row.task.clone()>{row.task.clone()}</span>
                                         <time
@@ -2363,6 +2365,7 @@ fn Subagents(
                                         </span>
                                         <span class="sr-only">{format!("{}: ", mark.label)}</span>
                                     })}
+                                    {row.mark.map(|mark| view! { <Glyph icon=mark class="text-xs text-muted" /> })}
                                     <span class="max-w-[45%] shrink-0 truncate font-semibold">{row.agent.clone()}</span>
                                     <span class="min-w-0 flex-1 truncate text-muted">{row.task.clone()}</span>
                                     <time
@@ -2902,6 +2905,7 @@ fn delegate(
     Delegate {
         session_id: child.session_id,
         agent: child.creation_selection.agent.to_string(),
+        mark: crate::brands::session_agent(&child.creation_selection.model),
         handle: child.short_id.clone(),
         activity,
         machines: if elsewhere { machines } else { Vec::new() },
@@ -5923,6 +5927,22 @@ fn ComposerChips(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoVi
             workspace.with_runtime(|runtime| runtime.model_names().short_label(&draft.model.model));
         cookie_agent_client_state::effort::chip_label(&name, level.as_deref())
     };
+    let agent_mark = Memo::new(move |_| {
+        workspace
+            .draft_acp_agent()
+            .and_then(|agent| brands::agent(&agent))
+            .unwrap_or(icondata::LuBot)
+    });
+    let model_mark = Memo::new(move |_| {
+        if workspace.draft_is_acp() {
+            brands::acp_model(&workspace.acp_options())
+        } else {
+            workspace
+                .draft
+                .with(|draft| draft.as_ref().and_then(|draft| brands::model(&draft.model)))
+        }
+        .unwrap_or(icondata::LuSparkles)
+    });
     let mode = move || workspace.permission_mode();
     // An ACP agent's own mode is its session's permission mode. Cookie's
     // own modes in plain words; their identifiers in the tooltip.
@@ -5973,7 +5993,7 @@ fn ComposerChips(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoVi
                 }
                 on:click=move |_| workspace.panel.set(Some(Panel::Agents))
             >
-                <Glyph icon=icondata::LuBot class="text-sm text-muted" />
+                <Glyph icon=agent_mark class="text-sm text-muted" />
                 <span class="min-w-0 truncate max-[23.75rem]:sr-only">{agent}</span>
                 <Glyph icon=icondata::LuChevronDown class="text-[0.625rem] opacity-50 compact:hidden" />
             </button>
@@ -5991,7 +6011,7 @@ fn ComposerChips(workspace: Workspace, composing: RwSignal<bool>) -> impl IntoVi
                 // A phone's one chip opens one sheet for all three.
                 on:click=move |_| workspace.panel.set(Some(if workspace.narrow.get_untracked() { Panel::Composer } else { Panel::Models }))
             >
-                <Glyph icon=icondata::LuSparkles class="text-sm text-muted" />
+                <Glyph icon=model_mark class="text-sm text-muted" />
                 <span class="min-w-0 flex-1 truncate text-left">{model}</span>
                 <Glyph icon=icondata::LuChevronDown class="text-[0.625rem] opacity-50 compact:hidden" />
             </button>
@@ -6836,6 +6856,17 @@ fn choice_line(label: String, current: bool, class: &'static str) -> impl IntoVi
     }
 }
 
+/// An agent's first line in the agent sheet: its mark, or a robot, its ID,
+/// and a check when it is the current choice.
+fn agent_line(agent: &cookie_agent_protocol::AgentDescriptor, current: bool) -> impl IntoView {
+    view! {
+        <span class="flex w-full items-center gap-2">
+            <Glyph icon=brands::agent(agent).unwrap_or(icondata::LuBot) class="text-sm text-muted" />
+            {choice_line(agent.id.to_string(), current, "text-sm font-semibold")}
+        </span>
+    }
+}
+
 /// The agents to start the session with, built again as they or their
 /// runtimes change.
 fn agents_sheet(workspace: Workspace) -> impl IntoView {
@@ -6911,7 +6942,7 @@ fn agents_sheet_rows(workspace: Workspace) -> impl IntoView {
                         }
                     }
                 >
-                    {choice_line(agent.id.to_string(), chosen, "text-sm font-semibold")}
+                    {agent_line(&agent, chosen)}
                     {note.map(|note| view! { <span class=format!("font-mono {NOTE}") data-agent-runtime>{note}</span> })}
                     <span class=NOTE>{agent.description.clone()}</span>
                 </button>
@@ -6990,7 +7021,7 @@ fn agent_runtime_options(
             class:bg-sel=chosen
             data-agent=agent.id.to_string()
         >
-            {choice_line(agent.id.to_string(), chosen, "text-sm font-semibold")}
+            {agent_line(agent, chosen)}
             <span class=NOTE>{agent.description.clone()}</span>
             <div class="flex flex-wrap gap-2 pt-1">{options}</div>
         </div>
@@ -7903,7 +7934,7 @@ fn approval_title(tool: &cookie_agent_client_state::ToolCallState) -> (String, S
 /// session shows for one below it: a chip that opens the subagent.
 pub(super) fn asked_by_subagent(workspace: Workspace, session_id: SessionId) -> impl IntoView {
     move || {
-        workspace.shown_subagent(session_id).map(|label| {
+        workspace.shown_subagent(session_id).map(|(label, mark)| {
             let title = format!("Asked by subagent {label}: open it");
             view! {
                 <button
@@ -7913,7 +7944,7 @@ pub(super) fn asked_by_subagent(workspace: Workspace, session_id: SessionId) -> 
                     data-asked-by=session_id.to_string()
                     on:click=move |_| workspace.open_session(session_id)
                 >
-                    <Glyph icon=icondata::LuBot />
+                    <Glyph icon=mark.unwrap_or(icondata::LuBot) />
                     <span class="truncate">{label}</span>
                 </button>
             }

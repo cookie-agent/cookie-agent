@@ -26,7 +26,7 @@ use cookie_agent_protocol::{
 use leptos::prelude::*;
 
 use super::{BUTTON, ERROR, NOTE, PRIMARY, ROW, manage::FIELD};
-use crate::{icons::Glyph, workspace::Workspace};
+use crate::{brands, icons::Glyph, workspace::Workspace};
 
 /// A model step's fallback list, in order; empty keeps what is configured.
 type Choice = Vec<ModelChoice>;
@@ -522,6 +522,7 @@ fn acp_step(workspace: Workspace) -> impl IntoView {
                             data-acp-preset=preset.id.to_string()
                             on:click=move |_| pick(Some(index))
                         >
+                            {brands::acp_agent(preset.id.as_str()).map(|mark| view! { <Glyph icon=mark /> })}
                             {preset.name.clone()}
                         </button>
                     }
@@ -648,6 +649,7 @@ fn acp_declarations(workspace: Workspace) -> impl IntoView {
                 view! {
                     <li class="flex flex-col gap-1" data-acp-agent=agent.id.to_string()>
                         <span class="text-sm">
+                            {brands::acp_agent(agent.id.as_str()).map(|mark| view! { <Glyph icon=mark class="mr-1.5 align-[-0.125em] text-muted" /> })}
                             <span class="font-semibold">{agent.id.to_string()}</span>
                             {format!(" · {place}{}", if agent.enabled { "" } else { " · turned off" })}
                         </span>

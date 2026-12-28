@@ -46,6 +46,12 @@ ASSETS = [
         "https://fontawesome.com/license/free",
     ),
     (
+        "Lobe Icons (brand marks, which belong to their owners), by LobeHub",
+        "MIT",
+        "crates/web/assets/vendor/lobe-icons-LICENSE.txt",
+        "https://github.com/lobehub/lobe-icons",
+    ),
+    (
         "JetBrains Mono (code font), by JetBrains s.r.o.",
         "OFL-1.1",
         "crates/web/assets/fonts/JetBrainsMono-OFL.txt",

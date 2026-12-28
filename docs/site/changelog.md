@@ -17,6 +17,7 @@ next version so far.
 - A session that a schedule or a webhook started with an automatic title is named after the job's message; the title was made without seeing it.
 - The daemon gives back the 80 MB or so that loading a new model catalog leaves behind within a minute, also while agents work.
 - Notifications no longer show the `<attach …/>` tags of a reply that hands you files.
+- The web client shows the logo of well-known agents, model makers, and providers, such as Claude Code, Codex, ChatGPT, and Kimi, where it had a [generic icon](clients/web.md).
 
 ## 0.4.0 — 2026-12-26
 
