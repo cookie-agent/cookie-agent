@@ -125,6 +125,7 @@ Each record's status is the word on its own Status line: **implemented**,
 - [Media the agent saw, in folded work](folded-media.md): implemented
 - [Share links](share-links.md): implemented
 - [Conversation shares](conversation-shares.md): implemented
+- [Onboarding: the daemon's address](onboarding-address.md): approved
 
 ## Clients
 
